@@ -139,6 +139,8 @@ pub enum ConfigError {
     },
     /// A setting the core refuses, with its parameter and range.
     Core(avocet_core::params::ConfigError),
+    /// `AVOCET_SIMD` names an instruction set this CPU cannot run (or nothing known).
+    Simd(avocet_simd::SelectError),
 }
 
 impl ConfigError {
@@ -159,6 +161,7 @@ impl fmt::Display for ConfigError {
                 write!(f, "size {width}x{height}: dimensions must not be negative")
             }
             ConfigError::Core(e) => write!(f, "{e}"),
+            ConfigError::Simd(e) => write!(f, "{e}"),
         }
     }
 }

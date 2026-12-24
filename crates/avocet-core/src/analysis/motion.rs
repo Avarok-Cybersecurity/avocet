@@ -7,6 +7,7 @@ use crate::frame::RefPicture;
 use crate::inter::mvpred::{MotionNb, predict};
 use crate::inter::search::{Block, Search, Window};
 use crate::inter::{Area, BlockMotion, Mv, MvLimits, Partition};
+use crate::kernels::Kernels;
 use crate::params::Motion;
 
 /// The references and knobs of a P picture's analysis.
@@ -43,6 +44,7 @@ pub struct MbSearch<'a> {
     pub nb: &'a MotionNb,
     pub ip: &'a InterParams<'a>,
     pub lambda: u32,
+    pub k: &'a Kernels,
 }
 
 impl MbSearch<'_> {
@@ -75,6 +77,7 @@ impl MbSearch<'_> {
             mvp,
             lambda: self.lambda,
             window: Window::new(pic, &block, mvp, m.range, &self.ip.limits),
+            k: self.k,
         };
         let mut cands = [Mv::ZERO; 8];
         let mut n = 0;

@@ -53,7 +53,11 @@ impl Encoder {
     ) -> std::result::Result<Encoder, ConfigError> {
         let size = resolved.params.size;
         let resolved_reorders = resolved.params.bframes > 0;
-        let core = CoreEncoder::new(resolved.params).map_err(ConfigError::Core)?;
+        // The kernels: the best instruction set the CPU has, unless `AVOCET_SIMD` says
+        // otherwise. Chosen once; the stream is the same whichever runs.
+        let isa = avocet_simd::Isa::from_env().map_err(ConfigError::Simd)?;
+        let kernels = avocet_core::kernels::Kernels::new(isa);
+        let core = CoreEncoder::new(resolved.params, kernels).map_err(ConfigError::Core)?;
         Ok(Encoder {
             core,
             encoding,

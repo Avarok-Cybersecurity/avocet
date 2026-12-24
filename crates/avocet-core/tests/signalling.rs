@@ -55,7 +55,13 @@ fn sps_to_vui(r: &mut BitReader<'_>) -> SpsHead {
 }
 
 fn sps_rbsp(p: Params) -> Vec<u8> {
-    CoreEncoder::new(p).expect("valid").seq_params().rbsp()
+    CoreEncoder::new(
+        p,
+        avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    )
+    .expect("valid")
+    .seq_params()
+    .rbsp()
 }
 
 #[test]
@@ -145,7 +151,11 @@ fn forced_levels_reach_the_sps() {
 }
 
 fn one_frame(p: Params) -> NalBuffer {
-    let mut enc = CoreEncoder::new(p).expect("valid");
+    let mut enc = CoreEncoder::new(
+        p,
+        avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    )
+    .expect("valid");
     let geo = *enc.geometry();
     let y = [128u8; 32 * 32];
     let c = [128u8; 16 * 16];

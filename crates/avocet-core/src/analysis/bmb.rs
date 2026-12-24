@@ -4,7 +4,7 @@
 //! and Intra, then the residual.
 
 use super::bpred;
-use super::cost::{I16X16_MB_BITS, lambda, satd};
+use super::cost::{I16X16_MB_BITS, lambda};
 use super::decide::{AnalysisParams, analyse_mb_with};
 use super::decision::{BPred, InterPred, LumaMode, MbOutcome, SourceMb};
 use super::inter_code::{self, InterCoded};
@@ -16,7 +16,6 @@ use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::search::mvd_bits;
 use crate::inter::{BiMotion, BlockMotion, Mv};
-use crate::kernels::sad::sad;
 use crate::transform::quant::{DeadZone, dc_threshold};
 use crate::transform::scale::chroma_qp;
 
@@ -63,7 +62,7 @@ pub fn analyse_b_mb(
         skip: uniform(&direct),
         motion: direct,
     };
-    if bp.l0.motion.early_skip && sad::<16>(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
+    if bp.l0.motion.early_skip && (ap.kernels.sad16)(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
         let pred = bpred::pixels(lists, x0, y0, &direct, direct_luma);
         if inter_code::codes_nothing(src, &pred, qp, qpc, ap) {
             return outcome(skip, qp, InterCoded::nothing(pred));
@@ -77,6 +76,7 @@ pub fn analyse_b_mb(
             nb: mnb[list],
             ip,
             lambda: lam,
+            k: &ap.kernels,
         };
         s.best_16x16(direct[0].list(list).mv)
     };
@@ -104,10 +104,10 @@ pub fn analyse_b_mb(
     let bi_luma = bpred::average(&luma0, &luma1);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
-        (None, satd(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
+        (None, ap.kernels.satd_n(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
-        (Some(both), satd(&src.y, &bi_luma, 16) + lam * bi_bits),
+        (Some(both), ap.kernels.satd_n(&src.y, &bi_luma, 16) + lam * bi_bits),
     ];
     let best = cands.into_iter().min_by_key(|c| c.1).expect("four candidates");
     // Intra is tried only next to intra: left or above intra in both lists' motion, or an
@@ -119,7 +119,7 @@ pub fn analyse_b_mb(
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
     if near_intra && best.1 > skip_bound {
-        let i16 = luma16::choose(nb, &src.y);
+        let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
             return analyse_mb_with(nb, src, ap, i16);
         }

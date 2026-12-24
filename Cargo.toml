@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/avocet-core", "crates/avocet", "crates/avocet-cli", "crates/avocet-harness", "crates/avocet-wasm", "compat/x264-api", "compat/x264-fade"]
+members = ["crates/avocet-core", "crates/avocet-simd", "crates/avocet", "crates/avocet-cli", "crates/avocet-harness", "crates/avocet-wasm", "compat/x264-api", "compat/x264-fade"]
 
 [workspace.package]
 version = "0.1.0"

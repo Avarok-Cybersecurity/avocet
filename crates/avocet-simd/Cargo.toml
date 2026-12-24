@@ -1,0 +1,24 @@
+[package]
+name = "avocet-simd"
+description = "avocet's native SIMD kernels (NEON, SSE4.1, AVX2): the only crate of avocet with unsafe code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# Not the workspace's lints: this crate is where `unsafe` is allowed, and only in the
+# architecture modules (`neon`, `x86`), each block with a `// SAFETY:` comment (clippy's
+# `undocumented_unsafe_blocks`). Everything else denies it.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+
+[features]
+# CPU feature detection on x86_64 and the `AVOCET_SIMD` switch (`Isa::from_env`).
+std = []

@@ -7,6 +7,7 @@ use crate::options::Options;
 use avocet_core::bitstream::NalBuffer;
 use avocet_core::encoder::{CoreEncoder, FrameKind, Output};
 use avocet_core::input::{Layout, PlaneRef, SourceFrame};
+use avocet_core::kernels::Kernels;
 use avocet_core::params::resolve;
 use std::collections::VecDeque;
 
@@ -40,7 +41,9 @@ pub struct Session {
 impl Session {
     pub fn open(opts: &Options) -> Result<Session, Failure> {
         let resolved = resolve(&opts.settings(), opts.width, opts.height, opts.input, false)?;
-        let core = CoreEncoder::new(resolved.params)?;
+        // The portable kernels: wasm32 has no native SIMD ISA; its simd128 kernels sit
+        // inside the portable ones (compile time).
+        let core = CoreEncoder::new(resolved.params, Kernels::portable())?;
         Ok(Session {
             core,
             layout: opts.input,

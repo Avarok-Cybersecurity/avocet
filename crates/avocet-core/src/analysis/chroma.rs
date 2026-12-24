@@ -2,9 +2,10 @@
 //! blocks plus the 2x2 DC transform (8.3.4, 8.5.4, 8.5.11).
 
 use super::block::{put4, reconstruct, residual_at, take4, to_scan, transform_quant_dz};
-use super::cost::{chroma_mode_bits, satd};
+use super::cost::chroma_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::chroma::{self, EdgeC};
+use crate::kernels::Kernels;
 use crate::transform::quant::DeadZone;
 use crate::transform::{hadamard, quant, scale};
 
@@ -30,12 +31,12 @@ pub fn edges(nb: &Neighbours, c: usize) -> EdgeC {
     }
 }
 
-pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32) -> u8 {
+pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, k: &Kernels) -> u8 {
     let e = [edges(nb, 0), edges(nb, 1)];
     (0..4)
         .filter(|&m| chroma::allowed(m, &e[0]))
         .min_by_key(|&m| {
-            let d: u32 = (0..2).map(|c| satd(src[c], &chroma::predict(m, &e[c]), 8)).sum();
+            let d: u32 = (0..2).map(|c| k.satd_n(src[c], &chroma::predict(m, &e[c]), 8)).sum();
             d + lambda * chroma_mode_bits(m)
         })
         .expect("intra chroma DC is always allowed")

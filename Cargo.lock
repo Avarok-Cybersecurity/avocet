@@ -22,6 +22,7 @@ name = "avocet"
 version = "0.1.0"
 dependencies = [
  "avocet-core",
+ "avocet-simd",
  "loom",
 ]
 
@@ -38,6 +39,7 @@ dependencies = [
 name = "avocet-core"
 version = "0.1.0"
 dependencies = [
+ "avocet-simd",
  "proptest",
 ]
 
@@ -48,9 +50,14 @@ dependencies = [
  "avocet",
  "avocet-cli",
  "avocet-core",
+ "avocet-simd",
  "openh264",
  "tempfile",
 ]
+
+[[package]]
+name = "avocet-simd"
+version = "0.1.0"
 
 [[package]]
 name = "avocet-wasm"

@@ -83,7 +83,7 @@ proptest! {
         let block = Block { src: &src, stride: 16, area };
         let mvp = Mv::new(mvp.0, mvp.1);
         let limits = avocet_core::inter::MvLimits { x: (-2048, 2047), y: (-512, 511) };
-        let s = Search { r: &r, block, mvp, lambda, window: Window::new(&r, &block, mvp, range, &limits) };
+        let s = Search { r: &r, block, mvp, lambda, window: Window::new(&r, &block, mvp, range, &limits), k: &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")) };
         let method = if hexagon { SearchPattern::Hexagon } else { SearchPattern::Diamond };
         let candidates = [Mv::ZERO, Mv::new(shift.0 & !3, shift.1 & !3)];
         prop_assert_eq!(s.integer(&candidates, method), reference(&s, &candidates, method));

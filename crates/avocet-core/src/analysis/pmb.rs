@@ -14,7 +14,6 @@ use crate::inter::interp::predict_luma;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::skip::skip_mv;
 use crate::inter::{Area, Mv, Partition};
-use crate::kernels::sad::sad;
 use crate::transform::quant::{DeadZone, dc_threshold};
 use crate::transform::scale::chroma_qp;
 
@@ -101,7 +100,9 @@ pub fn analyse_p_mb(
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     if ip.motion.early_skip {
         let pred = predict_mb(ip.refs, x0, y0, &skip_pred(skip));
-        if sad::<16>(&src.y, 16, &pred.y, 16, 16) < skip_bound && inter_code::codes_nothing(src, &pred, qp, qpc, ap) {
+        if (ap.kernels.sad16)(&src.y, 16, &pred.y, 16, 16) < skip_bound
+            && inter_code::codes_nothing(src, &pred, qp, qpc, ap)
+        {
             return outcome(LumaMode::PSkip { mv: skip }, qp, InterCoded::nothing(pred));
         }
     }
@@ -112,6 +113,7 @@ pub fn analyse_p_mb(
         nb: mnb,
         ip,
         lambda: lam,
+        k: &ap.kernels,
     };
     let c16 = search.best_16x16(skip);
     let mut best: Candidate = Candidate {
@@ -133,7 +135,7 @@ pub fn analyse_p_mb(
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).
     if best.cost > skip_bound {
-        let i16 = luma16::choose(nb, &src.y);
+        let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
             return analyse_mb_with(nb, src, ap, i16);
         }

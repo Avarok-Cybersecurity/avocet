@@ -3,10 +3,11 @@
 //! 8.5.3, 8.5.13).
 
 use super::block::{construct, residual};
-use super::cost::{i4x4_mode_bits, satd};
+use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::modes::{block8_neighbour_modes, predicted_mode};
 use crate::intra::pred8x8::{self, Edge8};
+use crate::kernels::Kernels;
 use crate::transform::{dct8, quant, scale, scan};
 
 #[derive(Clone, Debug)]
@@ -80,7 +81,7 @@ pub fn block_edges8(b8: usize, rec: &[u8; 256], nb: &Neighbours) -> Edge8 {
     e
 }
 
-pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32) -> Intra8x8 {
+pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: &Kernels) -> Intra8x8 {
     let qp = nb.ctx.qp;
     let mut out = Intra8x8 {
         cost: 0,
@@ -97,7 +98,7 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32) -> 
         let (mut best, mut best_cost, mut best_pred) = (pred8x8::DC, u32::MAX, [0u8; 64]);
         for mode in (0..9).filter(|&m| pred8x8::allowed(m, &e)) {
             let pred = pred8x8::predict(mode, &f);
-            let cost = satd(&s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = k.satd_n(&s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }

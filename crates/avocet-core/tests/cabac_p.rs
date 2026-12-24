@@ -24,7 +24,11 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
     let mut params = Params::from_preset(Preset::Medium, size, Fps { num: 25, den: 1 }, rate);
     params.entropy = entropy;
     params.refs = 2;
-    let enc = CoreEncoder::new(params.clone()).expect("parameters");
+    let enc = CoreEncoder::new(
+        params.clone(),
+        avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    )
+    .expect("parameters");
     let pps = PicParams::derive(&params);
     let header = SliceHeader {
         first_mb: 0,

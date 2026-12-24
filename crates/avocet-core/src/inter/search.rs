@@ -3,7 +3,7 @@
 
 use super::{Area, Mv, MvLimits};
 use crate::frame::RefPicture;
-use crate::kernels::sad::sad_wh;
+use crate::kernels::Kernels;
 use crate::params::SearchPattern;
 
 /// The block being predicted: source samples (row stride `stride`) and its luma area.
@@ -79,6 +79,7 @@ pub struct Search<'a> {
     pub mvp: Mv,
     pub lambda: u32,
     pub window: Window,
+    pub k: &'a Kernels,
 }
 
 impl Search<'_> {
@@ -87,7 +88,7 @@ impl Search<'_> {
         let (b, a) = (&self.block, self.block.area);
         let p = &self.r.luma;
         let at = p.offset(a.x + isize::from(mv.x >> 2), a.y + isize::from(mv.y >> 2));
-        sad_wh(a.w, b.src, b.stride, &p.data()[at..], p.stride(), a.h) + self.lambda * mvd_bits(mv, self.mvp)
+        self.k.sad_wh(a.w, b.src, b.stride, &p.data()[at..], p.stride(), a.h) + self.lambda * mvd_bits(mv, self.mvp)
     }
 
     /// The best whole-sample vector reachable from `candidates` and its cost.
