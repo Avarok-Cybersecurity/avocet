@@ -34,6 +34,7 @@ proptest! {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn satd_of_the_largest_differences() {
     // A checkerboard of 0 / 255 against its complement: the largest Hadamard coefficients.
     let a: Vec<u8> = (0..64 * 32)

@@ -46,6 +46,7 @@ proptest! {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn sad_of_the_largest_blocks_and_differences() {
     let (hi, lo) = (vec![255u8; 64 * 128], vec![0u8; 64 * 128]);
     for (name, k) in every_isa() {

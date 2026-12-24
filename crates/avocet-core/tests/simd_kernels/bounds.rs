@@ -5,7 +5,7 @@ use super::common::every_isa;
 use avocet_core::transform::quant::{DeadZone, quant4};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-fn refuses(what: &str, f: impl FnOnce()) {
+fn refuses<R>(what: &str, f: impl FnOnce() -> R) {
     assert!(
         catch_unwind(AssertUnwindSafe(f)).is_err(),
         "{what} accepted a short buffer"
@@ -17,25 +17,17 @@ fn every_kernel_refuses_a_short_buffer() {
     let (short, full) = (vec![0u8; 16 * 16 - 1], vec![0u8; 16 * 16]);
     let q = quant4(26, DeadZone::Inter, 2063);
     for (name, k) in every_isa() {
-        refuses(&format!("{name} sad16"), || drop((k.sad16)(&short, 16, &full, 16, 16)));
+        refuses(&format!("{name} sad16"), || (k.sad16)(&short, 16, &full, 16, 16));
         // 16 rows of 8 at stride 16 end at 15 x 16 + 8.
         let short8 = &full[..15 * 16 + 7];
-        refuses(&format!("{name} sad8"), || drop((k.sad8)(&full, 16, short8, 16, 16)));
+        refuses(&format!("{name} sad8"), || (k.sad8)(&full, 16, short8, 16, 16));
         let four = [&full[..], &full[..], &full[..], &short[..]];
-        refuses(&format!("{name} sad16_x4"), || {
-            drop((k.sad16_x4)(&full, 16, four, 16, 16))
-        });
+        refuses(&format!("{name} sad16_x4"), || (k.sad16_x4)(&full, 16, four, 16, 16));
         let four8 = [&full[..], short8, &full[..], &full[..]];
-        refuses(&format!("{name} sad8_x4"), || {
-            drop((k.sad8_x4)(&full, 16, four8, 16, 16))
-        });
-        refuses(&format!("{name} satd"), || {
-            drop((k.satd)(&short, 16, &full, 16, 16, 16))
-        });
+        refuses(&format!("{name} sad8_x4"), || (k.sad8_x4)(&full, 16, four8, 16, 16));
+        refuses(&format!("{name} satd"), || (k.satd)(&short, 16, &full, 16, 16, 16));
         let (s8, f8) = (&full[..8 * 7 + 7], &full[..64]);
-        refuses(&format!("{name} sub_quant8x8"), || {
-            drop((k.sub_quant8x8)(s8, 8, f8, 8, &q))
-        });
+        refuses(&format!("{name} sub_quant8x8"), || (k.sub_quant8x8)(s8, 8, f8, 8, &q));
         let mut dst = vec![0u8; 16 * 16 - 1];
         refuses(&format!("{name} avg2 dst"), || {
             (k.avg2)(&mut dst, 16, &full, 16, &full, 16, 16, 16)

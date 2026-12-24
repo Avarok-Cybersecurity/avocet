@@ -55,6 +55,7 @@ fn portable_is_forward4x4_then_quant4x4() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn largest_residuals_at_every_qp() {
     // 255 against 0 in a checkerboard: the largest coefficients a 4x4 transform makes.
     let a: Vec<u8> = (0..64)

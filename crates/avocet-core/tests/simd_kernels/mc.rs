@@ -45,6 +45,7 @@ proptest! {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn chroma_mc_of_the_extremes_at_every_fraction() {
     let src: Vec<u8> = (0..16 * 17)
         .map(|i| if (i % 16 + i / 16) % 2 == 0 { 255 } else { 0 })
