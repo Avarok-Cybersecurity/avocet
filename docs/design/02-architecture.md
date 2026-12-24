@@ -145,6 +145,16 @@ producers publish with `Release`, consumers read with `Acquire`; per-MB outcomes
 `OnceLock` cells, so no `unsafe` is needed. The row-progress/acknowledge handshake is
 written against a `sync` facade so `loom` can model it (chapter 4).
 
+**Frame threads** (chapter 20) are the default for `threads > 1`: several pictures in
+flight on a persistent pool (`pool/workers.rs`), an I or P picture's macroblock row r
+starting once each reference has `inter::ref_rows_needed(r)` rows final (vertical vectors
+reach at most `MAX_DOWN_REACH` samples down). Rows are published through a count stored
+with `Release` and loaded with `Acquire` (`pool/progress.rs`, modelled in loom). Planning
+and each QP stay on the caller's thread in coding order, and rate control's lag is fixed
+by the rate mode (`ratecontrol/lag.rs`), so the stream does not depend on the threads.
+With a VBV, whose QPs need the frame just before, and with zerolatency, which returns
+every frame from its own call, the threads work inside each picture as above.
+
 ## 2.7 CLI I/O (SBIO)
 
 `trait FrameSource { fn info(&self) -> &SourceInfo; fn read_frame(&mut self, buf: &mut
