@@ -4,6 +4,7 @@
 //! is the portable one, which these tests then compare with itself.
 
 mod simd_kernels {
+    mod bounds;
     pub mod common;
     mod idct;
     mod mc;

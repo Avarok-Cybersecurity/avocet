@@ -5,7 +5,9 @@ use avocet_core::transform::dct4::forward4x4;
 use avocet_core::transform::quant::{DeadZone, quant4, quant4x4_dz_portable};
 use proptest::prelude::*;
 
-const CAPS: [i32; 2] = [2063, (1 << 15) - 1];
+/// The encoder's two caps, and two small ones: 8-bit residuals never reach 2063 in a 4x4
+/// block, so only a small cap shows a kernel honours it.
+const CAPS: [i32; 4] = [2063, (1 << 15) - 1, 1, 15];
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
@@ -17,7 +19,7 @@ proptest! {
         (oa, ob) in (0usize..32, 0usize..32),
         qp in 0u8..=51,
         inter in any::<bool>(),
-        cap in 0usize..2,
+        cap in 0usize..4,
     ) {
         let dz = if inter { DeadZone::Inter } else { DeadZone::Intra };
         let q = quant4(qp, dz, CAPS[cap]);

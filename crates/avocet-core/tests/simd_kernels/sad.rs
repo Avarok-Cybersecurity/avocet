@@ -55,13 +55,3 @@ fn sad_of_the_largest_blocks_and_differences() {
         }
     }
 }
-
-#[test]
-#[should_panic(expected = "range end index")]
-fn sad_refuses_a_short_buffer() {
-    // The last row would read past the end: every ISA must bounds-check, not read on.
-    let (a, b) = (vec![0u8; 16 * 16 - 1], vec![0u8; 16 * 16]);
-    for (_, k) in every_isa() {
-        let _ = (k.sad16)(&a, 16, &b, 16, 16);
-    }
-}
