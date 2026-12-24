@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
 - `avocet-cli`: an `avocet` binary accepting the commonly used subset of the x264 0.165 command
   line, with y4m and raw input and Annex B output.
 - `@avarok/avocet`: a WebAssembly package for browsers and Node.js.
+- `avocet-simd`: NEON (aarch64) and SSE4.1/AVX2 (x86_64) kernels for SAD, SATD, the 8x8
+  residual transform and quantisation, motion compensation and 4x4 reconstruction, chosen at
+  run time (`AVOCET_SIMD=off|force|neon|sse4.1|avx2`); output is identical with every choice.
+  It is the only crate with `unsafe` code.
 - Conformance tests: streams decode bit-exactly to avocet's own reconstruction in FFmpeg's and
   OpenH264's decoders.
 

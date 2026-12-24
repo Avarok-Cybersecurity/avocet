@@ -22,3 +22,7 @@ multiple_unsafe_ops_per_block = "deny"
 [features]
 # CPU feature detection on x86_64 and the `AVOCET_SIMD` switch (`Isa::from_env`).
 std = []
+
+[[test]]
+name = "select"
+required-features = ["std"]

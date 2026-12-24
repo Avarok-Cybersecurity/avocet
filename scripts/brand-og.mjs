@@ -6,7 +6,7 @@ import { loadPalette, markBody } from './brand-mark.mjs';
 const CLAIM = 'A pure-Rust H.264 encoder, compatible with x264';
 const WHAT = [
   'Baseline/Main/High 8-bit 4:2:0, CAVLC and CABAC, CRF and bitrate',
-  'Native SIMD and WebAssembly: no C toolchain, no unsafe',
+  'Native SIMD and WebAssembly: no C toolchain, no assembly',
 ];
 const FOOTER = 'MIT OR Apache-2.0 · github.com/Avarok-Cybersecurity/avocet';
 const BG = '#0c0a18';

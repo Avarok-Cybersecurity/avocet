@@ -4,7 +4,8 @@
 > drop-in replacement for the x264 crate 0.5.0 (same paths, names and signatures), its `avocet`
 > command line accepts the commonly used subset of the x264 0.165 command line, and it ships as
 > a WebAssembly package for browsers and Node.js. It is an independent implementation written
-> from the ITU-T H.264 standard; the encoder core has no unsafe code.
+> from the ITU-T H.264 standard; the encoder core has no unsafe code (native SIMD kernels, in
+> their own crate, are the only unsafe code).
 
 Crates: avocet (the x264-compatible API), avocet-core (the no_std encoder core), avocet-cli (the `avocet` binary); crates.io https://crates.io/crates/avocet
 npm: @avarok/avocet (WebAssembly, browsers and Node.js)
