@@ -45,9 +45,10 @@ impl Profile {
         } else if params.transform8x8 {
             Profile::High
         } else {
-            // B slices are a Main-profile tool (A.2.2); Constrained Baseline has none.
+            // B slices and weighted prediction are Main-profile tools (A.2.2); Constrained
+            // Baseline has neither.
             match params.entropy {
-                Entropy::Cavlc if params.bframes == 0 => Profile::ConstrainedBaseline,
+                Entropy::Cavlc if params.bframes == 0 && !params.weighted_pred => Profile::ConstrainedBaseline,
                 Entropy::Cavlc | Entropy::Cabac { .. } => Profile::Main,
             }
         }

@@ -5,6 +5,8 @@
 
 mod common;
 
+use avocet_core::inter::weight::PredWeights;
+
 use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbDecision};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::encoder::CoreEncoder;
@@ -41,6 +43,7 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
         poc_lsb: None,
         qp: 27,
         deblock: Deblock::Off,
+        weights: PredWeights::NONE,
     };
     let mut bits = BitWriter::new();
     header.write(&mut bits, enc.seq_params(), &pps);

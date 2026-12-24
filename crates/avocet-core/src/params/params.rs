@@ -179,9 +179,10 @@ pub struct Params {
     /// Scene-cut threshold; 0 turns detection off (an IDR exactly every keyint frames).
     pub scenecut: u32,
     pub motion: Motion,
-    /// The rate-control knobs of the preset row (qpmin/qpmax/qpstep, ipratio, ratetol,
-    /// VBV initial fullness, AQ).
+    /// The preset row's rate-control knobs (qp limits, ipratio, ratetol, VBV fullness, AQ).
     pub rc: RcKnobs,
+    /// Explicit weighted prediction of P slices (weighted_pred_flag, a Main-profile tool).
+    pub weighted_pred: bool,
 }
 
 impl Params {
@@ -213,6 +214,7 @@ impl Params {
             scenecut: row.scenecut,
             motion: row.motion,
             rc: row.rc,
+            weighted_pred: row.weighted_pred,
         };
         if !p.admits_bframes() {
             p.bframes = 0;
@@ -226,8 +228,7 @@ impl Params {
         self.keyint != Keyint::Frames(NonZeroU32::MIN) && !self.lossless()
     }
 
-    /// max_num_ref_frames: the P pictures' references, and at least the two anchors a B
-    /// picture predicts from.
+    /// max_num_ref_frames: the P pictures' references, and at least a B picture's two anchors.
     pub fn dpb_frames(&self) -> u8 {
         if self.bframes > 0 { self.refs.max(2) } else { self.refs }
     }

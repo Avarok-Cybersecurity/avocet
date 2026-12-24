@@ -11,11 +11,13 @@ use super::schedule::Schedule;
 use super::slice::CodedSlice;
 use super::stats::FrameSummary;
 use crate::analysis::InterParams;
+use crate::analysis::weights::{estimate, weighted_copy};
 use crate::bitstream::nal::write_nal;
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::entropy::cabac::stuffing::cabac_zero_words;
 use crate::frame::{Dpb, RefPicture};
 use crate::input::SourceFrame;
+use crate::inter::weight::PredWeights;
 use crate::params::{Entropy, Keyint};
 use crate::syntax::{SliceType, aud, sei};
 use alloc::vec::Vec;
@@ -72,6 +74,17 @@ impl CoreEncoder {
         );
         let frame_num = self.frame_num_of(kind);
         let (list, list1) = lists(&self.dpb, self.params.refs, kind, frame_num, spec.poc);
+        let weights = match kind {
+            FrameKind::P if self.params.weighted_pred => estimate(src.picture(), list[0]),
+            _ => PredWeights::NONE,
+        };
+        // The motion search reads RefPicList0[0] weighted as its predictions will be.
+        let search: Vec<&RefPicture> = match weights.is_none() {
+            true => list.clone(),
+            false => core::iter::once(weighted_copy(list[0], &weights, &mut self.weighted))
+                .chain(list[1..].iter().copied())
+                .collect(),
+        };
         let slice_type = match kind {
             FrameKind::Idr => SliceType::Idr {
                 idr_pic_id: self.idr_pic_id,
@@ -96,11 +109,15 @@ impl CoreEncoder {
             analysis: &self.analysis,
             inter: InterParams {
                 refs: &list,
+                search: &search,
+                weights,
                 motion: self.params.motion,
                 limits: self.limits,
             },
             inter1: InterParams {
                 refs: &list1,
+                search: &list1,
+                weights: PredWeights::NONE,
                 motion: self.params.motion,
                 limits: self.limits,
             },

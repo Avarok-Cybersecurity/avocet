@@ -19,6 +19,7 @@ pub mod luma8;
 pub mod motion;
 pub mod neighbours;
 pub mod pmb;
+pub mod weights;
 
 pub use bmb::{BParams, analyse_b_mb};
 pub use ctx::{Avail, MbCtx};

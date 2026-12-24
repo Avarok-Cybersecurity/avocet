@@ -65,6 +65,9 @@ pub struct CoreEncoder {
     pub(super) prev_lowres: Option<LowRes>,
     /// Frames waiting for the anchor that follows them to be coded (B pictures).
     pub(super) reorder: Reorder,
+    /// The weighted copy of RefPicList0[0] that a weighted P picture's search reads
+    /// (storage reused from picture to picture).
+    pub(super) weighted: Option<RefPicture>,
 }
 
 impl CoreEncoder {
@@ -112,6 +115,7 @@ impl CoreEncoder {
             keyframes,
             prev_lowres: None,
             reorder: Reorder::new(),
+            weighted: None,
         })
     }
 

@@ -144,6 +144,7 @@ impl PictureJob<'_> {
             poc_lsb: self.poc_lsb,
             qp: self.qp,
             deblock: self.deblock,
+            weights: self.inter.weights,
         };
         SliceCoder::new(self.slices[si], si, &header, self.sps, self.pps)
     }

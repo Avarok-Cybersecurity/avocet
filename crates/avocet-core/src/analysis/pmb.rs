@@ -13,6 +13,7 @@ use crate::inter::chroma_mc::predict_chroma;
 use crate::inter::interp::predict_luma;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::skip::skip_mv;
+use crate::inter::weight::{PredWeights, weigh};
 use crate::inter::{Area, Mv, Partition};
 use crate::kernels::Kernels;
 use crate::transform::quant::{DeadZone, dc_threshold};
@@ -28,8 +29,16 @@ const PART_BITS: [(Partition, u32); 4] = [
 /// An intra macroblock in a P slice adds the mb_type offset of 5 (ue(v) grows by about 4).
 const INTRA_IN_P_BITS: u32 = I16X16_MB_BITS + 4;
 
-/// The prediction of a whole macroblock at luma (x0, y0), partition by partition.
-pub fn predict_mb(refs: &[&RefPicture], x0: isize, y0: isize, p: &InterPred, k: &Kernels) -> MbPixels {
+/// The prediction of a whole macroblock at luma (x0, y0), partition by partition, with the
+/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274).
+pub fn predict_mb(
+    refs: &[&RefPicture],
+    wp: &PredWeights,
+    x0: isize,
+    y0: isize,
+    p: &InterPred,
+    k: &Kernels,
+) -> MbPixels {
     let mut out = MbPixels {
         y: [0; 256],
         cb: [0; 64],
@@ -56,6 +65,15 @@ pub fn predict_mb(refs: &[&RefPicture], x0: isize, y0: isize, p: &InterPred, k: 
         let at = (py / 2) * 8 + px / 2;
         predict_chroma(&pic.cb, chroma, mv, &mut out.cb[at..], 8, k);
         predict_chroma(&pic.cr, chroma, mv, &mut out.cr[at..], 8, k);
+        if p.ref_idx[idx] == 0 {
+            if let Some(l) = wp.luma {
+                weigh(&mut out.y[py * 16 + px..], 16, w, h, wp.luma_log2_denom, l);
+            }
+            if let Some([cb, cr]) = wp.chroma {
+                weigh(&mut out.cb[at..], 8, w / 2, h / 2, wp.chroma_log2_denom, cb);
+                weigh(&mut out.cr[at..], 8, w / 2, h / 2, wp.chroma_log2_denom, cr);
+            }
+        }
     }
     out
 }
@@ -100,7 +118,7 @@ pub fn analyse_p_mb(
     // block's DC survives.
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     if ip.motion.early_skip {
-        let pred = predict_mb(ip.refs, x0, y0, &skip_pred(skip), &ap.kernels);
+        let pred = predict_mb(ip.refs, &ip.weights, x0, y0, &skip_pred(skip), &ap.kernels);
         if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
             && inter_code::codes_nothing(src, &pred, qp, qpc, ap)
         {
@@ -141,7 +159,7 @@ pub fn analyse_p_mb(
             return analyse_mb_with(nb, src, ap, i16);
         }
     }
-    let pred = predict_mb(ip.refs, x0, y0, &best.pred, &ap.kernels);
+    let pred = predict_mb(ip.refs, &ip.weights, x0, y0, &best.pred, &ap.kernels);
     let coded = inter_code::code(src, &pred, qp, qpc, ap);
     let p = best.pred;
     if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && coded.is_empty() {

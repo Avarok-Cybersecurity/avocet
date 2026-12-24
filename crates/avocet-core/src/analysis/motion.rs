@@ -6,6 +6,7 @@ use super::decision::InterPred;
 use crate::frame::RefPicture;
 use crate::inter::mvpred::{MotionNb, predict};
 use crate::inter::search::{Block, Search, Window};
+use crate::inter::weight::PredWeights;
 use crate::inter::{Area, BlockMotion, Mv, MvLimits, Partition};
 use crate::kernels::Kernels;
 use crate::params::Motion;
@@ -15,6 +16,11 @@ use crate::params::Motion;
 pub struct InterParams<'a> {
     /// RefPicList0 as the slices use it (num_ref_idx_l0_active entries).
     pub refs: &'a [&'a RefPicture],
+    /// What the motion search reads for each of `refs`: the reference itself, or its
+    /// weighted copy (`analysis::weights`) where the slice weights it.
+    pub search: &'a [&'a RefPicture],
+    /// The slice's explicit weights (P slices; `PredWeights::NONE` elsewhere).
+    pub weights: PredWeights,
     pub motion: Motion,
     pub limits: MvLimits,
 }
@@ -59,7 +65,7 @@ impl MbSearch<'_> {
     ) -> (Mv, Mv, u32) {
         let r = part.rect(idx);
         let mvp = predict(self.nb, cur, part, idx, ref_idx as i8);
-        let pic = self.ip.refs[ref_idx];
+        let pic = self.ip.search[ref_idx];
         let block = Block {
             src: &self.src[4 * r.y * 16 + 4 * r.x..],
             stride: 16,
