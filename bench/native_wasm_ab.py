@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wp9 import ROOT, load1, sh  # noqa: E402
 from wp9r3_hull import CELL, TARGETS, clip_path, matched  # noqa: E402
 
-OUT = os.path.join(ROOT, "bench/results/native-wasm-ab.jsonl")
+OUT = os.environ.get("NATIVE_WASM_AB_OUT", os.path.join(ROOT, "bench/results/native-wasm-ab.jsonl"))
 
 
 def cell(pkg, runtime, path, frames, preset, crf, out):
