@@ -49,6 +49,8 @@ impl Engine {
         self.bins
     }
 
+    /// EncodeDecision without a branch on the bin: both outcomes are computed and one is
+    /// selected (the bin is the least predictable value the encoder has).
     #[inline]
     pub fn decision(&mut self, ctx: &mut CtxState, bin: bool) {
         assert!(!self.flushed, "bin after the end of the slice");
@@ -56,20 +58,12 @@ impl Engine {
         let state = usize::from(ctx.p_state_idx);
         let lps = u32::from(RANGE_LPS[state][((self.range >> 6) & 3) as usize]);
         let (to_lps, to_mps) = TRANSITIONS[state];
-        self.range -= lps;
-        if bin != ctx.val_mps {
-            self.low += self.range;
-            self.range = lps;
-            if state == 0 {
-                ctx.val_mps = !ctx.val_mps;
-            }
-            ctx.p_state_idx = to_lps;
-        } else {
-            ctx.p_state_idx = to_mps;
-            if self.range >= 256 {
-                return;
-            }
-        }
+        let mps_range = self.range - lps;
+        let is_lps = bin != ctx.val_mps;
+        self.low += if is_lps { mps_range } else { 0 };
+        self.range = if is_lps { lps } else { mps_range };
+        ctx.val_mps ^= is_lps & (state == 0);
+        ctx.p_state_idx = if is_lps { to_lps } else { to_mps };
         self.renorm();
     }
 
@@ -121,7 +115,8 @@ impl Engine {
     /// RenormE: the shifts that bring codIRange back to 256 or more, all at once.
     #[inline(always)]
     fn renorm(&mut self) {
-        let shift = self.range.leading_zeros().saturating_sub(23);
+        // codIRange is below 512, so 23 leading zeros is no shift.
+        let shift = self.range.leading_zeros() - 23;
         self.range <<= shift;
         self.low <<= shift;
         self.queue += shift as i32;

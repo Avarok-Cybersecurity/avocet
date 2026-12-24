@@ -66,6 +66,7 @@ impl Contexts {
         self.states[usize::from(ctx_idx)]
     }
 
+    #[inline]
     pub fn state_mut(&mut self, ctx_idx: u16) -> &mut CtxState {
         self.states[usize::from(ctx_idx)]
             .as_mut()
