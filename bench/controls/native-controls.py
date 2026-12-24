@@ -41,7 +41,7 @@ CONTROLS = [
     ("X8", X + "sse41_px.rs", "_mm_add_epi16(v, _mm_set1_epi16(32))", "_mm_add_epi16(v, _mm_set1_epi16(31))", "sse41", K),
     ("X9", X + "sse41_px.rs", "let e2 = _mm_sub_epi32(_mm_srai_epi32::<1>(d[1]), d[3]);", "let e2 = _mm_sub_epi32(_mm_srli_epi32::<1>(d[1]), d[3]);", "sse41", K),
     ("X10", X + "sse41_px.rs", "        let v = _mm_packs_epi32(v, v);", "        let v = _mm_packus_epi32(v, v);", "sse41", K),
-    ("X11", X + "load.rs", "assert!(end <= len,", "assert!(end <= len + 16,", "sse41", K + " bounds"),
+    ("X11", X + "load.rs", "            end <= len,", "            end <= len + 16,", "sse41", K + " bounds"),
     ("A1", X + "avx2.rs", "acc = _mm256_add_epi64(acc, _mm256_sad_epu8(a.y16x2(r), b.y16x2(r)));", "acc = _mm256_add_epi64(acc, _mm256_sad_epu8(a.y16x2(r), b.y16x2(0)));", "avx2", K + " sad"),
     ("A2", X + "avx2.rs", "acc[k] = _mm256_add_epi64(acc[k], _mm256_sad_epu8(va, b[k].y16x2(r)));", "acc[k] = _mm256_add_epi64(acc[0], _mm256_sad_epu8(va, b[k].y16x2(r)));", "avx2", K + " sad_x4"),
     ("A3", X + "avx2.rs", "let m0 = _mm256_max_epu16(_mm256_abs_epi16(s), _mm256_abs_epi16(u));", "let m0 = _mm256_max_epu16(_mm256_abs_epi16(s), _mm256_abs_epi16(t));", "avx2", K + " satd"),
