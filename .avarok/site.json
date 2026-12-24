@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "6953fc7f5870b8165b3cf51bb84551a5cffd884b",
+  "generated_from": "7dad772049aa6f81827965cb34dffcced9cee109",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -76,6 +76,13 @@
       "tagline": "bitmap to SVG tracing"
     },
     {
+      "headline": "2.13× faster than dtoa-short 0.4.0 on random f32 values, with identical output",
+      "id": "figtrim",
+      "name": "figtrim",
+      "site": "https://figtrim.avarok.net",
+      "tagline": "short float formatting"
+    },
+    {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",
       "id": "atlas",
       "name": "atlas",
@@ -128,7 +135,7 @@
       "headline": "Pure-Rust Android Debug Bridge (ADB) client: USB and TCP, no adb binary, no C",
       "id": "rsadb",
       "name": "rsadb",
-      "site": "https://github.com/tbraun96/rsadb",
+      "site": "https://rsadb.avarok.net",
       "tagline": "Android Debug Bridge client"
     },
     {
