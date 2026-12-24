@@ -29,6 +29,9 @@ CONTROLS = [
     ("L1", "crates/avocet-core/src/ratecontrol/lowres.rs", "k.sad8(src, B, &prev.px[at..], prev.w, B)", "k.sad8(src, B, &prev.px[at..], B, B)", "core", "lowres_search"),
     ("L2", "crates/avocet-core/src/ratecontrol/lowres.rs", "if candidates[..i].contains(&mv) {", "if candidates[..=i].contains(&mv) {", "core", "lowres_search"),
     ("L3", "crates/avocet-core/src/ratecontrol/lowres.rs", "|| Some(mv) == from {", "|| (from.is_some() && Some(mv) != from) {", "core", "lowres_search"),
+    # Blocks without a level skip the scan.
+    ("Z1", A + "inter_code.rs", "    if *levels == [0; 16] {", "    if levels[0] == 0 {", "core", "inter_nothing"),
+    ("Z2", A + "inter_code.rs", ".filter(|b| **b != [0; 16])", ".filter(|b| b[1] != 0)", "core", "inter_nothing chroma_noise"),
     # Explicit weighted prediction.
     ("W1", "crates/avocet-core/src/inter/weight.rs", "    let round = (1 << log_wd) >> 1;", "    let round = 0;", "core", "weighted"),
     ("W2", A + "pmb.rs", "        if p.ref_idx[idx] == 0 {", "        if p.ref_idx[idx] == 1 {", "harness", "conformance_weighted"),
