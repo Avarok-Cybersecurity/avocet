@@ -15,6 +15,7 @@ mod data;
 mod encoder;
 mod error;
 pub mod ext;
+mod frames;
 mod image;
 mod picture;
 mod pool;

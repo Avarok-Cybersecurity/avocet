@@ -1,12 +1,14 @@
-//! `Encoder` and `Flush` (spec 01 §2.4-2.5). Without B pictures every `encode` returns its
-//! own frame and `Flush` yields nothing. With them a frame waits for the anchor after it:
-//! `encode` returns the next coded frame in decoding order, or nothing yet (empty `Data`),
-//! and `Flush` yields the rest.
+//! `Encoder` and `Flush` (spec 01 §2.4-2.5). On one thread without B pictures every
+//! `encode` returns its own frame and `Flush` yields nothing. With B pictures a frame waits
+//! for the anchor after it, and with frame threads for the pictures in flight: `encode`
+//! returns the next coded frame in decoding order, or nothing yet (empty `Data`), and
+//! `Flush` yields the rest.
 
 use crate::colorspace::{Encoding, Modifier};
 use crate::data::Data;
 use crate::error::{Error, Result};
 use crate::ext::{ConfigError, Frame, Threads};
+use crate::frames::Frames;
 use crate::image::Image;
 use crate::picture::Picture;
 use crate::pool::Pool;
@@ -29,9 +31,10 @@ pub struct Encoder {
     annexb: bool,
     psnr: bool,
     ssim: bool,
-    /// The threads a picture's parts run on; `None` for one thread. The bitstream never
-    /// depends on it (decision D2).
-    pool: Option<Pool>,
+    /// The threads: several pictures at once (`Frames`), or a picture's parts at once
+    /// (`Pool`) where pictures go one at a time; neither for one thread. The bitstream never
+    /// depends on them (decision D2).
+    threads: Threading,
     out: NalBuffer,
     /// Coded frames not yet returned, in decoding order.
     ready: VecDeque<Ready>,
@@ -58,6 +61,8 @@ impl Encoder {
         let isa = avocet_simd::Isa::from_env().map_err(ConfigError::Simd)?;
         let kernels = avocet_core::kernels::Kernels::new(isa);
         let core = CoreEncoder::new(resolved.params, kernels).map_err(ConfigError::Core)?;
+        let zero_latency = setup.settings.tune.zerolatency;
+        let threads = Threading::of(&core, thread_count(setup.threads), zero_latency);
         Ok(Encoder {
             core,
             encoding,
@@ -67,7 +72,7 @@ impl Encoder {
             annexb: setup.settings.annexb,
             psnr: setup.settings.psnr,
             ssim: setup.settings.ssim,
-            pool: Some(thread_count(setup.threads)).filter(|&n| n > 1).map(Pool::new),
+            threads,
             out: NalBuffer::new(),
             ready: VecDeque::new(),
             times: Times::new(resolved_reorders),
@@ -106,9 +111,10 @@ impl Encoder {
         self.times.given(pts);
         let (times, ready, stats_of) = (&mut self.times, &mut self.ready, (geo, self.psnr, self.ssim));
         let mut take = |o: Output<'_>| ready.push_back(ready_of(o, times, stats_of));
-        match &mut self.pool {
-            Some(pool) => self.core.push_with(src, pool, &mut take),
-            None => self.core.push(src, &mut take),
+        match &mut self.threads {
+            Threading::Frames(f) => f.push(&mut self.core, src, &mut take),
+            Threading::Pool(pool) => self.core.push_with(src, pool, &mut take),
+            Threading::One => self.core.push(src, &mut take),
         }
         Ok(self.next_out(pts))
     }
@@ -144,9 +150,10 @@ impl Encoder {
         let geo = *self.core.geometry();
         let (times, ready, stats_of) = (&mut self.times, &mut self.ready, (geo, self.psnr, self.ssim));
         let mut take = |o: Output<'_>| ready.push_back(ready_of(o, times, stats_of));
-        match &mut self.pool {
-            Some(pool) => self.core.flush_with(pool, &mut take),
-            None => self.core.flush(&mut take),
+        match &mut self.threads {
+            Threading::Frames(f) => f.flush(&mut self.core, &mut take),
+            Threading::Pool(pool) => self.core.flush_with(pool, &mut take),
+            Threading::One => self.core.flush(&mut take),
         }
         Flush { encoder: self }
     }
@@ -182,6 +189,27 @@ impl Encoder {
 
     fn frame_out(&self, nals: NalBuffer) -> NalBuffer {
         if self.annexb { nals } else { nals.to_length_prefixed() }
+    }
+}
+
+#[derive(Debug)]
+enum Threading {
+    One,
+    Frames(Frames),
+    Pool(Pool),
+}
+
+impl Threading {
+    /// Frame threads, unless pictures go one at a time: with a VBV, where each waits for the
+    /// one before (rate-control lag 0), and with zerolatency, where `encode` returns its own
+    /// frame (frame threads would hold frames back, as x264's do; zerolatency turns them
+    /// off there too). Then the threads work inside each picture.
+    fn of(core: &CoreEncoder, threads: usize, zero_latency: bool) -> Threading {
+        match (threads, core.rate_lag(), zero_latency) {
+            (1, _, _) => Threading::One,
+            (n, Some(0), _) | (n, _, true) => Threading::Pool(Pool::new(n)),
+            (n, _, false) => Threading::Frames(Frames::new(core, n)),
+        }
     }
 }
 
