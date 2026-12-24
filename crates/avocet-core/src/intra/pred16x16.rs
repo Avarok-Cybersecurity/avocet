@@ -1,6 +1,6 @@
 //! Intra_16x16 luma prediction (8.3.3, Table 8-4).
 
-use super::{Edges, plane_sample};
+use super::{Edges, grid, plane_sample};
 
 pub type Edge16 = Edges<16, 16>;
 
@@ -23,8 +23,8 @@ pub fn allowed(mode: u8, e: &Edge16) -> bool {
 pub fn predict(mode: u8, e: &Edge16) -> [u8; 256] {
     assert!(allowed(mode, e), "Intra_16x16 mode {mode} used without its neighbours");
     match mode {
-        VERTICAL => core::array::from_fn(|n| e.top[n % 16]),
-        HORIZONTAL => core::array::from_fn(|n| e.left[n / 16]),
+        VERTICAL => grid(16, |x, _| e.top[x as usize]),
+        HORIZONTAL => grid(16, |_, y| e.left[y as usize]),
         DC => [dc(e); 256],
         _ => plane(e),
     }
@@ -49,5 +49,5 @@ fn plane(e: &Edge16) -> [u8; 256] {
     let v: i32 = (0..8).map(|k| (k + 1) * (left(8 + k) - left(6 - k))).sum();
     let a = 16 * (left(15) + top(15));
     let (b, c) = ((5 * h + 32) >> 6, (5 * v + 32) >> 6);
-    core::array::from_fn(|n| plane_sample(a, b, c, (n % 16) as i32 - 7, (n / 16) as i32 - 7))
+    grid(16, |x, y| plane_sample(a, b, c, x - 7, y - 7))
 }

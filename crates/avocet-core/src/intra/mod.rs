@@ -53,10 +53,17 @@ impl Line {
     }
 }
 
-/// An N x N block, row-major, from a function of (x, y).
+/// An N x N block, row-major, from a function of (x, y) (rows of a zeroed array rather than
+/// `array::from_fn`, which builds element by element).
 #[inline]
 pub(crate) fn grid<const NN: usize>(n: usize, f: impl Fn(i32, i32) -> u8) -> [u8; NN] {
-    core::array::from_fn(|k| f((k % n) as i32, (k / n) as i32))
+    let mut out = [0u8; NN];
+    for (y, row) in out.chunks_exact_mut(n).enumerate() {
+        for (x, v) in row.iter_mut().enumerate() {
+            *v = f(x as i32, y as i32);
+        }
+    }
+    out
 }
 
 /// (a + 3 b + 2) >> 2, the last sample of the diagonal-down-left and horizontal-up modes.

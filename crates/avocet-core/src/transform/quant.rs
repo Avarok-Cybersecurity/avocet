@@ -117,7 +117,11 @@ pub fn quant4x4(w: &[i32; 16], qp: u8, max_level: i32) -> [i32; 16] {
 /// Quantises a forward-transformed 8x8 block (raster order).
 pub fn quant8x8(w: &[i32; 64], qp: u8, max_level: i32) -> [i32; 64] {
     let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
-    core::array::from_fn(|pos| quantise(w[pos], MF8[m][pos], qbits, max_level))
+    let mut out = [0i32; 64];
+    for ((o, &w), &mf) in out.iter_mut().zip(w).zip(&MF8[m]) {
+        *o = quantise(w, mf, qbits, max_level);
+    }
+    out
 }
 
 /// Quantises the forward luma DC transform (`hadamard::forward_luma_dc`).
