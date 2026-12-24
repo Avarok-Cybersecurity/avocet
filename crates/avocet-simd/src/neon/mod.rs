@@ -16,5 +16,6 @@ pub fn table() -> Table {
         sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
+        sub_quant8x8: None,
     }
 }

@@ -14,6 +14,24 @@ pub type SatdFn = fn(&[u8], usize, &[u8], usize, usize, usize) -> u32;
 /// SATD of one 4x4 block given source and prediction in raster order.
 pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
 
+/// The quantiser of a 4x4 block: MF per raster position (at most 0xFFFF), the rounding
+/// offset `f` (below 2^31), the shift and the largest magnitude. A level is
+/// `min((|W| x MF + f) >> qbits, cap)` with W's sign.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quant4 {
+    pub mf: [u32; 16],
+    pub f: u32,
+    pub qbits: u32,
+    pub cap: u32,
+}
+
+/// The four 4x4 blocks of an 8x8 region in raster block order: each block's levels in
+/// raster order, and its unquantised DC coefficient W00.
+pub type Quant8x8Out = ([[i32; 16]; 4], [i32; 4]);
+/// Residual (`src - pred`), forward 4x4 core transform and quantisation of the four 4x4
+/// blocks of an 8x8 region: `(src, stride_src, pred, stride_pred, quantiser)`.
+pub type SubQuant8x8Fn = fn(&[u8], usize, &[u8], usize, &Quant4) -> Quant8x8Out;
+
 /// Every kernel slot; see the type aliases for their contracts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Table {
@@ -23,6 +41,7 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub sub_quant8x8: Option<SubQuant8x8Fn>,
 }
 
 impl Isa {

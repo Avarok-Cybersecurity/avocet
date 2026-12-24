@@ -4,7 +4,7 @@
 //! reference every SIMD kernel is tested against.
 
 use super::{sad, satd};
-use avocet_simd::{Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn};
+use avocet_simd::{Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn};
 
 /// Equal when built for the same ISA (the slots are a function of it).
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +16,7 @@ pub struct Kernels {
     pub sad8_x4: Sad4Fn,
     pub satd: SatdFn,
     pub satd4x4: Satd4x4Fn,
+    pub sub_quant8x8: SubQuant8x8Fn,
 }
 
 impl PartialEq for Kernels {
@@ -38,6 +39,7 @@ impl Kernels {
             sad8_x4: t.sad8_x4.unwrap_or(sad::sad_x4::<8>),
             satd: t.satd.unwrap_or(satd::satd),
             satd4x4: t.satd4x4.unwrap_or(crate::analysis::cost::satd4x4_of),
+            sub_quant8x8: t.sub_quant8x8.unwrap_or(crate::transform::quant::sub_quant8x8_portable),
         }
     }
 

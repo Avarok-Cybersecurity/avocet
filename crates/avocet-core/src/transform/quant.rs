@@ -149,6 +149,44 @@ pub(crate) fn quant4x4_params(qp: u8, dz: DeadZone) -> (&'static [u32; 16], u64,
     (&MF4X4[m], (1u64 << qbits) / dz.divisor() as u64, qbits)
 }
 
+/// The quantiser of `quant4x4_dz` as the kernels take it.
+pub fn quant4(qp: u8, dz: DeadZone, max_level: i32) -> avocet_simd::Quant4 {
+    let (mf, f, qbits) = quant4x4_params(qp, dz);
+    avocet_simd::Quant4 {
+        mf: *mf,
+        f: f as u32,
+        qbits,
+        cap: max_level as u32,
+    }
+}
+
+/// Residual, forward transform and quantisation of the four 4x4 blocks of the 8x8 region
+/// at `src` / `pred` (raster block order): the portable form of the `sub_quant8x8` kernel,
+/// `forward4x4` and `quant4x4_dz` block by block.
+pub fn sub_quant8x8_portable(
+    src: &[u8],
+    ss: usize,
+    pred: &[u8],
+    ps: usize,
+    q: &avocet_simd::Quant4,
+) -> avocet_simd::Quant8x8Out {
+    let mut out = ([[0i32; 16]; 4], [0i32; 4]);
+    for b in 0..4 {
+        let (x, y) = (4 * (b % 2), 4 * (b / 2));
+        let res: [i32; 16] = core::array::from_fn(|k| {
+            i32::from(src[(y + k / 4) * ss + x + k % 4]) - i32::from(pred[(y + k / 4) * ps + x + k % 4])
+        });
+        let w = super::dct4::forward4x4(&res);
+        out.0[b] = core::array::from_fn(|pos| {
+            let mag = ((u64::from(w[pos].unsigned_abs()) * u64::from(q.mf[pos]) + u64::from(q.f)) >> q.qbits)
+                .min(u64::from(q.cap)) as i32;
+            if w[pos] < 0 { -mag } else { mag }
+        });
+        out.1[b] = w[0];
+    }
+    out
+}
+
 /// `quant4x4_dz` in plain Rust: every target but wasm32 with simd128, and the reference.
 pub fn quant4x4_dz_portable(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 16] {
     let (mf, f, qbits) = quant4x4_params(qp, dz);
