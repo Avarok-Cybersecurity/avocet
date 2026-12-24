@@ -1,0 +1,233 @@
+{
+  "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
+  "generated_from": "6953fc7f5870b8165b3cf51bb84551a5cffd884b",
+  "identity": {
+    "category": {
+      "id": "copyleft",
+      "title": "Making things right: Copyleft is dead"
+    },
+    "id": "avocet",
+    "name": "avocet",
+    "repo": "https://github.com/Avarok-Cybersecurity/avocet",
+    "site": "https://avocet.avarok.net"
+  },
+  "network": [
+    {
+      "headline": "106×–401× faster than pymupdf4llm 2.3 on one thread",
+      "id": "leafmark",
+      "name": "leafmark",
+      "site": "https://leafmark.avarok.net",
+      "tagline": "PDF to Markdown"
+    },
+    {
+      "headline": "15.8× faster than html2text 2025.4.15 on one thread",
+      "id": "scribal",
+      "name": "scribal",
+      "site": "https://scribal.avarok.net",
+      "tagline": "HTML to Markdown"
+    },
+    {
+      "headline": "Vector concatenation 28.7× faster than imbl 7.0.2 and 41.5× faster than im-rc 15.1.0",
+      "id": "perennial",
+      "name": "perennial",
+      "site": "https://perennial.avarok.net",
+      "tagline": "persistent collections"
+    },
+    {
+      "headline": "5.11× faster than colored 3.1.1 on one thread",
+      "id": "tinto",
+      "name": "tinto",
+      "site": "https://tinto.avarok.net",
+      "tagline": "terminal colours"
+    },
+    {
+      "headline": "Pure-Rust HEIC decoding, 4.28× faster than the heic crate",
+      "id": "heic-rs",
+      "name": "heic-rs",
+      "site": "https://heic-rs.avarok.net",
+      "tagline": "HEIC codec"
+    },
+    {
+      "headline": "pop 3.38× faster than priority-queue 2.7.0 at one million elements",
+      "id": "heapdex",
+      "name": "heapdex",
+      "site": "https://heapdex.avarok.net",
+      "tagline": "indexed priority queue"
+    },
+    {
+      "headline": "axe.run 1.4–3.0× faster than axe-core 4.14.1",
+      "id": "glance",
+      "name": "glance",
+      "site": "https://glance.avarok.net/",
+      "tagline": "accessibility checker"
+    },
+    {
+      "headline": "1.17×–2.21× faster than libvips 8.19 on one thread",
+      "id": "swath",
+      "name": "swath",
+      "site": "https://swath.avarok.net",
+      "tagline": "image processing"
+    },
+    {
+      "headline": "Bitmap to SVG tracing for JavaScript, compatible with potrace 2.1 (work in progress).",
+      "id": "contourist",
+      "name": "contourist",
+      "site": "https://contourist.avarok.net",
+      "tagline": "bitmap to SVG tracing"
+    },
+    {
+      "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",
+      "id": "atlas",
+      "name": "atlas",
+      "site": "https://atlasinference.io",
+      "tagline": "LLM inference engine"
+    },
+    {
+      "headline": "A dedicated effort to make an optimized, bleeding edge vLLM image using Docker to support DGX comprehensively",
+      "id": "dgx-vllm",
+      "name": "dgx-vllm",
+      "site": "https://github.com/Avarok-Cybersecurity/dgx-vllm",
+      "tagline": "vLLM for DGX"
+    },
+    {
+      "headline": "Orchestrated and composable AI topologies",
+      "id": "llmnet",
+      "name": "llmnet",
+      "site": "https://github.com/Avarok-Cybersecurity/llmnet",
+      "tagline": "composable AI topologies"
+    },
+    {
+      "headline": "A post-quantum, peer-to-peer collaborative workspace",
+      "id": "citadel-workspace",
+      "name": "Citadel Workspace",
+      "site": "https://work.avarok.net",
+      "tagline": "post-quantum workspace"
+    },
+    {
+      "headline": "Post-quantum endpoint-to-endpoint encryption for messaging, file-sharing, and secret remote file storage SDK",
+      "id": "citadel-protocol",
+      "name": "Citadel Protocol SDK",
+      "site": "https://avarok.net",
+      "tagline": "post-quantum encryption SDK"
+    },
+    {
+      "headline": "Throughput 1.3–5.2× piscina 5.3.2's in every benchmark cell",
+      "id": "vortex",
+      "name": "vortex",
+      "site": "https://vortex.avarok.net",
+      "tagline": "worker pool"
+    },
+    {
+      "headline": "Pure-Rust, no_std Zstandard; level 1 compresses 2.8-7x faster than ruzstd",
+      "id": "zstd-rs",
+      "name": "zstd-rs",
+      "site": "https://zstd-rs.avarok.net",
+      "tagline": "Zstandard codec"
+    },
+    {
+      "headline": "Pure-Rust Android Debug Bridge (ADB) client: USB and TCP, no adb binary, no C",
+      "id": "rsadb",
+      "name": "rsadb",
+      "site": "https://github.com/tbraun96/rsadb",
+      "tagline": "Android Debug Bridge client"
+    },
+    {
+      "headline": "Graph and vector database; 2-2.5x faster than Qdrant over HTTP",
+      "id": "lattice-db",
+      "name": "lattice-db",
+      "site": "https://avarok-cybersecurity.github.io/lattice-db/",
+      "tagline": "graph and vector database"
+    },
+    {
+      "headline": "rillz: a no_std small-frame lossless codec for structured messages (CBOR, JSON, Yjs, markdown) — LZ77 over a trained dictionary + primed range coder; wasm32-unknown-unknown with zero imports",
+      "id": "rillz",
+      "name": "rillz",
+      "site": "https://github.com/Avarok-Cybersecurity/rillz",
+      "tagline": "small-frame lossless codec"
+    },
+    {
+      "headline": "Await GPU work as a memory descriptor: no_std completion port, wait plans, deadline estimator and a FILL executor; CUDA, HIP and Metal backends.",
+      "id": "gpu-async-reactor",
+      "name": "gpu-async-reactor",
+      "site": "https://github.com/Avarok-Cybersecurity/gpu-async-reactor",
+      "tagline": "async GPU completion"
+    },
+    {
+      "headline": "Build, make agent-ready (markdown twins, robots/llms/sitemap), gate on Lighthouse 100 + GEO score, and deploy any site to Cloudflare on the free plan.",
+      "id": "geoharness",
+      "name": "geoharness",
+      "site": "https://geo.avarok.net",
+      "tagline": "site build and deploy"
+    },
+    {
+      "headline": "CCOX, the Code Compliance Oracle: a GitHub Action that checks a PR diff against Markdown compliance definitions with an LLM and fails on violations.",
+      "id": "ccox",
+      "name": "ccox",
+      "site": "https://github.com/Avarok-Cybersecurity/ccox",
+      "tagline": "code compliance checks"
+    },
+    {
+      "headline": "Deterministic, evidence-carrying resume scorer in pure Rust, shipped as a GitHub Action. Docs: ats.express",
+      "id": "atsgate",
+      "name": "atsgate",
+      "site": "https://ats.express",
+      "tagline": "resume scorer"
+    }
+  ],
+  "packages": [],
+  "replaces": [
+    {
+      "benchmark": null,
+      "license": "GPL (libx264), MIT (bindings)",
+      "name": "x264",
+      "reasons_obsoleted": [
+        {
+          "kind": "license",
+          "source": "https://github.com/Avarok-Cybersecurity/avocet/blob/bc862bc1cedbeed37435aaf2729a6515498fb7fd/compat/x264-api/reference/Cargo.toml",
+          "text": "MIT OR Apache-2.0; the x264 crate links libx264, which is GPL"
+        },
+        {
+          "kind": "api-compat",
+          "source": "https://github.com/Avarok-Cybersecurity/avocet/blob/bc862bc1cedbeed37435aaf2729a6515498fb7fd/compat/x264-api/reference/Cargo.toml",
+          "text": "The x264 crate's own API tests are run against it"
+        }
+      ],
+      "reference_version": "0.5.0",
+      "registry": "crates.io:x264",
+      "url": "https://crates.io/crates/x264"
+    }
+  ],
+  "site_design": {
+    "density": "airy",
+    "glass": {
+      "blur": "high",
+      "pattern": "plain",
+      "tint": "milk"
+    },
+    "hero": "logo",
+    "mode": "auto",
+    "motion": "subtle",
+    "palette": {
+      "accent": {
+        "dark": "#4cc3f5",
+        "light": "#0b6aa2"
+      },
+      "brand": {
+        "dark": "#9b87f5",
+        "light": "#6e59a5"
+      },
+      "neutral": "cool"
+    },
+    "seed": 791294273,
+    "shape": {
+      "border": "hairline",
+      "radius": "round"
+    },
+    "template": "aurora",
+    "texture": {
+      "field": "contour",
+      "grain": "fine"
+    },
+    "type": "unbounded"
+  }
+}
