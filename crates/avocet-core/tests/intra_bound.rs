@@ -4,7 +4,7 @@
 
 use avocet_core::analysis::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
 use avocet_core::analysis::{
-    AnalysisParams, Avail, LumaMode, MbCtx, MbPixels, Neighbours, analyse_mb, luma4, luma8, luma16,
+    AnalysisParams, Avail, LumaMode, MbCtx, MbPixels, Neighbours, analyse_mb, luma4, luma8, luma16, search_limit,
 };
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::intra::modes::ModeNb;
@@ -120,5 +120,17 @@ proptest! {
             let got = analyse_mb(&nb, &src, &params(k, intra8x8));
             prop_assert_eq!(got.decision.luma_mode, want);
         }
+    }
+
+    /// A search with running cost `blocks` continues exactly while its macroblock cost
+    /// (`blocks + mb_bits`) could still be chosen against `bound`: below it, or, when ties
+    /// go to this mode, not above it (Intra_8x8 wins a tie with Intra_4x4).
+    #[test]
+    fn search_limit_is_exact(bound in 0u32..1 << 30, ties in any::<bool>(), mb_bits in 0u32..1 << 20, blocks in 0u32..1 << 30) {
+        let total = u64::from(blocks) + u64::from(mb_bits);
+        let chosen = if ties { total <= u64::from(bound) } else { total < u64::from(bound) };
+        prop_assert_eq!(blocks < search_limit(bound, ties, mb_bits), chosen);
+        let edge = (u64::from(bound) + u64::from(ties)).saturating_sub(u64::from(mb_bits)) as u32;
+        prop_assert_eq!(search_limit(bound, ties, mb_bits), edge);
     }
 }
