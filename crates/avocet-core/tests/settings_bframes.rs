@@ -1,0 +1,116 @@
+//! B pictures in the parameter layer: `resolve` for --bframes and --pbratio (x264's ranges
+//! and the cases where it codes none), `Params::validate`, the profile B slices need (A.2.2)
+//! and the DPB they need (C.4.5.2).
+
+mod common;
+
+use avocet_core::params::tunes::Tune;
+use avocet_core::params::{ConfigError, KeyintSetting, Preset, Profile, ProfileCap, Settings, TuneSet};
+use common::settings::{buildable, err, ok};
+
+fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
+    let mut s = buildable(26);
+    s.keyint = Some(KeyintSetting::Frames(250));
+    f(&mut s);
+    ok(&s).params
+}
+
+#[test]
+fn bframes_resolve_and_clamp() {
+    assert_eq!(with(|_| {}).bframes, 1, "design 18: the ultrafast row codes one");
+    for (preset, want) in [
+        (Preset::Superfast, 1),
+        (Preset::Veryfast, 1),
+        (Preset::Faster, 0),
+        (Preset::Medium, 0),
+    ] {
+        let p = with(|s| (s.preset, s.cabac) = (preset, Some(false)));
+        assert_eq!(p.bframes, want, "{preset:?}: measured rows only");
+    }
+    for (b, want) in [(0, 0), (1, 1), (3, 3), (16, 16), (40, 16)] {
+        assert_eq!(with(|s| s.bframes = Some(b)).bframes, want, "--bframes {b}");
+    }
+    assert!(matches!(
+        err(&{
+            let mut s = buildable(26);
+            s.bframes = Some(-1);
+            s
+        }),
+        ConfigError::OutOfRange { what: "bframes", .. }
+    ));
+}
+
+#[test]
+fn no_bframes_where_x264_codes_none() {
+    assert_eq!(
+        with(|s| (s.bframes, s.keyint) = (Some(3), Some(KeyintSetting::Frames(1)))).bframes,
+        0,
+        "all IDR"
+    );
+    assert_eq!(with(|s| (s.bframes, s.qp) = (Some(3), Some(0))).bframes, 0, "lossless");
+    assert_eq!(
+        with(|s| (s.bframes, s.profile) = (Some(3), Some(ProfileCap::Baseline))).bframes,
+        0,
+        "Baseline"
+    );
+}
+
+#[test]
+fn b_slices_need_main_and_a_second_frame_buffer() {
+    let p = with(|s| s.bframes = Some(2));
+    assert_eq!(
+        Profile::for_params(&p),
+        Profile::Main,
+        "CAVLC with B slices is Main (A.2.1)"
+    );
+    assert_eq!(
+        (p.refs, p.dpb_frames()),
+        (1, 2),
+        "the anchor after the B pictures is held too"
+    );
+    assert_eq!(with(|s| (s.bframes, s.refs) = (Some(1), Some(4))).dpb_frames(), 4);
+    let none = with(|s| s.bframes = Some(0));
+    assert_eq!(none.dpb_frames(), 1, "without B pictures the DPB is the references");
+    assert_eq!(Profile::for_params(&none), Profile::ConstrainedBaseline);
+}
+
+#[test]
+fn pbratio_reaches_the_knobs_and_validate_checks_both() {
+    assert_eq!(with(|_| {}).rc.pb_ratio_x100, 160, "design 18: 1.60, not x264's 1.30");
+    assert_eq!(with(|s| s.pbratio = Some(1.6)).rc.pb_ratio_x100, 160);
+    let mut p = with(|s| s.bframes = Some(2));
+    p.bframes = 17;
+    assert!(matches!(
+        p.validate(),
+        Err(ConfigError::OutOfRange {
+            what: "bframes",
+            max: 16,
+            ..
+        })
+    ));
+    p.bframes = 2;
+    p.rc.pb_ratio_x100 = 0;
+    assert!(matches!(
+        p.validate(),
+        Err(ConfigError::OutOfRange { what: "pbratio", .. })
+    ));
+}
+
+#[test]
+fn tunes_move_bframes_as_x264_does() {
+    // x264 black-box (18-bframes-record): animation adds two to the row's, zerolatency
+    // drops them, and --bframes overrides either.
+    let tuned = |t: TuneSet, b: Option<i32>| with(|s| (s.tune, s.bframes) = (t, b)).bframes;
+    let animation = TuneSet {
+        psy: Some(Tune::Animation),
+        ..TuneSet::NONE
+    };
+    let zero = TuneSet {
+        zerolatency: true,
+        ..TuneSet::NONE
+    };
+    assert_eq!(tuned(animation, None), 3, "ultrafast's 1 + 2");
+    assert_eq!(tuned(zero, None), 0);
+    assert_eq!(tuned(zero, Some(2)), 2, "--bframes wins");
+    assert_eq!(tuned(animation, Some(1)), 1, "--bframes wins");
+}

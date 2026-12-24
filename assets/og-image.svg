@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="avocet: a pure-Rust H.264 encoder, compatible with x264">
+  <title>avocet: a pure-Rust H.264 encoder, compatible with x264</title>
+  <rect width="1200" height="630" fill="#0c0a18"/>
+  <svg x="80" y="96" width="176" height="176" viewBox="0 0 64 64">
+  <rect x="6" y="36" width="22" height="22" rx="5" fill="#9B87F5"/>
+  <rect x="30" y="36" width="22" height="22" rx="5" fill="#9B87F5"/>
+  <rect x="6" y="12" width="22" height="22" rx="5" fill="#9B87F5"/>
+  <rect x="31" y="13" width="20" height="20" rx="4" fill="none" stroke="#4cc3f5" stroke-width="2" stroke-dasharray="4 3"/>
+  <line x1="34" y1="30" x2="40" y2="24" stroke="#4cc3f5" stroke-width="3" stroke-linecap="round"/>
+  <rect x="36" y="6" width="22" height="22" rx="5" fill="#4cc3f5"/>
+  </svg>
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="296" y="215" font-size="108" font-weight="700" fill="#f1eefb">avocet</text>
+    <text x="80" y="362" font-size="44" font-weight="600" fill="#f1eefb">A pure-Rust H.264 encoder, compatible with x264</text>
+    <text x="80" y="420" font-size="30" fill="#b9b2cf">Baseline/Main/High 8-bit 4:2:0, CAVLC and CABAC, CRF and bitrate</text>
+    <text x="80" y="470" font-size="30" fill="#b9b2cf">Native SIMD and WebAssembly: no C toolchain, no unsafe</text>
+    <text x="80" y="560" font-size="24" fill="#b9b2cf">MIT OR Apache-2.0 · github.com/Avarok-Cybersecurity/avocet</text>
+  </g>
+</svg>

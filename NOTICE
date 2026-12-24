@@ -1,0 +1,37 @@
+avocet is an independent implementation of an H.264/AVC video encoder, written
+from Recommendation ITU-T H.264 (V16, 06/2026) | ISO/IEC 14496-10 and from a
+behavioural specification (docs/spec/) produced from public documentation and
+black-box behaviour.
+
+Its Rust API is compatible with the `x264` crate 0.5.0, and its command line
+accepts a subset of the x264 0.165 command line. No code was taken from x264
+(GPL-2.0-or-later), FFmpeg (LGPL-2.1-or-later / GPL-2.0-or-later), or any other
+copyleft project. The specification was written by a separate author from public
+documentation, help output, installed public headers (names and documented
+meaning only), crate documentation and black-box behaviour; the implementers
+work from that specification and the standard only, and do not read the source
+of x264, FFmpeg's codecs, or any other GPL or LGPL codec.
+
+Consulted or used, all permissively licensed or used as black boxes only:
+
+  * the `x264` crate 0.5.0 (MIT): its public API documentation, for interface
+    compatibility only;
+  * the `openh264` crate (BSD-2-Clause) and the OpenH264 decoder it builds:
+    used only as a test decoder in conformance tests, as a development-only
+    dependency that is not part of any published build;
+  * the ffmpeg, ffprobe and x264 binaries: run only as black-box decoders,
+    reference encoders and measurement tools (bit-exactness, PSNR, SSIM, VMAF,
+    speed); none of their code is linked into or distributed with avocet.
+
+The brand assets under assets/ are avocet's own.
+
+Patent notice. avocet implements the H.264/AVC video coding standard (ITU-T
+H.264 | ISO/IEC 14496-10). Patents essential to that standard are held by third
+parties, some of which remain in force in some countries as of 2026. avocet's
+licence (MIT OR Apache-2.0) covers copyright in the source code. It does not
+grant any licence to patents held by others, including patents licensed through
+the Via LA AVC/H.264 patent pool. Anyone who builds, distributes or uses
+products containing avocet is responsible for determining whether a patent
+licence is needed in their jurisdiction and for obtaining it. The avocet authors
+distribute source code only and pay no patent royalties on anyone's behalf. This
+notice is not legal advice.

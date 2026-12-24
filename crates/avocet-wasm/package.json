@@ -1,0 +1,47 @@
+{
+  "name": "@avarok/avocet",
+  "version": "0.1.0",
+  "description": "A pure-Rust H.264/AVC encoder in WebAssembly: frames in, NAL units out, in the browser and Node.js",
+  "keywords": ["h264", "avc", "video", "encoder", "webassembly", "wasm", "x264", "webcodecs", "simd"],
+  "homepage": "https://avocet.avarok.net/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Avarok-Cybersecurity/avocet.git",
+    "directory": "crates/avocet-wasm"
+  },
+  "bugs": "https://github.com/Avarok-Cybersecurity/avocet/issues",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "node": "./dist/node.js",
+      "default": "./dist/browser.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/*.js",
+    "dist/index.d.ts",
+    "dist/avocet.wasm",
+    "dist/avocet_simd.wasm",
+    "dist/LICENSE-MIT",
+    "dist/LICENSE-APACHE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "pretest": "cargo build --locked --release -p avocet-cli",
+    "test": "npm run test:node && npm run test:browser",
+    "test:node": "node --test --test-concurrency=2 test/node/*.test.mjs",
+    "test:browser": "playwright test --config test/browser/playwright.config.mjs",
+    "kernels": "node scripts/kernels-are-vector.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
+  }
+}

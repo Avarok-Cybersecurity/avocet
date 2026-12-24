@@ -1,0 +1,7 @@
+# total_zeros_chroma_dc_420: Table 9-9 (a), Rec. ITU-T H.264 (V16) (06/2026)
+# source: h264-202606.txt lines 13916-13930, extracted by scripts/extract-tables.py
+# total_zeros	tz1	tz2	tz3
+0	1	1	1
+1	01	01	0
+2	001	00	-
+3	000	-	-

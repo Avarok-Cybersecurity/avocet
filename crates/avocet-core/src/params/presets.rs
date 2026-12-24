@@ -1,0 +1,225 @@
+//! The preset table: the only place a default parameter value comes from (decision D5).
+//! Names and order are x264's; the tools are avocet's own. Rows differ in the entropy coder
+//! and, as in x264, the 8x8 transform from superfast on; later work packages add their knobs
+//! as new columns of every row. WP2 adds the reference count, the IDR period and the motion
+//! search. The rate-control knobs (WP4) are x264's documented values (spec 03, spec 05 §1)
+//! in every row, except that avocet keeps AQ on in ultrafast (design 2.4, M5).
+
+use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Motion, SearchPattern, SubpelRing};
+use super::rate::{Aq, RcKnobs, VbvInit};
+use core::num::{NonZeroU16, NonZeroU32};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Preset {
+    Ultrafast,
+    Superfast,
+    Veryfast,
+    Faster,
+    Fast,
+    Medium,
+    Slow,
+    Slower,
+    Veryslow,
+    Placebo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresetRow {
+    pub preset: Preset,
+    pub entropy: Entropy,
+    pub intra4x4: bool,
+    /// Whether lossless macroblocks try Intra_4x4 too (with `intra4x4`).
+    pub lossless_intra4x4: bool,
+    pub transform8x8: bool,
+    pub intra8x8: bool,
+    pub deblock: Deblock,
+    pub slices: NonZeroU16,
+    pub chroma_qp_offset: i8,
+    pub refs: u8,
+    /// B pictures between anchors (0: none).
+    pub bframes: u8,
+    pub keyint: Keyint,
+    /// Scene-cut threshold (spec 03: 0 in ultrafast, 40 elsewhere).
+    pub scenecut: u32,
+    pub motion: Motion,
+    pub rc: RcKnobs,
+}
+
+const ONE: NonZeroU16 = NonZeroU16::MIN;
+const DEBLOCK_0_0: Deblock = Deblock::On { alpha: 0, beta: 0 };
+/// CABAC as every CABAC row (and `--cabac`) codes it: cabac_init_idc 0, as x264 always
+/// writes (COMPAT Q34).
+pub const CABAC: Entropy = Entropy::Cabac {
+    init_idc: CabacInitIdc::Idc0,
+};
+
+/// x264's IDR period (spec 03): 250 frames in every preset.
+const KEYINT_250: Keyint = match NonZeroU32::new(250) {
+    Some(n) => Keyint::Frames(n),
+    None => panic!("250 is not zero"),
+};
+
+/// x264's documented AQ strength (spec 05 §1), also what `--aq-mode` 1 starts from on a
+/// row without AQ.
+pub const AQ_STRENGTH_X100: u16 = 100;
+
+/// x264's documented rate-control values, the same in every row, but for pbratio: 1.60
+/// against x264's 1.30, measured with one B picture (18-bframes-record): 0.1-0.2 dB more
+/// PSNR-Y on parkrun at the same bitrate, the other clips level.
+const RC: RcKnobs = RcKnobs {
+    qp_min: 0,
+    qp_max: 81,
+    qp_step: 4,
+    ip_ratio_x100: 140,
+    pb_ratio_x100: 160,
+    ratetol_x100: 100,
+    vbv_init: VbvInit::Permille(900),
+    aq: Aq::Variance {
+        strength_x100: AQ_STRENGTH_X100,
+    },
+};
+
+/// ultrafast's: AQ off. At x264 ultrafast's bitrate AQ cost 2.4-2.9 VMAF on
+/// pedestrian_area and sintel and helped no clip (14-wp9-record, round 2); x264 ultrafast
+/// has it off too (spec 03).
+const RC_ULTRAFAST: RcKnobs = RcKnobs { aq: Aq::Off, ..RC };
+
+const fn motion(
+    method: SearchPattern,
+    range: u16,
+    (subpel, subpel_ring): (u8, SubpelRing),
+    partitions: bool,
+    early_skip: bool,
+) -> Motion {
+    Motion {
+        method,
+        range,
+        subpel,
+        subpel_ring,
+        partitions,
+        early_skip,
+    }
+}
+
+/// Every row allows Intra_8x8; it takes effect where the row (or `--8x8dct`) turns the 8x8
+/// transform on. ultrafast keeps it off, so its streams stay Constrained Baseline.
+const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> PresetRow {
+    let scenecut = if matches!(preset, Preset::Ultrafast) { 0 } else { 40 };
+    PresetRow {
+        preset,
+        entropy,
+        intra4x4: true,
+        // ultrafast: lossless macroblocks try Intra_16x16 only, measured (16-wp9r3-record):
+        // 1.1-1.8x faster lossless coding for 0.1-2.4 % more bits; x264 ultrafast has no I4x4.
+        lossless_intra4x4: !matches!(preset, Preset::Ultrafast),
+        transform8x8: !matches!(preset, Preset::Ultrafast),
+        intra8x8: true,
+        // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
+        deblock: if matches!(preset, Preset::Ultrafast) {
+            Deblock::Off
+        } else {
+            DEBLOCK_0_0
+        },
+        slices: ONE,
+        chroma_qp_offset: 0,
+        refs,
+        // One non-reference B picture between anchors where measured (18-bframes-record):
+        // 0.3-1.3 dB more PSNR-Y at each clip's target bitrate for -10 % to +30 % speed.
+        // The slower rows were not measured and code none.
+        bframes: if matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast) {
+            1
+        } else {
+            0
+        },
+        keyint: KEYINT_250,
+        scenecut,
+        motion,
+        rc: if matches!(preset, Preset::Ultrafast) {
+            RC_ULTRAFAST
+        } else {
+            RC
+        },
+    }
+}
+
+use Entropy::Cavlc;
+use SearchPattern::{Diamond, Hexagon};
+use SubpelRing::{Cross, Square};
+
+/// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
+/// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
+/// codes without AQ or deblocking (`row`).
+pub const PRESETS: [PresetRow; 10] = [
+    row(
+        Preset::Ultrafast,
+        Cavlc,
+        1,
+        motion(Diamond, 16, (2, Cross), false, true),
+    ),
+    row(
+        Preset::Superfast,
+        CABAC,
+        1,
+        motion(Diamond, 16, (2, Square), false, true),
+    ),
+    row(Preset::Veryfast, CABAC, 1, motion(Hexagon, 16, (2, Square), true, true)),
+    row(Preset::Faster, CABAC, 2, motion(Hexagon, 16, (3, Square), true, true)),
+    row(Preset::Fast, CABAC, 2, motion(Hexagon, 16, (3, Square), true, true)),
+    row(Preset::Medium, CABAC, 3, motion(Hexagon, 16, (3, Square), true, true)),
+    row(Preset::Slow, CABAC, 5, motion(Hexagon, 16, (3, Square), true, true)),
+    row(Preset::Slower, CABAC, 8, motion(Hexagon, 16, (3, Square), true, true)),
+    row(
+        Preset::Veryslow,
+        CABAC,
+        16,
+        motion(Hexagon, 24, (3, Square), true, true),
+    ),
+    row(
+        Preset::Placebo,
+        CABAC,
+        16,
+        motion(Hexagon, 24, (3, Square), true, false),
+    ),
+];
+
+pub fn lookup(preset: Preset) -> &'static PresetRow {
+    PRESETS
+        .iter()
+        .find(|r| r.preset == preset)
+        .expect("PRESETS has a row for every Preset")
+}
+
+/// The x264 interface's defaults where the caller names nothing (x264's library defaults,
+/// spec 01 §2.3 and spec 02): the medium preset, CRF 23, 25 frames per second (raw input
+/// and the Rust builder), Annex B start codes. The Rust API's `Setup::default()` and the
+/// CLI read these, and only these.
+pub const X264_DEFAULT_PRESET: Preset = Preset::Medium;
+pub const X264_DEFAULT_CRF: f32 = 23.0;
+pub const X264_DEFAULT_FPS: super::params::Fps = super::params::Fps { num: 25, den: 1 };
+pub const X264_DEFAULT_ANNEXB: bool = true;
+
+impl Preset {
+    /// x264's name for the preset (also its CLI spelling).
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Ultrafast => "ultrafast",
+            Preset::Superfast => "superfast",
+            Preset::Veryfast => "veryfast",
+            Preset::Faster => "faster",
+            Preset::Fast => "fast",
+            Preset::Medium => "medium",
+            Preset::Slow => "slow",
+            Preset::Slower => "slower",
+            Preset::Veryslow => "veryslow",
+            Preset::Placebo => "placebo",
+        }
+    }
+
+    /// A name, or the preset's index 0..=9 in x264's order (spec 01 §4.2).
+    pub fn from_name(name: &str) -> Option<Preset> {
+        let by_index = name.parse::<usize>().ok().and_then(|i| PRESETS.get(i));
+        by_index
+            .or_else(|| PRESETS.iter().find(|r| r.preset.name() == name))
+            .map(|r| r.preset)
+    }
+}

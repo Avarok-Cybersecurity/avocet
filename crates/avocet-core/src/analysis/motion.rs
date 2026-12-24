@@ -1,0 +1,133 @@
+//! Motion search for the partitions of one macroblock: per partition the predicted vector
+//! (8.4.1.3), an integer search seeded with it and the neighbours' vectors, then sub-sample
+//! refinement. Costs are SATD plus lambda times the bits of mvd_l0 and ref_idx_l0.
+
+use super::decision::InterPred;
+use crate::frame::RefPicture;
+use crate::inter::mvpred::{MotionNb, predict};
+use crate::inter::search::{Block, Search, Window};
+use crate::inter::{Area, BlockMotion, Mv, MvLimits, Partition};
+use crate::params::Motion;
+
+/// The references and knobs of a P picture's analysis.
+#[derive(Clone, Copy, Debug)]
+pub struct InterParams<'a> {
+    /// RefPicList0 as the slices use it (num_ref_idx_l0_active entries).
+    pub refs: &'a [&'a RefPicture],
+    pub motion: Motion,
+    pub limits: MvLimits,
+}
+
+/// A searched partitioning and its cost (without the mb_type bits).
+#[derive(Clone, Copy, Debug)]
+pub struct Candidate {
+    pub pred: InterPred,
+    pub cost: u32,
+}
+
+/// Bits of ref_idx_l0 = `idx` coded te(v) with `count` active references (9.1).
+pub fn ref_bits(idx: usize, count: usize) -> u32 {
+    match count {
+        1 => 0,
+        2 => 1,
+        _ => 2 * (idx as u32 + 1).ilog2() + 1,
+    }
+}
+
+/// The searches of one macroblock at luma (x0, y0).
+#[derive(Clone, Copy, Debug)]
+pub struct MbSearch<'a> {
+    pub src: &'a [u8; 256],
+    pub x0: isize,
+    pub y0: isize,
+    pub nb: &'a MotionNb,
+    pub ip: &'a InterParams<'a>,
+    pub lambda: u32,
+}
+
+impl MbSearch<'_> {
+    /// Best vector for the rectangle `r` (4x4 units) into reference `ref_idx`.
+    fn search(
+        &self,
+        ref_idx: usize,
+        part: Partition,
+        idx: usize,
+        cur: &[BlockMotion; 16],
+        seeds: &[Mv],
+    ) -> (Mv, Mv, u32) {
+        let r = part.rect(idx);
+        let mvp = predict(self.nb, cur, part, idx, ref_idx as i8);
+        let pic = self.ip.refs[ref_idx];
+        let block = Block {
+            src: &self.src[4 * r.y * 16 + 4 * r.x..],
+            stride: 16,
+            area: Area {
+                x: self.x0 + 4 * r.x as isize,
+                y: self.y0 + 4 * r.y as isize,
+                w: 4 * r.w,
+                h: 4 * r.h,
+            },
+        };
+        let m = &self.ip.motion;
+        let s = Search {
+            r: pic,
+            block,
+            mvp,
+            lambda: self.lambda,
+            window: Window::new(pic, &block, mvp, m.range, &self.ip.limits),
+        };
+        let mut cands = [Mv::ZERO; 8];
+        let mut n = 0;
+        let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right];
+        for mv in seeds
+            .iter()
+            .copied()
+            .chain(nbs.into_iter().flatten().filter(|b| b.ref_idx >= 0).map(|b| b.mv))
+        {
+            if n < cands.len() {
+                cands[n] = mv;
+                n += 1;
+            }
+        }
+        let (int_mv, _) = s.integer(&cands[..n], m.method);
+        let (mv, cost) = s.refine(int_mv, m.subpel, m.subpel_ring);
+        let rate = self.lambda * ref_bits(ref_idx, self.ip.refs.len());
+        (mv, mvp, cost + rate)
+    }
+
+    /// Searches `part` with every partition into `ref_idx`, in mbPartIdx order.
+    pub fn partitioned(&self, part: Partition, ref_idx: usize, seed: Mv) -> Candidate {
+        let mut cur = [BlockMotion::INTRA; 16];
+        let mut pred = InterPred {
+            part,
+            ref_idx: [ref_idx as u8; 4],
+            mv: [Mv::ZERO; 4],
+            mvd: [Mv::ZERO; 4],
+        };
+        let mut cost = 0;
+        for idx in 0..part.count() {
+            let (mv, mvp, c) = self.search(ref_idx, part, idx, &cur, &[seed, Mv::ZERO]);
+            pred.mv[idx] = mv;
+            pred.mvd[idx] = mv - mvp;
+            cost += c;
+            let r = part.rect(idx);
+            for by in r.y..r.y + r.h {
+                for bx in r.x..r.x + r.w {
+                    cur[4 * by + bx] = BlockMotion {
+                        ref_idx: ref_idx as i8,
+                        mv,
+                    };
+                }
+            }
+        }
+        Candidate { pred, cost }
+    }
+
+    /// The best 16x16 partition over every reference.
+    pub fn best_16x16(&self, skip_mv: Mv) -> Candidate {
+        (0..self.ip.refs.len())
+            .map(|r| self.partitioned(Partition::P16x16, r, skip_mv))
+            .min_by_key(|c| c.cost)
+            .expect("a P picture has at least one reference")
+    }
+}

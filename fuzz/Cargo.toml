@@ -1,0 +1,23 @@
+[package]
+name = "avocet-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+avocet-cli = { path = "../crates/avocet-cli" }
+
+[[bin]]
+name = "y4m_header"
+path = "fuzz_targets/y4m_header.rs"
+test = false
+doc = false
+bench = false

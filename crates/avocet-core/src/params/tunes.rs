@@ -1,0 +1,96 @@
+//! The tune table: what each x264 tune changes on top of a preset row (spec 03 §4). Like
+//! the preset table it is the only source of the values it holds; the tools are avocet's.
+//! The psy tunes' AQ strengths join the table with AQ (WP4).
+
+use super::params::Deblock;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tune {
+    Film,
+    Animation,
+    Grain,
+    StillImage,
+    Psnr,
+    Ssim,
+    FastDecode,
+    ZeroLatency,
+}
+
+impl Tune {
+    /// film .. ssim: at most one of these applies (spec 03 §1).
+    pub fn is_psy(self) -> bool {
+        !matches!(self, Tune::FastDecode | Tune::ZeroLatency)
+    }
+
+    pub fn name(self) -> &'static str {
+        TUNES
+            .iter()
+            .find(|t| t.tune == self)
+            .expect("TUNES has every tune")
+            .name
+    }
+
+    pub fn from_name(name: &str) -> Option<Tune> {
+        TUNES.iter().find(|t| t.name == name).map(|t| t.tune)
+    }
+}
+
+/// One tune's changes; `None` keeps the preset row's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TuneDelta {
+    pub tune: Tune,
+    pub name: &'static str,
+    pub deblock: Option<Deblock>,
+    /// CAVLC instead of the row's entropy coder.
+    pub cavlc: bool,
+    pub bframes: TuneB,
+}
+
+/// What a tune does to the row's B pictures (x264, black-box: `--bframes` still wins).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneB {
+    Keep,
+    Add(u8),
+    None,
+}
+
+const fn delta(tune: Tune, name: &'static str, deblock: Option<Deblock>, cavlc: bool) -> TuneDelta {
+    TuneDelta {
+        tune,
+        name,
+        deblock,
+        cavlc,
+        bframes: TuneB::Keep,
+    }
+}
+
+const fn on(alpha: i8, beta: i8) -> Option<Deblock> {
+    Some(Deblock::On { alpha, beta })
+}
+
+/// zerolatency drops the B pictures, the only frames avocet delays (decision D3, design
+/// 18), and adds no slices for threads (D2). animation adds two B pictures to the row's, as
+/// x264 does (ultrafast 0 → 2, superfast 3 → 5; 18-bframes-record).
+pub const TUNES: [TuneDelta; 8] = [
+    delta(Tune::Film, "film", on(-1, -1), false),
+    TuneDelta {
+        bframes: TuneB::Add(2),
+        ..delta(Tune::Animation, "animation", on(1, 1), false)
+    },
+    delta(Tune::Grain, "grain", on(-2, -2), false),
+    delta(Tune::StillImage, "stillimage", on(-3, -3), false),
+    delta(Tune::Psnr, "psnr", None, false),
+    delta(Tune::Ssim, "ssim", None, false),
+    delta(Tune::FastDecode, "fastdecode", Some(Deblock::Off), true),
+    TuneDelta {
+        bframes: TuneB::None,
+        ..delta(Tune::ZeroLatency, "zerolatency", None, false)
+    },
+];
+
+pub fn lookup(tune: Tune) -> &'static TuneDelta {
+    TUNES
+        .iter()
+        .find(|t| t.tune == tune)
+        .expect("TUNES has a row for every Tune")
+}

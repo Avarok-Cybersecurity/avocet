@@ -1,0 +1,7 @@
+# cabac_sub_mb_type_p: Table 9-38 (P, SP), Rec. ITU-T H.264 (V16) (06/2026)
+# source: h264-202606.txt lines 16086-16097, extracted by scripts/extract-tables.py
+# sub_mb_type	bins
+0	1
+1	00
+2	011
+3	010

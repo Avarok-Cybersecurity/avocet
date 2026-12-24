@@ -1,0 +1,32 @@
+[package]
+name = "x264-api-compat"
+description = "Drop-in proof: every item of the x264 crate 0.5.0, used through avocet under the name x264"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints.rust]
+# The tests call x264 0.5's two `unsafe fn`s (R19, R35); every other unsafe use is denied.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[features]
+# Behaviour where avocet is documented to differ from x264 0.5 (COMPAT.md "differs" rows).
+# The reference build (reference/) compiles the same tests against the real x264 crate
+# without this feature.
+default = ["avocet"]
+avocet = []
+
+[dependencies]
+x264 = { package = "avocet", path = "../../crates/avocet" }
+
+[dev-dependencies]
+avocet-harness = { path = "../../crates/avocet-harness" }
+avocet-core = { path = "../../crates/avocet-core" }
+tempfile = "3.27"
+
+[[test]]
+name = "api"
+path = "tests/api/main.rs"

@@ -1,0 +1,16 @@
+name: Feature request
+description: A missing x264 option or API item, a colourspace or profile feature, or an API you need.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you need
+      description: The API (signature if you have one) or CLI option, and the use it would enable.
+    validations:
+      required: true
+  - type: textarea
+    id: upstream
+    attributes:
+      label: Does the x264 crate or the x264 CLI have it?
+      description: Link the documentation, or quote the `x264 --fullhelp` line, if so.

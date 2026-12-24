@@ -1,0 +1,49 @@
+# avocet
+
+> avocet is an independent H.264/AVC video encoder written in pure Rust. Its Rust API is a
+> drop-in replacement for the x264 crate 0.5.0 (same paths, names and signatures), its `avocet`
+> command line accepts the commonly used subset of the x264 0.165 command line, and it ships as
+> a WebAssembly package for browsers and Node.js. It is an independent implementation written
+> from the ITU-T H.264 standard; the encoder core has no unsafe code.
+
+Crates: avocet (the x264-compatible API), avocet-core (the no_std encoder core), avocet-cli (the `avocet` binary); crates.io https://crates.io/crates/avocet
+npm: @avarok/avocet (WebAssembly, browsers and Node.js)
+Version: 0.1.0 (not yet published)
+License: MIT OR Apache-2.0 (copyright only; H.264 patents are not licensed, see NOTICE)
+Repository: https://github.com/Avarok-Cybersecurity/avocet
+Website: https://avocet.avarok.net
+Published by: Avarok Cybersecurity (https://github.com/Avarok-Cybersecurity)
+
+## Migrating from the x264 crate
+
+Rename the dependency; no source change.
+
+    [dependencies]
+    x264 = { package = "avocet", version = "0.1" }   # was x264 = "0.5"
+
+Differences a caller can notice (docs/COMPAT.md): no B-frames, so `encode` always returns the
+frame it was given, `dts == pts` and `flush` is empty; RGB/BGR/BGRA input is converted to 4:2:0;
+`encode_unchecked` and `Image::new_unchecked` validate and return `Err` instead of undefined
+behaviour; high bit depth and colourspaces other than I420, YV12, NV12, NV21, RGB, BGR and BGRA
+return `Err` from `build`; preset and tune values are avocet's own.
+
+## Scope
+
+- Profiles: Constrained Baseline and Main; High (8x8 transform) and lossless (High 4:4:4
+  Predictive) are planned after the first release.
+- Coding: I and P frames, CAVLC and CABAC, deblocking, slices.
+- Rate control: CQP, CRF, ABR, VBV; automatic profile and level.
+- Not in scope: B-frames, interlaced coding, 4:2:2 and 4:4:4 lossy, high bit depth, two-pass,
+  container output (write Annex B and mux with another tool).
+
+## Speed
+
+<!-- TO BE FILLED BY THE INTEGRATOR from bench/results/*.jsonl: one line per headline workload, with machine, clip, preset, bitrate and quality (VMAF, PSNR-Y, SSIM) beside each speed figure. -->
+- (benchmark results pending; no speed claim is made yet)
+
+## Docs
+
+- README: https://github.com/Avarok-Cybersecurity/avocet#readme
+- Compatibility, item by item: https://github.com/Avarok-Cybersecurity/avocet/blob/main/docs/COMPAT.md
+- Design: https://github.com/Avarok-Cybersecurity/avocet/blob/main/docs/DESIGN.md
+- API: https://docs.rs/avocet

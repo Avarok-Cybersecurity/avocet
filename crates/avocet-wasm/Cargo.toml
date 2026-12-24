@@ -1,0 +1,25 @@
+[package]
+name = "avocet-wasm"
+description = "avocet's WebAssembly binding; ships to npm as @avarok/avocet, never to crates.io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+# cdylib is the wasm module; rlib lets the native tests call the session directly.
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+avocet-core = { path = "../avocet-core" }
+# Pinned exactly: the wasm-bindgen CLI that generates the JS glue must be this version
+# (scripts/build.mjs checks it).
+wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+avocet = { path = "../avocet" }

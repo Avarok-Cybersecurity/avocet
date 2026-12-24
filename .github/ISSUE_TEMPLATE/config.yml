@@ -1,0 +1,7 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Avarok-Cybersecurity/avocet/security/advisories/new
+    about: >-
+      Undefined behaviour, undocumented panics, hangs or unbounded memory on any input, or a
+      crash in the CLI's y4m parser. Please report these privately. See SECURITY.md.

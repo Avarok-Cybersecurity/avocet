@@ -1,0 +1,76 @@
+//! 4x4 block helpers shared by the luma and chroma paths: residual formation, the
+//! transform-quantise step, and reconstruction exactly as the decoder performs it (8.5.12,
+//! 8.5.14).
+
+use crate::intra::clip1;
+use crate::transform::{dct4, quant, scale, scan};
+
+/// Gathers the 4x4 block at (x, y) of a row-major plane of width `n`.
+pub fn take4(src: &[u8], n: usize, x: usize, y: usize) -> [u8; 16] {
+    core::array::from_fn(|k| src[(y + k / 4) * n + x + k % 4])
+}
+
+/// Stores a 4x4 block at (x, y) of a row-major plane of width `n`.
+pub fn put4(dst: &mut [u8], n: usize, x: usize, y: usize, blk: &[u8; 16]) {
+    for r in 0..4 {
+        dst[(y + r) * n + x..(y + r) * n + x + 4].copy_from_slice(&blk[4 * r..4 * r + 4]);
+    }
+}
+
+/// The residual of the 4x4 block at (x, y) of two row-major planes of width `n`.
+pub fn residual_at(src: &[u8], pred: &[u8], n: usize, x: usize, y: usize) -> [i32; 16] {
+    let mut out = [0i32; 16];
+    for r in 0..4 {
+        let at = (y + r) * n + x;
+        let s: &[u8; 4] = src[at..at + 4].try_into().expect("4 samples");
+        let p: &[u8; 4] = pred[at..at + 4].try_into().expect("4 samples");
+        for c in 0..4 {
+            out[4 * r + c] = i32::from(s[c]) - i32::from(p[c]);
+        }
+    }
+    out
+}
+
+pub fn residual<const N: usize>(src: &[u8; N], pred: &[u8; N]) -> [i32; N] {
+    core::array::from_fn(|k| i32::from(src[k]) - i32::from(pred[k]))
+}
+
+/// u = Clip1(pred + r) (8-299, 8-303).
+pub fn construct<const N: usize>(pred: &[u8; N], r: &[i32; N]) -> [u8; N] {
+    core::array::from_fn(|k| clip1(i32::from(pred[k]) + r[k]))
+}
+
+/// Forward transform and quantisation of a residual block. Returns the raster levels and the
+/// unquantised DC coefficient W00 (used by the DC transforms when `dc_separate`, in which
+/// case level 0 is zero).
+pub fn transform_quant(res: &[i32; 16], qp: u8, max_level: i32, dc_separate: bool) -> ([i32; 16], i32) {
+    transform_quant_dz(res, qp, max_level, dc_separate, quant::DeadZone::Intra)
+}
+
+/// `transform_quant` with the rounding offset of `dz`.
+pub fn transform_quant_dz(
+    res: &[i32; 16],
+    qp: u8,
+    max_level: i32,
+    dc_separate: bool,
+    dz: quant::DeadZone,
+) -> ([i32; 16], i32) {
+    let w = dct4::forward4x4(res);
+    let mut levels = quant::quant4x4_dz(&w, qp, max_level, dz);
+    if dc_separate {
+        levels[0] = 0;
+    }
+    (levels, w[0])
+}
+
+/// Decoder-side reconstruction of one block from raster levels (with c00 already the scaled
+/// DC when `dc_separate`).
+pub fn reconstruct(levels: &[i32; 16], qp: u8, dc_separate: bool, pred: &[u8; 16]) -> [u8; 16] {
+    let d = scale::scale4x4(levels, qp, dc_separate);
+    construct(pred, &dct4::inverse4x4(&d))
+}
+
+/// Raster levels to the coded zig-zag list.
+pub fn to_scan(levels: &[i32; 16]) -> [i32; 16] {
+    scan::scan(levels)
+}

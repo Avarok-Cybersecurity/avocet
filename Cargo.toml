@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/avocet-core", "crates/avocet", "crates/avocet-cli", "crates/avocet-harness", "crates/avocet-wasm", "compat/x264-api", "compat/x264-fade"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Avarok-Cybersecurity/avocet"
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+# The conformance tests encode up to 1920x1080; unoptimised builds make them minutes long.
+[profile.test]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# The WebAssembly module (crates/avocet-wasm/scripts/build.mjs). Separate from `release` so
+# the native binaries keep their own settings.
+[profile.wasm]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

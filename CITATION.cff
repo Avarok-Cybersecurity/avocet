@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+type: software
+title: "avocet"
+abstract: >-
+  An independent pure-Rust H.264/AVC video encoder. Its Rust API is a drop-in replacement for
+  the x264 crate 0.5.0, its command line accepts the commonly used subset of the x264 command
+  line, and it ships as a WebAssembly package for browsers and Node.js. Bit-exact
+  reconstruction is checked against two independent decoders; the encoder core has no unsafe
+  code and is no_std plus alloc.
+authors:
+  - family-names: "Braun"
+    given-names: "Thomas"
+version: "0.1.0"
+date-released: "2026-12-23"
+license:
+  - "MIT"
+  - "Apache-2.0"
+repository-code: "https://github.com/Avarok-Cybersecurity/avocet"
+url: "https://avocet.avarok.net"
+keywords:
+  - "h264"
+  - "avc"
+  - "video-encoder"
+  - "rust"
+  - "webassembly"
+  - "x264"

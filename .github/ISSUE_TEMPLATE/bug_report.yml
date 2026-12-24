@@ -1,0 +1,50 @@
+name: Bug report
+description: A panic, a stream a decoder rejects or decodes differently, a difference from the x264 crate or CLI, or a slowdown.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: >-
+        The shortest program, or the exact `avocet` command line, that shows it. If it needs an
+        input clip, say how to generate or download it (resolution, frame count, colourspace).
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options: ["avocet (Rust API)", "avocet-core", "avocet CLI", "@avarok/avocet (WebAssembly)"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: avocet version or commit
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: rustc --version, or Node.js / browser version, and OS / CPU
+    validations:
+      required: true
+  - type: textarea
+    id: decoder
+    attributes:
+      label: Decoder output (if the stream is involved)
+      description: Which decoder and version (ffmpeg, OpenH264, a browser, a player) and what it printed.
+  - type: textarea
+    id: compat
+    attributes:
+      label: Behaviour of the x264 crate 0.5.0 or the x264 CLI (if known)
+      description: If this is a compatibility difference, what the original does and whether docs/COMPAT.md mentions it.

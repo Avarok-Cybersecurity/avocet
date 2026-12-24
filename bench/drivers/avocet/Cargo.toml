@@ -1,0 +1,19 @@
+[package]
+name = "avocet-bench-driver"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Times avocet's encode loop over frames preloaded in memory (design 5.3, crate drivers)."
+
+# Its own workspace, so it has its own Cargo.lock and release profile (design 5.1).
+[workspace]
+
+[dependencies]
+avocet = { path = "../../../crates/avocet" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+debug = "line-tables-only"

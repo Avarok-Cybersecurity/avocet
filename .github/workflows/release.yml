@@ -1,0 +1,118 @@
+name: Release
+
+# Publishes avocet-core, avocet and avocet-cli to crates.io when a v* tag is pushed. Releases use crates.io Trusted
+# Publishing (OIDC). Only when a crate does not exist on crates.io yet does the `bootstrap` job
+# run: it publishes the first version with the org secret CRATES_BOOTSTRAP_TOKEN, then creates and
+# verifies one trusted-publishing config per crate, so `publish` authenticates by OIDC in the same
+# run. Once every crate exists, `bootstrap` is skipped and the token never reaches a runner.
+# Environment `crates-io` accepts only v* tags (references/registries.md).
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: 4
+  CARGO_TERM_COLOR: always
+  # Every crate this workflow publishes, in dependency order. avocet-wasm is not a crates.io
+  # release: it ships to npm as @avarok/avocet from a later workflow, and its manifest (like the
+  # compat/ test crates) sets `publish = false`, so the workspace dry run below skips it.
+  CRATES: "avocet-core avocet avocet-cli"
+
+jobs:
+  # Releases are cut only after the maintainer's patent-stance confirmation (see NOTICE).
+  verify:
+    name: tag matches the manifest; tests pass
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          manifest_version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\([^"]*\)".*/\1/p}' Cargo.toml)
+          [ -n "${manifest_version}" ] || { echo "::error::no version in [workspace.package]"; exit 1; }
+          [ "${tag_version}" = "${manifest_version}" ] || { echo "::error::tag ${GITHUB_REF_NAME} does not match Cargo.toml ${manifest_version}"; exit 1; }
+          echo "version=${tag_version}" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: bash .github/scripts/registry-bootstrap.test.sh .github/scripts/registry-bootstrap.sh
+      - run: cargo test --workspace --all-features --locked
+      - run: cargo publish --workspace --dry-run --locked
+
+  probe:
+    name: does every crate exist on crates.io?
+    needs: verify
+    runs-on: ubuntu-latest
+    outputs:
+      bootstrap: ${{ steps.probe.outputs.bootstrap }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: probe
+        shell: bash
+        run: |
+          read -ra crates <<<"$CRATES"
+          bash .github/scripts/registry-bootstrap.sh probe crates "${crates[@]}"
+
+  bootstrap:
+    name: first publish + trusted-publishing setup
+    needs: [verify, probe]
+    if: needs.probe.outputs.bootstrap == 'true'
+    runs-on: ubuntu-latest
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - shell: bash
+        env:
+          CRATES_BOOTSTRAP_TOKEN: ${{ secrets.CRATES_BOOTSTRAP_TOKEN }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          TP_ENVIRONMENT: crates-io
+        run: |
+          read -ra crates <<<"$CRATES"
+          bash .github/scripts/registry-bootstrap.sh bootstrap-crates "${crates[@]}"
+
+  publish:
+    name: publish to crates.io (OIDC)
+    needs: [verify, probe, bootstrap]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.probe.result == 'success' && (needs.bootstrap.result == 'success' || needs.bootstrap.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish in dependency order (already-published versions are skipped)
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          for crate in $CRATES; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A "release (github actions; ${GITHUB_REPOSITORY})" \
+              "https://crates.io/api/v1/crates/${crate}/${VERSION}")
+            if [ "${code}" = "200" ]; then
+              echo "::notice::${crate} ${VERSION} is already on crates.io; skipping"
+              continue
+            fi
+            cargo publish --locked -p "${crate}"
+          done

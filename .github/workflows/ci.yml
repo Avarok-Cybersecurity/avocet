@@ -1,0 +1,110 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  # The clips of spec 07 are not in the repository; the conformance tests run their
+  # synthetic cells only. FFmpeg is required (installed below).
+  AVOCET_ALLOW_NO_MEDIA: "1"
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: Toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+          ffmpeg -version | head -n 1
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: File length (at most 250 lines)
+        run: python3 scripts/check-file-length.py
+
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: test
+        run: cargo test --workspace --locked -- --test-threads 4
+
+      - name: loom model of the row wavefront (own target dir, so --cfg loom does not rebuild the rest)
+        run: cargo test -p avocet --test loom_wavefront --release --locked
+        env:
+          RUSTFLAGS: --cfg loom
+          CARGO_TARGET_DIR: target/loom
+
+  wasm:
+    name: wasm (build, kernels-are-vector, Node, Chromium, WebKit)
+    runs-on: ubuntu-24.04 # Playwright 1.59 installs browser dependencies only on 24.04 and older
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crates/avocet-wasm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain from rust-toolchain.toml, plus the wasm target
+        run: |
+          rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          node --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Exactly the crate's pinned wasm-bindgen (scripts/build.mjs refuses any other).
+      - name: wasm-bindgen and wasm-tools
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.129 --locked
+          cargo install wasm-tools --version 1.264.0 --locked
+
+      - name: npm ci and the browsers
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+
+      - name: Build both modules (kernels-are-vector runs inside)
+        run: npm run build
+
+      - name: Rust session tests
+        run: cargo test -p avocet-wasm --locked -- --test-threads 4
+
+      - name: Node, Chromium and WebKit
+        run: npm test

@@ -1,0 +1,19 @@
+# zigzag4x4: Table 8-13 (zig-zag), Rec. ITU-T H.264 (V16) (06/2026)
+# source: h264-202606.txt lines 11463-11468, extracted by scripts/extract-tables.py
+# idx	i	j
+0	0	0
+1	0	1
+2	1	0
+3	2	0
+4	1	1
+5	0	2
+6	0	3
+7	1	2
+8	2	1
+9	3	0
+10	3	1
+11	2	2
+12	1	3
+13	2	3
+14	3	2
+15	3	3

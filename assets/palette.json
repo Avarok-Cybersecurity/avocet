@@ -1,0 +1,8 @@
+{
+  "name": "avocet",
+  "accent": { "light": "#0b6aa2", "dark": "#4cc3f5" },
+  "mark": {
+    "light": { "block": "#6E59A5", "moved": "#0b6aa2" },
+    "dark": { "block": "#9B87F5", "moved": "#4cc3f5" }
+  }
+}

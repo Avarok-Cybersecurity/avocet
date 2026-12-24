@@ -1,0 +1,21 @@
+[package]
+name = "avocet-harness"
+description = "Test harness: encodes I420/y4m input with avocet-core, writes the .264 stream and the reconstruction"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+avocet-core = { path = "../avocet-core" }
+
+[dev-dependencies]
+avocet = { path = "../avocet" }
+avocet-cli = { path = "../avocet-cli" }
+openh264 = { version = "=0.9.10", default-features = false, features = ["source"] }
+tempfile = "3.27"

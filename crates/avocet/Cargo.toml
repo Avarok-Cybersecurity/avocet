@@ -1,0 +1,25 @@
+[package]
+name = "avocet"
+description = "A pure-Rust H.264/AVC encoder whose API is a drop-in replacement for the x264 crate 0.5"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords = ["h264", "avc", "video", "encoder", "x264"]
+categories = ["multimedia::video", "multimedia::encoding"]
+
+[lints.rust]
+# Two `unsafe fn` markers are part of the x264 0.5 surface (design 1.1); their bodies hold
+# no unsafe code. Everything else is denied.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+# `--cfg loom` builds tests/loom_wavefront.rs (design 2.6, proof plan 4.2).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
+
+[dependencies]
+avocet-core = { version = "0.1.0", path = "../avocet-core" }
+
+# The model of the wavefront handshake (tests/loom_wavefront.rs), only with `--cfg loom`.
+[target.'cfg(loom)'.dev-dependencies]
+loom = "=0.7.3"

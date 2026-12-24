@@ -1,0 +1,137 @@
+//! Integer-sample motion search: the best of a few predicted candidates, then a diamond or
+//! hexagon descent, scored by SAD plus lambda times the bits of the vector difference.
+
+use super::{Area, Mv, MvLimits};
+use crate::frame::RefPicture;
+use crate::kernels::sad::sad_wh;
+use crate::params::SearchPattern;
+
+/// The block being predicted: source samples (row stride `stride`) and its luma area.
+#[derive(Clone, Copy, Debug)]
+pub struct Block<'a> {
+    pub src: &'a [u8],
+    pub stride: usize,
+    pub area: Area,
+}
+
+/// The vectors a search may visit, inclusive, in quarter samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub lo: Mv,
+    pub hi: Mv,
+}
+
+impl Window {
+    /// `range` samples around `mvp`, inside the stream's limits and inside the reference's
+    /// border; the range is dropped when it does not meet the border.
+    pub fn new(r: &RefPicture, b: &Block, mvp: Mv, range: u16, limits: &MvLimits) -> Window {
+        let pad = r.luma.pad() as isize;
+        let edge =
+            |pos: isize, n: usize, len: usize| (4 * (-pad - pos), 4 * (len as isize + pad - n as isize - 1 - pos));
+        let ex = edge(b.area.x, b.area.w, r.luma.width());
+        let ey = edge(b.area.y, b.area.h, r.luma.height());
+        let meet = |(a, b): (isize, isize), (c, d): (i16, i16)| (a.max(isize::from(c)), b.min(isize::from(d)));
+        let (bx, by) = (meet(ex, limits.x), meet(ey, limits.y));
+        let q = 4 * range as isize;
+        let near = |(a, b): (isize, isize), m: i16| (a.max(isize::from(m) - q), b.min(isize::from(m) + q));
+        let (nx, ny) = (near(bx, mvp.x), near(by, mvp.y));
+        let pick = |n: (isize, isize), b: (isize, isize)| if n.0 <= n.1 { n } else { b };
+        let ((x0, x1), (y0, y1)) = (pick(nx, bx), pick(ny, by));
+        Window {
+            lo: Mv::new(x0 as i16, y0 as i16),
+            hi: Mv::new(x1 as i16, y1 as i16),
+        }
+    }
+
+    pub fn clamp(&self, mv: Mv) -> Mv {
+        Mv::new(mv.x.clamp(self.lo.x, self.hi.x), mv.y.clamp(self.lo.y, self.hi.y))
+    }
+
+    /// The nearest whole-sample vector inside the window.
+    pub fn clamp_integer(&self, mv: Mv) -> Mv {
+        let up = |v: i16| (v + 3) & !3;
+        let down = |v: i16| v & !3;
+        let round = |v: i16, lo: i16, hi: i16| ((v + 2) & !3).clamp(up(lo), down(hi));
+        Mv::new(round(mv.x, self.lo.x, self.hi.x), round(mv.y, self.lo.y, self.hi.y))
+    }
+
+    pub fn contains(&self, mv: Mv) -> bool {
+        (self.lo.x..=self.hi.x).contains(&mv.x) && (self.lo.y..=self.hi.y).contains(&mv.y)
+    }
+}
+
+/// Bits of se(v) for `v` (9.1, Table 9-3).
+pub fn se_bits(v: i32) -> u32 {
+    let k = 2 * v.unsigned_abs() - u32::from(v > 0);
+    2 * (k + 1).ilog2() + 1
+}
+
+/// Bits of a vector difference.
+pub fn mvd_bits(mv: Mv, mvp: Mv) -> u32 {
+    se_bits(i32::from(mv.x) - i32::from(mvp.x)) + se_bits(i32::from(mv.y) - i32::from(mvp.y))
+}
+
+/// A search over one reference: block, predictor, lambda and window.
+#[derive(Clone, Copy, Debug)]
+pub struct Search<'a> {
+    pub r: &'a RefPicture,
+    pub block: Block<'a>,
+    pub mvp: Mv,
+    pub lambda: u32,
+    pub window: Window,
+}
+
+impl Search<'_> {
+    /// SAD at whole-sample vector `mv` plus its rate.
+    pub fn sad_cost(&self, mv: Mv) -> u32 {
+        let (b, a) = (&self.block, self.block.area);
+        let p = &self.r.luma;
+        let at = p.offset(a.x + isize::from(mv.x >> 2), a.y + isize::from(mv.y >> 2));
+        sad_wh(a.w, b.src, b.stride, &p.data()[at..], p.stride(), a.h) + self.lambda * mvd_bits(mv, self.mvp)
+    }
+
+    /// The best whole-sample vector reachable from `candidates` and its cost.
+    pub fn integer(&self, candidates: &[Mv], method: SearchPattern) -> (Mv, u32) {
+        let mut best = (self.window.clamp_integer(self.mvp), u32::MAX);
+        best.1 = self.sad_cost(best.0);
+        for &c in candidates {
+            let c = self.window.clamp_integer(c);
+            if c != best.0 {
+                let cost = self.sad_cost(c);
+                if cost < best.1 {
+                    best = (c, cost);
+                }
+            }
+        }
+        const DIAMOND: [(i16, i16); 4] = [(0, -4), (0, 4), (-4, 0), (4, 0)];
+        const HEXAGON: [(i16, i16); 6] = [(-8, 0), (8, 0), (-4, -8), (4, -8), (-4, 8), (4, 8)];
+        if method == SearchPattern::Hexagon {
+            best = self.descend(best, &HEXAGON);
+        }
+        self.descend(best, &DIAMOND)
+    }
+
+    /// Moves to the best neighbour in `pattern` until the centre is best. The centre a step
+    /// came from is not scored again: it costs more than the one it moved to, and the best
+    /// cost only falls, so it cannot win (the patterns are symmetric).
+    fn descend(&self, mut best: (Mv, u32), pattern: &[(i16, i16)]) -> (Mv, u32) {
+        let mut back = None;
+        for _ in 0..64 {
+            let centre = best.0;
+            for &(dx, dy) in pattern {
+                let c = Mv::new(centre.x + dx, centre.y + dy);
+                if back != Some((dx, dy)) && self.window.contains(c) {
+                    let cost = self.sad_cost(c);
+                    if cost < best.1 {
+                        best = (c, cost);
+                    }
+                }
+            }
+            if best.0 == centre {
+                break;
+            }
+            back = Some((centre.x - best.0.x, centre.y - best.0.y));
+        }
+        best
+    }
+}

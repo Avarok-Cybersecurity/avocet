@@ -1,0 +1,150 @@
+//! Inter prediction: half-sample planes and quarter-sample luma prediction (8.4.2.2.1),
+//! chroma prediction (8.4.2.2.2), motion vector prediction (8.4.1.3), the P_Skip motion
+//! vector (8.4.1.1), and the motion search that chooses vectors.
+
+pub mod chroma_mc;
+pub mod direct;
+pub mod interp;
+pub mod mvpred;
+pub mod refine;
+pub mod search;
+pub mod skip;
+
+/// A luma motion vector in quarter samples (mvL0[0], mvL0[1]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Mv {
+    pub x: i16,
+    pub y: i16,
+}
+
+impl Mv {
+    pub const ZERO: Mv = Mv { x: 0, y: 0 };
+
+    pub const fn new(x: i16, y: i16) -> Mv {
+        Mv { x, y }
+    }
+}
+
+impl core::ops::Sub for Mv {
+    type Output = Mv;
+
+    fn sub(self, o: Mv) -> Mv {
+        Mv::new(self.x - o.x, self.y - o.y)
+    }
+}
+
+/// A block of a picture: top-left sample (x, y) and size, in samples of its plane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Area {
+    pub x: isize,
+    pub y: isize,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// The list-0 motion of one 4x4 luma block: refIdxL0 (-1 when the block is not inter
+/// predicted, predFlagL0 0) and mvL0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockMotion {
+    pub ref_idx: i8,
+    pub mv: Mv,
+}
+
+impl BlockMotion {
+    /// The motion data of 8.4.1.3.2 for an intra block: refIdx -1 and a zero vector.
+    pub const INTRA: BlockMotion = BlockMotion {
+        ref_idx: -1,
+        mv: Mv::ZERO,
+    };
+}
+
+/// The motion of a block of a B macroblock in both lists (refIdx -1: the list is not used,
+/// predFlagLX 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BiMotion {
+    pub l0: BlockMotion,
+    pub l1: BlockMotion,
+}
+
+impl BiMotion {
+    pub const INTRA: BiMotion = BiMotion {
+        l0: BlockMotion::INTRA,
+        l1: BlockMotion::INTRA,
+    };
+
+    /// The motion of list `list` (0 or 1).
+    pub fn list(&self, list: usize) -> BlockMotion {
+        if list == 0 { self.l0 } else { self.l1 }
+    }
+}
+
+/// The P macroblock partitionings coded here (Table 7-13; P8x8 uses P_L0_8x8 only).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Partition {
+    P16x16,
+    P16x8,
+    P8x16,
+    P8x8,
+}
+
+/// A rectangle of a macroblock in 4x4-block units: column, row, width, height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartRect {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+impl Partition {
+    pub const fn count(self) -> usize {
+        match self {
+            Partition::P16x16 => 1,
+            Partition::P16x8 | Partition::P8x16 => 2,
+            Partition::P8x8 => 4,
+        }
+    }
+
+    /// The rectangle of partition `idx` (mbPartIdx; 6.4.2.1).
+    pub const fn rect(self, idx: usize) -> PartRect {
+        let (x, y, w, h) = match self {
+            Partition::P16x16 => (0, 0, 4, 4),
+            Partition::P16x8 => (0, 2 * idx, 4, 2),
+            Partition::P8x16 => (2 * idx, 0, 2, 4),
+            Partition::P8x8 => (2 * (idx % 2), 2 * (idx / 2), 2, 2),
+        };
+        PartRect { x, y, w, h }
+    }
+
+    /// The partition covering 4x4 block (bx, by).
+    pub const fn part_of(self, bx: usize, by: usize) -> usize {
+        match self {
+            Partition::P16x16 => 0,
+            Partition::P16x8 => by / 2,
+            Partition::P8x16 => bx / 2,
+            Partition::P8x8 => 2 * (by / 2) + bx / 2,
+        }
+    }
+}
+
+/// The vector range a stream may use: horizontal [-2048, 2047.75] samples (A.3.1) and
+/// vertical [-MaxVmvR, MaxVmvR - 0.25] (Table A-1), in quarter samples, inclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MvLimits {
+    pub x: (i16, i16),
+    pub y: (i16, i16),
+}
+
+impl MvLimits {
+    pub fn for_level(max_vmvr: u32) -> MvLimits {
+        let v = i16::try_from(4 * max_vmvr).expect("MaxVmvR fits i16 quarter samples");
+        MvLimits {
+            x: (-8192, 8191),
+            y: (-v, v - 1),
+        }
+    }
+
+    pub fn contains(&self, mv: Mv) -> bool {
+        (self.x.0..=self.x.1).contains(&mv.x) && (self.y.0..=self.y.1).contains(&mv.y)
+    }
+}

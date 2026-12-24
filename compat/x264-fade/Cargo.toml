@@ -1,0 +1,16 @@
+[package]
+name = "x264-fade-compat"
+description = "Drop-in proof: the x264 crate 0.5.0's examples/fade.rs, fetched and built unmodified against avocet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+x264 = { package = "avocet", path = "../../crates/avocet" }
+sha2 = "0.10"
+tempfile = "3.27"

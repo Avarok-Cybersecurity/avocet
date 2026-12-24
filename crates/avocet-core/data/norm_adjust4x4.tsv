@@ -1,0 +1,9 @@
+# norm_adjust4x4: Equation 8-315 (v), Rec. ITU-T H.264 (V16) (06/2026)
+# source: h264-202606.txt lines 11614-11639, extracted by scripts/extract-tables.py
+# m	v0	v1	v2
+0	10	16	13
+1	11	18	14
+2	13	20	16
+3	14	23	18
+4	16	25	20
+5	18	29	23

@@ -1,0 +1,9 @@
+# cabac_mb_type_p: Table 9-37 (P and SP slices; row 5 is the prefix of every intra type 5..30), Rec. ITU-T H.264 (V16) (06/2026)
+# source: h264-202606.txt lines 16011-16026, extracted by scripts/extract-tables.py
+# mb_type	bins
+0	000
+1	011
+2	010
+3	001
+4	-
+5	1
