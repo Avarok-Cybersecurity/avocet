@@ -5,6 +5,7 @@
 use super::{Area, Mv};
 use crate::frame::picture::{CHROMA_PAD, LUMA_PAD};
 use crate::frame::{PaddedPlane, Picture, RefPicture};
+use crate::kernels::Kernels;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -177,34 +178,31 @@ pub fn luma_source(r: &RefPicture, a: Area, mv: Mv) -> (isize, isize, (PlaneTap,
 }
 
 /// predPartL0L for luma block `area` of the current picture with vector `mv`, written to
-/// `out` with row stride `out_stride`.
-pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stride: usize) {
-    match area.w {
-        16 => predict_rows::<16>(r, area, mv, out, out_stride),
-        8 => predict_rows::<8>(r, area, mv, out, out_stride),
-        4 => predict_rows::<4>(r, area, mv, out, out_stride),
-        w => panic!("luma partition width {w}"),
-    }
-}
-
-/// `predict_luma` for blocks `W` samples wide, row by row as fixed-size arrays.
-fn predict_rows<const W: usize>(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stride: usize) {
+/// `out` with row stride `out_stride`: one plane's samples, or the average of two (`avg2`).
+pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stride: usize, k: &Kernels) {
+    assert!(matches!(area.w, 16 | 8 | 4), "luma partition width {}", area.w);
     let (xi, yi, (a, b)) = luma_source(r, area, mv);
     let planes = r.luma_planes();
     let s = r.luma.stride();
-    let start = |t: PlaneTap| planes[usize::from(t.0)].offset(xi + isize::from(t.1), yi + isize::from(t.2));
-    let row = |data: &'_ [u8], at: usize| -> [u8; W] { data[at..at + W].try_into().expect("W samples") };
-    let (pa, oa) = (planes[usize::from(a.0)].data(), start(a));
-    let pb = b.map(|b| (planes[usize::from(b.0)].data(), start(b)));
-    for y in 0..area.h {
-        let ra = row(pa, oa + y * s);
-        let v: [u8; W] = match pb {
-            None => ra,
-            Some((pb, ob)) => {
-                let rb = row(pb, ob + y * s);
-                core::array::from_fn(|k| ((u16::from(ra[k]) + u16::from(rb[k]) + 1) >> 1) as u8)
-            }
-        };
-        out[y * out_stride..y * out_stride + W].copy_from_slice(&v);
+    let at = |t: PlaneTap| {
+        let p = planes[usize::from(t.0)];
+        &p.data()[p.offset(xi + isize::from(t.1), yi + isize::from(t.2))..]
+    };
+    let pa = at(a);
+    match b {
+        None => match area.w {
+            16 => copy_rows::<16>(pa, s, out, out_stride, area.h),
+            8 => copy_rows::<8>(pa, s, out, out_stride, area.h),
+            _ => copy_rows::<4>(pa, s, out, out_stride, area.h),
+        },
+        Some(b) => (k.avg2)(out, out_stride, pa, s, at(b), s, area.w, area.h),
+    }
+}
+
+/// Rows of `W` samples as fixed-size copies (vector moves, not `memcpy` calls).
+fn copy_rows<const W: usize>(src: &[u8], s: usize, out: &mut [u8], out_stride: usize, h: usize) {
+    for y in 0..h {
+        let row: &[u8; W] = src[y * s..y * s + W].try_into().expect("W samples");
+        out[y * out_stride..y * out_stride + W].copy_from_slice(row);
     }
 }

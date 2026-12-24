@@ -34,7 +34,14 @@ fn refine(target: Mv, level: u8, ring: SubpelRing) -> Mv {
         h: 16,
     };
     let mut src = [0u8; 256];
-    predict_luma(&r, area, target, &mut src, 16);
+    predict_luma(
+        &r,
+        area,
+        target,
+        &mut src,
+        16,
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    );
     let s = Search {
         r: &r,
         block: Block {
