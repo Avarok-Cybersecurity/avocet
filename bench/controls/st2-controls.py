@@ -25,6 +25,10 @@ CONTROLS = [
     ("C1", C, "        if byte > 0xff {\n            self.carry();\n        }\n", "", "core", "cabac_engine"),
     ("C2", C, "            if v >> total != 0 {\n                self.carry();\n            }\n", "", "core", "cabac_engine"),
     ("C3", C, "        ctx.val_mps ^= is_lps & (state == 0);", "        ctx.val_mps ^= is_lps;", "core", "cabac_engine"),
+    # The lookahead's search reads the half-resolution plane in place.
+    ("L1", "crates/avocet-core/src/ratecontrol/lowres.rs", "k.sad8(src, B, &prev.px[at..], prev.w, B)", "k.sad8(src, B, &prev.px[at..], B, B)", "core", "lowres_search"),
+    ("L2", "crates/avocet-core/src/ratecontrol/lowres.rs", "if candidates[..i].contains(&mv) {", "if candidates[..=i].contains(&mv) {", "core", "lowres_search"),
+    ("L3", "crates/avocet-core/src/ratecontrol/lowres.rs", "|| Some(mv) == from {", "|| (from.is_some() && Some(mv) != from) {", "core", "lowres_search"),
     # Explicit weighted prediction.
     ("W1", "crates/avocet-core/src/inter/weight.rs", "    let round = (1 << log_wd) >> 1;", "    let round = 0;", "core", "weighted"),
     ("W2", A + "pmb.rs", "        if p.ref_idx[idx] == 0 {", "        if p.ref_idx[idx] == 1 {", "harness", "conformance_weighted"),
