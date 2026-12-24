@@ -78,11 +78,11 @@ impl LowRes {
         out
     }
 
-    /// The block at (x0 + dx, y0 + dy), or None if it leaves the picture.
-    fn shifted(&self, x0: usize, y0: usize, dx: i32, dy: i32) -> Option<[u8; B * B]> {
+    /// Where the block at (x0 + dx, y0 + dy) starts in `px`, or None if it leaves the picture.
+    fn shifted(&self, x0: usize, y0: usize, dx: i32, dy: i32) -> Option<usize> {
         let x = usize::try_from(x0 as i32 + dx).ok().filter(|&x| x + B <= self.w)?;
         let y = usize::try_from(y0 as i32 + dy).ok().filter(|&y| y + B <= self.h)?;
-        Some(self.block(x, y))
+        Some(y * self.w + x)
     }
 
     fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B], k: &Kernels) -> u32 {
@@ -105,38 +105,50 @@ impl LowRes {
     }
 }
 
-/// Diamond search around the candidates; returns the SATD at the best SAD position.
+/// Diamond search around the candidates; returns the SATD at the best SAD position. A
+/// position already probed is not probed again (its SAD did not win then and cannot now).
 fn inter_cost(
     prev: &LowRes,
     x0: usize,
     y0: usize,
     src: &[u8; B * B],
-    candidates: &[(i32, i32)],
+    candidates: &[(i32, i32); 3],
     k: &Kernels,
 ) -> (u32, (i32, i32)) {
-    let probe = |mv: (i32, i32)| prev.shifted(x0, y0, mv.0, mv.1).map(|b| (k.sad8(src, B, &b, B, B), b));
-    let mut best = (u32::MAX, (0, 0), [0u8; B * B]);
-    for &mv in candidates {
-        if let Some((s, b)) = probe(mv).filter(|(s, _)| *s < best.0) {
-            best = (s, mv, b);
+    let probe = |mv: (i32, i32)| {
+        prev.shifted(x0, y0, mv.0, mv.1)
+            .map(|at| k.sad8(src, B, &prev.px[at..], prev.w, B))
+    };
+    let mut best = (u32::MAX, (0, 0));
+    for (i, &mv) in candidates.iter().enumerate() {
+        if candidates[..i].contains(&mv) {
+            continue;
+        }
+        if let Some(s) = probe(mv).filter(|&s| s < best.0) {
+            best = (s, mv);
         }
     }
+    let mut from = None;
     for _ in 0..STEPS {
         let centre = best.1;
         for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             let mv = (centre.0 + d.0, centre.1 + d.1);
-            if mv.0.abs() > RANGE || mv.1.abs() > RANGE {
+            if mv.0.abs() > RANGE || mv.1.abs() > RANGE || Some(mv) == from {
                 continue;
             }
-            if let Some((s, b)) = probe(mv).filter(|(s, _)| *s < best.0) {
-                best = (s, mv, b);
+            if let Some(s) = probe(mv).filter(|&s| s < best.0) {
+                best = (s, mv);
             }
         }
         if best.1 == centre {
             break;
         }
+        from = Some(centre);
     }
-    (k.satd_n(src, &best.2, B), best.1)
+    let at = prev
+        .shifted(x0, y0, best.1.0, best.1.1)
+        .expect("the best position was probed");
+    (k.satd(src, B, &prev.px[at..], prev.w, B, B), best.1)
 }
 
 /// The frame's costs; `prev` is the previous source frame's half-resolution luma.
