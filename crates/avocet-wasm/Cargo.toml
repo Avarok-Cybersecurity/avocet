@@ -19,7 +19,7 @@ workspace = true
 avocet-core = { path = "../avocet-core" }
 # Pinned exactly: the wasm-bindgen CLI that generates the JS glue must be this version
 # (scripts/build.mjs checks it).
-wasm-bindgen = { version = "=0.2.129", default-features = false, features = ["std"] }
+wasm-bindgen = { version = "=0.2.130", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 avocet = { path = "../avocet" }
