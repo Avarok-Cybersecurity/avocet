@@ -75,7 +75,7 @@ impl CoreEncoder {
         let frame_num = self.frame_num_of(kind);
         let (list, list1) = lists(&self.dpb, self.params.refs, kind, frame_num, spec.poc);
         let weights = match kind {
-            FrameKind::P if self.params.weighted_pred => estimate(src.picture(), list[0]),
+            FrameKind::P if self.pps.weighted_pred => estimate(src.picture(), list[0]),
             _ => PredWeights::NONE,
         };
         // The motion search reads RefPicList0[0] weighted as its predictions will be.

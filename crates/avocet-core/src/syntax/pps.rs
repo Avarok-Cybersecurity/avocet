@@ -4,7 +4,7 @@
 //! second_chroma_qp_index_offset equal to the first (as x264 writes it).
 
 use crate::bitstream::BitWriter;
-use crate::params::{Entropy, Params};
+use crate::params::{Entropy, Params, weighted_p};
 use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl PicParams {
             chroma_qp_index_offset: params.chroma_qp_offset,
             num_ref_idx_l0_default_active: params.refs,
             transform_8x8_mode: params.transform8x8,
-            weighted_pred: params.weighted_pred,
+            weighted_pred: weighted_p(params),
         }
     }
 

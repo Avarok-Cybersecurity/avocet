@@ -142,9 +142,7 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         } else {
             RC
         },
-        // Not in ultrafast: its CAVLC without B pictures is Constrained Baseline, which has no
-        // weighted prediction (x264's ultrafast has none either).
-        weighted_pred: !matches!(preset, Preset::Ultrafast),
+        weighted_pred: true,
     }
 }
 

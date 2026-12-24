@@ -6,7 +6,7 @@
 
 mod common;
 
-use avocet_core::params::{Crf, Deblock, Fps, Keyint, RateControl};
+use avocet_core::params::{Crf, Deblock, Entropy, Fps, Keyint, RateControl, weighted_p};
 use avocet_harness::pattern::Pattern;
 use avocet_harness::run;
 use common::content::{self, CLIPS_720, CLIPS_1080, Content};
@@ -91,17 +91,25 @@ fn weighted_fades_decode_bit_exact() {
                 vbv: None,
             };
         }
+        // CAVLC without B slices stays Constrained Baseline, which has no weighted prediction.
+        let weighs = weighted_p(&p);
+        assert_eq!(weighs, c.base.entropy != Entropy::Cavlc || c.bframes > 0, "{c:?}");
         let enc = run::encode(p, &frames).unwrap_or_else(|e| panic!("{c:?}: {e}"));
         verify(&format!("{c:?}"), &enc, w, h, bin.as_ref());
         if let Some(bin) = &bin {
             let trace = ffmpeg_trace(bin, &enc.stream);
             let flag = |name: &str| trace.iter().filter(|(n, v)| n.starts_with(name) && *v == 1).count();
             // trace_headers prints the parameter sets once as extradata and once in band.
-            assert!(
+            assert_eq!(
                 trace.iter().any(|(n, v)| n == "weighted_pred_flag" && *v == 1),
-                "{c:?}: the PPS signals weighted prediction"
+                weighs,
+                "{c:?}: weighted_pred_flag"
             );
-            assert!(flag("luma_weight_l0_flag") >= 1, "{c:?}: no P slice weights its luma");
+            assert_eq!(
+                flag("luma_weight_l0_flag") >= 1,
+                weighs,
+                "{c:?}: P slices weighting luma"
+            );
         }
         ran += 1;
     }

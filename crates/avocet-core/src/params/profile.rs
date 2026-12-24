@@ -2,8 +2,9 @@
 //! Main once CABAC or B slices are on, High with the 8x8 transform (A.2.4), High 4:4:4 Predictive for
 //! lossless (A.2.7).
 
-use super::params::{Entropy, Params};
+use super::params::{Entropy, Keyint, Params};
 use crate::tsv::Cursor;
+use core::num::NonZeroU32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Profile {
@@ -15,6 +16,15 @@ pub enum Profile {
     High,
     /// profile_idc 244, no constraint flags, 4:2:0 8-bit with transform bypass (spec 04 §7).
     High444Predictive,
+}
+
+/// Whether P slices carry explicit weights (weighted_pred_flag): `weighted_pred` in a stream
+/// with P pictures (not every picture IDR) whose other tools already make it Main or more,
+/// so that weighting never takes a stream out of Constrained Baseline.
+pub fn weighted_p(params: &Params) -> bool {
+    params.weighted_pred
+        && params.keyint != Keyint::Frames(NonZeroU32::MIN)
+        && Profile::for_params(params) != Profile::ConstrainedBaseline
 }
 
 const SRC: &[u8] = include_bytes!("../../data/cpb_factors.tsv");
@@ -45,10 +55,10 @@ impl Profile {
         } else if params.transform8x8 {
             Profile::High
         } else {
-            // B slices and weighted prediction are Main-profile tools (A.2.2); Constrained
-            // Baseline has neither.
+            // B slices are a Main-profile tool (A.2.2); Constrained Baseline has none (nor
+            // weighted prediction, which `weighted_p` keeps out of it).
             match params.entropy {
-                Entropy::Cavlc if params.bframes == 0 && !params.weighted_pred => Profile::ConstrainedBaseline,
+                Entropy::Cavlc if params.bframes == 0 => Profile::ConstrainedBaseline,
                 Entropy::Cavlc | Entropy::Cabac { .. } => Profile::Main,
             }
         }
