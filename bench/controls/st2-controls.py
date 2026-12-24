@@ -34,6 +34,11 @@ CONTROLS = [
     ("Z2", A + "inter_code.rs", ".filter(|b| **b != [0; 16])", ".filter(|b| b[1] != 0)", "core", "inter_nothing chroma_noise"),
     # A skipped macroblock's summary.
     ("S1", "crates/avocet-core/src/entropy/summary.rs", "        chroma_dc_coded: [false; 2],\n    };", "        chroma_dc_coded: [true, false],\n    };", "core", "summary"),
+    # Arrays filled in place.
+    ("G1", "crates/avocet-core/src/intra/mod.rs", "            *v = f(x as i32, y as i32);", "            *v = f(y as i32, x as i32);", "core", "intra8"),
+    ("G2", "crates/avocet-core/src/intra/pred16x16.rs", "    grid(16, |x, y| plane_sample(a, b, c, x - 7, y - 7))", "    grid(16, |x, y| plane_sample(a, b, c, y - 7, x - 7))", "core", "intra16"),
+    ("G3", "crates/avocet-core/src/transform/quant.rs", "    for ((o, &w), &mf) in out.iter_mut().zip(w).zip(&MF8[m]) {", "    for ((o, &w), &mf) in out.iter_mut().zip(w).zip(MF8[m].iter().rev()) {", "core", "dct8"),
+    ("G4", "crates/avocet-core/src/transform/scale.rs", "            (c * level_scale8(m, pos) + (1 << (5 - e))) >> (6 - e)", "            (c * level_scale8(m, pos)) >> (6 - e)", "core", "scale8"),
     # Explicit weighted prediction.
     ("W1", "crates/avocet-core/src/inter/weight.rs", "    let round = (1 << log_wd) >> 1;", "    let round = 0;", "core", "weighted"),
     ("W2", A + "pmb.rs", "        if p.ref_idx[idx] == 0 {", "        if p.ref_idx[idx] == 1 {", "harness", "conformance_weighted"),
