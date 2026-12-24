@@ -4,7 +4,7 @@
 //! reference every SIMD kernel is tested against.
 
 use super::{mc, sad, satd};
-use avocet_simd::{Avg2Fn, ChromaMcFn, Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn};
+use avocet_simd::{Avg2Fn, ChromaMcFn, IdctAddFn, Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn};
 
 /// Equal when built for the same ISA (the slots are a function of it).
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +20,7 @@ pub struct Kernels {
     pub avg2: Avg2Fn,
     /// Widths 8 and 4 (`chroma_mc` takes 2 as well, and is called for it directly).
     pub chroma_mc: ChromaMcFn,
+    pub idct4x4_add: IdctAddFn,
 }
 
 impl PartialEq for Kernels {
@@ -45,6 +46,7 @@ impl Kernels {
             sub_quant8x8: t.sub_quant8x8.unwrap_or(crate::transform::quant::sub_quant8x8_portable),
             avg2: t.avg2.unwrap_or(mc::avg2),
             chroma_mc: t.chroma_mc.unwrap_or(mc::chroma_mc),
+            idct4x4_add: t.idct4x4_add.unwrap_or(crate::analysis::block::idct4x4_add),
         }
     }
 

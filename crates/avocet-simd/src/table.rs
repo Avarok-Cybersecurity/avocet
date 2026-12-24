@@ -41,6 +41,12 @@ pub type Avg2Fn = fn(&mut [u8], usize, &[u8], usize, &[u8], usize, usize, usize)
 /// top-left integer sample, `w` 8 or 4, fractions 0..8. Reads (w + 1) x (h + 1) samples.
 pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
 
+/// Decoder-side reconstruction of a 4x4 block (8.5.12.2, 8-354, 8-299): the inverse core
+/// transform of the scaled coefficients `d` (raster), `(r + 32) >> 6`, plus the prediction,
+/// clipped to 0..=255: `(dst, stride_dst, pred, stride_pred, d)`. `d` is any i32 a
+/// conforming stream can scale to (|d| < 2^25, so that no stage overflows).
+pub type IdctAddFn = fn(&mut [u8], usize, &[u8], usize, &[i32; 16]);
+
 /// Every kernel slot; see the type aliases for their contracts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Table {
@@ -53,6 +59,7 @@ pub struct Table {
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
+    pub idct4x4_add: Option<IdctAddFn>,
 }
 
 impl Isa {

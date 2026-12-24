@@ -70,6 +70,17 @@ pub fn reconstruct(levels: &[i32; 16], qp: u8, dc_separate: bool, pred: &[u8; 16
     construct(pred, &dct4::inverse4x4(&d))
 }
 
+/// The portable form of the `idct4x4_add` kernel: `inverse4x4` of the scaled
+/// coefficients `d`, added to the prediction with Clip1, into `dst`.
+pub fn idct4x4_add(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]) {
+    let r = dct4::inverse4x4(d);
+    for y in 0..4 {
+        for x in 0..4 {
+            dst[y * ds + x] = clip1(i32::from(pred[y * ps + x]) + r[4 * y + x]);
+        }
+    }
+}
+
 /// Raster levels to the coded zig-zag list.
 pub fn to_scan(levels: &[i32; 16]) -> [i32; 16] {
     scan::scan(levels)

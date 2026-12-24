@@ -21,5 +21,6 @@ pub fn table() -> Table {
         sub_quant8x8: Some(quant::sub_quant8x8),
         avg2: Some(mc::avg2),
         chroma_mc: Some(mc::chroma_mc),
+        idct4x4_add: None,
     }
 }
