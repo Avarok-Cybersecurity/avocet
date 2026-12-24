@@ -1,17 +1,18 @@
-//! Where explicit weighted prediction is on: the preset rows from superfast (not ultrafast,
-//! whose CAVLC without B pictures is Constrained Baseline), never under the Baseline profile
-//! restriction or fastdecode; and a stream that uses it is not Constrained Baseline.
+//! Where explicit weighted prediction is on: every preset row, never under the Baseline
+//! profile restriction or fastdecode; it takes a stream out of Constrained Baseline only
+//! when the stream has P pictures to weight.
 
 mod common;
 
 use avocet_core::params::presets::PRESETS;
-use avocet_core::params::{Preset, Profile, ProfileCap};
+use avocet_core::params::{Keyint, Preset, Profile, ProfileCap, weighted_p};
 use common::settings::{buildable, ok};
+use std::num::NonZeroU32;
 
 #[test]
-fn rows_from_superfast_weigh() {
+fn every_row_weighs() {
     for r in PRESETS {
-        assert_eq!(r.weighted_pred, r.preset != Preset::Ultrafast, "{:?}", r.preset);
+        assert!(r.weighted_pred, "{:?}", r.preset);
     }
 }
 
@@ -28,10 +29,14 @@ fn baseline_and_fastdecode_turn_it_off() {
 }
 
 #[test]
-fn weighted_prediction_is_not_constrained_baseline() {
+fn only_p_pictures_need_main() {
     let mut p = ok(&buildable(26)).params;
-    p.bframes = 0;
+    (p.bframes, p.weighted_pred) = (0, true);
+    assert!(!weighted_p(&p), "keyint 1: no P picture to weight");
     assert_eq!(Profile::for_params(&p), Profile::ConstrainedBaseline);
-    p.weighted_pred = true;
+    p.keyint = Keyint::Frames(NonZeroU32::new(30).expect("non-zero"));
+    assert!(weighted_p(&p));
     assert_eq!(Profile::for_params(&p), Profile::Main);
+    p.weighted_pred = false;
+    assert_eq!(Profile::for_params(&p), Profile::ConstrainedBaseline);
 }
