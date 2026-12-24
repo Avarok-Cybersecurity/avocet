@@ -4,6 +4,7 @@
 //! encoder reaches them or the native SIMD kernels of `avocet-simd`. Nothing here is
 //! normative.
 
+pub mod mc;
 pub mod sad;
 pub mod satd;
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]

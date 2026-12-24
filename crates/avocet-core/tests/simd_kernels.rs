@@ -5,6 +5,7 @@
 
 mod simd_kernels {
     pub mod common;
+    mod mc;
     mod quant;
     mod sad;
     mod satd;

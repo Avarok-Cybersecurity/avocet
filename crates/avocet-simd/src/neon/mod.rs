@@ -18,5 +18,7 @@ pub fn table() -> Table {
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
         sub_quant8x8: Some(quant::sub_quant8x8),
+        avg2: None,
+        chroma_mc: None,
     }
 }

@@ -32,6 +32,15 @@ pub type Quant8x8Out = ([[i32; 16]; 4], [i32; 4]);
 /// blocks of an 8x8 region: `(src, stride_src, pred, stride_pred, quantiser)`.
 pub type SubQuant8x8Fn = fn(&[u8], usize, &[u8], usize, &Quant4) -> Quant8x8Out;
 
+/// The rounded-up average `(a + b + 1) >> 1` of two blocks into a third:
+/// `(dst, stride_dst, a, stride_a, b, stride_b, w, h)`, `w` 16, 8 or 4.
+pub type Avg2Fn = fn(&mut [u8], usize, &[u8], usize, &[u8], usize, usize, usize);
+/// Chroma interpolation (8-270): each output sample the weighting of its four integer
+/// neighbours by the eighth-sample fraction, `((8-x)(8-y) A + x(8-y) B + (8-x)y C + xy D
+/// + 32) >> 6`: `(dst, stride_dst, src, stride_src, w, h, x_frac, y_frac)`, `src` at the
+/// top-left integer sample, `w` 8 or 4, fractions 0..8. Reads (w + 1) x (h + 1) samples.
+pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
+
 /// Every kernel slot; see the type aliases for their contracts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Table {
@@ -42,6 +51,8 @@ pub struct Table {
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
+    pub avg2: Option<Avg2Fn>,
+    pub chroma_mc: Option<ChromaMcFn>,
 }
 
 impl Isa {
