@@ -1,6 +1,6 @@
 //! Where explicit weighted prediction is on: every preset row, never under the Baseline
-//! profile restriction or fastdecode; it takes a stream out of Constrained Baseline only
-//! when the stream has P pictures to weight.
+//! profile restriction or fastdecode, and only in streams with P pictures that are not
+//! Constrained Baseline.
 
 mod common;
 
@@ -28,15 +28,21 @@ fn baseline_and_fastdecode_turn_it_off() {
     assert!(!ok(&s).params.weighted_pred, "--tune fastdecode");
 }
 
+/// Weighted prediction never takes a stream out of Constrained Baseline: it is used where
+/// the stream is Main anyway (B slices, CABAC) and has P pictures.
 #[test]
-fn only_p_pictures_need_main() {
+fn never_leaves_constrained_baseline() {
     let mut p = ok(&buildable(26)).params;
     (p.bframes, p.weighted_pred) = (0, true);
-    assert!(!weighted_p(&p), "keyint 1: no P picture to weight");
-    assert_eq!(Profile::for_params(&p), Profile::ConstrainedBaseline);
     p.keyint = Keyint::Frames(NonZeroU32::new(30).expect("non-zero"));
-    assert!(weighted_p(&p));
-    assert_eq!(Profile::for_params(&p), Profile::Main);
-    p.weighted_pred = false;
+    assert!(!weighted_p(&p), "CAVLC without B slices stays Constrained Baseline");
     assert_eq!(Profile::for_params(&p), Profile::ConstrainedBaseline);
+    p.bframes = 1;
+    assert!(weighted_p(&p), "with B slices the stream is Main anyway");
+    p.weighted_pred = false;
+    assert!(!weighted_p(&p));
+    (p.bframes, p.weighted_pred, p.entropy) = (0, true, avocet_core::params::presets::CABAC);
+    assert!(weighted_p(&p), "CABAC is Main anyway");
+    p.keyint = Keyint::Frames(NonZeroU32::MIN);
+    assert!(!weighted_p(&p), "keyint 1: no P picture to weight");
 }
