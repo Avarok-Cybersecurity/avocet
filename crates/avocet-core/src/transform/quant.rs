@@ -163,6 +163,7 @@ pub fn quant4(qp: u8, dz: DeadZone, max_level: i32) -> avocet_simd::Quant4 {
 /// Residual, forward transform and quantisation of the four 4x4 blocks of the 8x8 region
 /// at `src` / `pred` (raster block order): the portable form of the `sub_quant8x8` kernel,
 /// `forward4x4` and `quant4x4_dz` block by block.
+#[inline]
 pub fn sub_quant8x8_portable(
     src: &[u8],
     ss: usize,
@@ -170,21 +171,36 @@ pub fn sub_quant8x8_portable(
     ps: usize,
     q: &avocet_simd::Quant4,
 ) -> avocet_simd::Quant8x8Out {
+    // Each row checked once, as a fixed-size array (the wasm32 build vectorises from these).
+    let rows = |p: &[u8], s: usize| -> [[u8; 8]; 8] {
+        core::array::from_fn(|r| p[r * s..r * s + 8].try_into().expect("8 samples"))
+    };
+    let (sr, pr) = (rows(src, ss), rows(pred, ps));
     let mut out = ([[0i32; 16]; 4], [0i32; 4]);
     for b in 0..4 {
         let (x, y) = (4 * (b % 2), 4 * (b / 2));
-        let res: [i32; 16] = core::array::from_fn(|k| {
-            i32::from(src[(y + k / 4) * ss + x + k % 4]) - i32::from(pred[(y + k / 4) * ps + x + k % 4])
-        });
+        let res: [i32; 16] =
+            core::array::from_fn(|k| i32::from(sr[y + k / 4][x + k % 4]) - i32::from(pr[y + k / 4][x + k % 4]));
         let w = super::dct4::forward4x4(&res);
-        out.0[b] = core::array::from_fn(|pos| {
-            let mag = ((u64::from(w[pos].unsigned_abs()) * u64::from(q.mf[pos]) + u64::from(q.f)) >> q.qbits)
-                .min(u64::from(q.cap)) as i32;
-            if w[pos] < 0 { -mag } else { mag }
-        });
+        out.0[b] = quant4_levels(&w, q);
         out.1[b] = w[0];
     }
     out
+}
+
+/// One block's levels under `q`: the wasm32 simd128 build quantises in u32 lanes where the
+/// products fit (as `quant4x4_dz`), the same levels.
+#[inline]
+fn quant4_levels(w: &[i32; 16], q: &avocet_simd::Quant4) -> [i32; 16] {
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    if let Some(levels) = crate::kernels::simd128::quant4x4_with(w, &q.mf, q.f, q.qbits, q.cap) {
+        return levels;
+    }
+    core::array::from_fn(|pos| {
+        let mag = ((u64::from(w[pos].unsigned_abs()) * u64::from(q.mf[pos]) + u64::from(q.f)) >> q.qbits)
+            .min(u64::from(q.cap)) as i32;
+        if w[pos] < 0 { -mag } else { mag }
+    })
 }
 
 /// `quant4x4_dz` in plain Rust: every target but wasm32 with simd128, and the reference.

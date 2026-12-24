@@ -70,7 +70,7 @@ pub fn average<const N: usize>(a: &[u8; N], b: &[u8; N], k: &Kernels) -> [u8; N]
         _ => panic!("a {N}-sample block"),
     };
     let mut out = [0u8; N];
-    (k.avg2)(&mut out, w, a, w, b, w, w, w);
+    k.avg2(&mut out, w, a, w, b, w, w, w);
     out
 }
 

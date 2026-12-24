@@ -62,7 +62,7 @@ pub fn analyse_b_mb(
         skip: uniform(&direct),
         motion: direct,
     };
-    if bp.l0.motion.early_skip && (ap.kernels.sad16)(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
+    if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
         let pred = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
         if inter_code::codes_nothing(src, &pred, qp, qpc, ap) {
             return outcome(skip, qp, InterCoded::nothing(pred));

@@ -51,7 +51,7 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Ke
     let q = quant::quant4(qp, quant::DeadZone::Intra, max_level);
     for quad in 0..4 {
         let at = 8 * (quad / 2) * 16 + 8 * (quad % 2);
-        let (levels, w00) = (k.sub_quant8x8)(&src[at..], 16, &pred[at..], 16, &q);
+        let (levels, w00) = k.sub_quant8x8(&src[at..], 16, &pred[at..], 16, &q);
         for b in 0..4 {
             let (bx, by) = (2 * (quad % 2) + b % 2, 2 * (quad / 2) + b / 2);
             ac[4 * quad + b] = levels[b];

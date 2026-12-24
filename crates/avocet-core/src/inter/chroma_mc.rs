@@ -14,7 +14,7 @@ pub fn predict_chroma(p: &PaddedPlane, a: Area, mv: Mv, out: &mut [u8], out_stri
     let (xf, yf) = ((mv.x & 7) as u8, (mv.y & 7) as u8);
     let src = &p.data()[p.offset(xi, yi)..];
     match a.w {
-        8 | 4 => (k.chroma_mc)(out, out_stride, src, p.stride(), a.w, a.h, xf, yf),
+        8 | 4 => k.chroma_mc(out, out_stride, src, p.stride(), a.w, a.h, xf, yf),
         2 => mc::chroma_mc(out, out_stride, src, p.stride(), 2, a.h, xf, yf),
         w => panic!("chroma partition width {w}"),
     }

@@ -195,7 +195,7 @@ pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stri
             8 => copy_rows::<8>(pa, s, out, out_stride, area.h),
             _ => copy_rows::<4>(pa, s, out, out_stride, area.h),
         },
-        Some(b) => (k.avg2)(out, out_stride, pa, s, at(b), s, area.w, area.h),
+        Some(b) => k.avg2(out, out_stride, pa, s, at(b), s, area.w, area.h),
     }
 }
 

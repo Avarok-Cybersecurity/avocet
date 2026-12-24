@@ -16,7 +16,7 @@ impl Search<'_> {
         let (b, a) = (&self.block, self.block.area);
         let mut pred = [0u8; 256];
         predict_luma(self.r, a, mv, &mut pred, 16, self.k);
-        (self.k.satd)(b.src, b.stride, &pred, 16, a.w, a.h) + self.lambda * mvd_bits(mv, self.mvp)
+        self.k.satd(b.src, b.stride, &pred, 16, a.w, a.h) + self.lambda * mvd_bits(mv, self.mvp)
     }
 
     /// Refines `start` (a whole-sample vector); `level` as `Motion::subpel`, `ring` as

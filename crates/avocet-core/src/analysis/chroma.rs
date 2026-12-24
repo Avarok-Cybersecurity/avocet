@@ -59,7 +59,7 @@ fn component_levels(
     dz: DeadZone,
     k: &Kernels,
 ) -> ([i32; 4], [[i32; 16]; 4]) {
-    let (mut ac, dc) = (k.sub_quant8x8)(src, 8, pred, 8, &quant::quant4(qpc, dz, max_level));
+    let (mut ac, dc) = k.sub_quant8x8(src, 8, pred, 8, &quant::quant4(qpc, dz, max_level));
     // The DC coefficients go through the 2x2 transform instead.
     ac.iter_mut().for_each(|b| b[0] = 0);
     if dz == DeadZone::Inter && super::inter_code::chroma_ac_is_noise(&ac) {

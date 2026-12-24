@@ -84,7 +84,7 @@ fn quadrant_levels(
     k: &Kernels,
 ) -> [[i32; 16]; 4] {
     let at = 8 * (q / 2) * 16 + 8 * (q % 2);
-    (k.sub_quant8x8)(&src.y[at..], 16, &pred.y[at..], 16, quant)
+    k.sub_quant8x8(&src.y[at..], 16, &pred.y[at..], 16, quant)
         .0
         .map(|l| to_scan(&l))
 }

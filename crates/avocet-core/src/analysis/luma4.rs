@@ -86,7 +86,7 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: 
         let (mut best, mut best_cost) = (pred4x4::DC, u32::MAX);
         for mode in (0..9).filter(|&m| pred4x4::allowed(m, &e)) {
             let pred = line.predict(mode);
-            let cost = (k.satd4x4)(&s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = k.satd4x4(&s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost) = (mode, cost);
             }

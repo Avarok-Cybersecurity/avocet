@@ -101,7 +101,7 @@ pub fn analyse_p_mb(
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     if ip.motion.early_skip {
         let pred = predict_mb(ip.refs, x0, y0, &skip_pred(skip), &ap.kernels);
-        if (ap.kernels.sad16)(&src.y, 16, &pred.y, 16, 16) < skip_bound
+        if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
             && inter_code::codes_nothing(src, &pred, qp, qpc, ap)
         {
             return outcome(LumaMode::PSkip { mv: skip }, qp, InterCoded::nothing(pred));

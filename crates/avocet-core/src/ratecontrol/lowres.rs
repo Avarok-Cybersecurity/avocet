@@ -114,10 +114,7 @@ fn inter_cost(
     candidates: &[(i32, i32)],
     k: &Kernels,
 ) -> (u32, (i32, i32)) {
-    let probe = |mv: (i32, i32)| {
-        prev.shifted(x0, y0, mv.0, mv.1)
-            .map(|b| ((k.sad8)(src, B, &b, B, B), b))
-    };
+    let probe = |mv: (i32, i32)| prev.shifted(x0, y0, mv.0, mv.1).map(|b| (k.sad8(src, B, &b, B, B), b));
     let mut best = (u32::MAX, (0, 0), [0u8; B * B]);
     for &mv in candidates {
         if let Some((s, b)) = probe(mv).filter(|(s, _)| *s < best.0) {

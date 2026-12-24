@@ -4,23 +4,60 @@
 //! reference every SIMD kernel is tested against.
 
 use super::{mc, sad, satd};
-use avocet_simd::{Avg2Fn, ChromaMcFn, IdctAddFn, Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn};
+use avocet_simd::{
+    Avg2Fn, ChromaMcFn, IdctAddFn, Isa, Quant4, Quant8x8Out, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn,
+};
 
-/// Equal when built for the same ISA (the slots are a function of it).
-#[derive(Clone, Copy, Debug)]
-pub struct Kernels {
-    isa: Isa,
-    pub sad16: SadFn,
-    pub sad8: SadFn,
-    pub sad16_x4: Sad4Fn,
-    pub sad8_x4: Sad4Fn,
-    pub satd: SatdFn,
-    pub satd4x4: Satd4x4Fn,
-    pub sub_quant8x8: SubQuant8x8Fn,
-    pub avg2: Avg2Fn,
-    /// Widths 8 and 4 (`chroma_mc` takes 2 as well, and is called for it directly).
-    pub chroma_mc: ChromaMcFn,
-    pub idct4x4_add: IdctAddFn,
+/// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
+/// straight to the portable kernel, which the compiler then inlines (and the wasm32 simd128
+/// paths inside it stay reachable); an indirect call there cost the wasm build 8-11 %.
+const NATIVE: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
+
+/// The slots: each a field (the ISA's kernel or the portable one) and a method that calls
+/// it, with the portable kernel named once.
+macro_rules! slots {
+    ($($(#[$doc:meta])* $name:ident: $ty:ident = $portable:expr, fn($($arg:ident: $at:ty),*) $(-> $ret:ty)?;)*) => {
+        /// Equal when built for the same ISA (the slots are a function of it).
+        #[derive(Clone, Copy, Debug)]
+        pub struct Kernels {
+            isa: Isa,
+            $($(#[$doc])* pub $name: $ty,)*
+        }
+
+        impl Kernels {
+            /// The kernels of `isa`, the portable ones where it has none.
+            pub fn new(isa: Isa) -> Kernels {
+                let t = isa.table();
+                Kernels { isa, $($name: t.$name.unwrap_or($portable),)* }
+            }
+
+            $(
+                #[inline(always)]
+                #[allow(clippy::too_many_arguments, reason = "the kernel slot's signature")]
+                pub fn $name(&self, $($arg: $at),*) $(-> $ret)? {
+                    if NATIVE { (self.$name)($($arg),*) } else { ($portable)($($arg),*) }
+                }
+            )*
+        }
+    };
+}
+
+slots! {
+    sad16: SadFn = sad::sad::<16>, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32;
+    sad8: SadFn = sad::sad::<8>, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32;
+    sad16_x4: Sad4Fn = sad::sad_x4::<16>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
+    sad8_x4: Sad4Fn = sad::sad_x4::<8>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
+    satd: SatdFn = satd::satd, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32;
+    satd4x4: Satd4x4Fn = crate::analysis::cost::satd4x4_of, fn(s: &[u8; 16], p: &[u8; 16]) -> u32;
+    sub_quant8x8: SubQuant8x8Fn = crate::transform::quant::sub_quant8x8_portable,
+        fn(src: &[u8], ss: usize, pred: &[u8], ps: usize, q: &Quant4) -> Quant8x8Out;
+    avg2: Avg2Fn = mc::avg2,
+        fn(dst: &mut [u8], ds: usize, a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize);
+    /// Widths 8 and 4 (`mc::chroma_mc` takes 2 as well, and is called for it directly).
+    chroma_mc: ChromaMcFn = mc::chroma_mc,
+        fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize, xf: u8, yf: u8);
+    idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
+        fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);
 }
 
 impl PartialEq for Kernels {
@@ -32,24 +69,6 @@ impl PartialEq for Kernels {
 impl Eq for Kernels {}
 
 impl Kernels {
-    /// The kernels of `isa`, the portable ones where it has none.
-    pub fn new(isa: Isa) -> Kernels {
-        let t = isa.table();
-        Kernels {
-            isa,
-            sad16: t.sad16.unwrap_or(sad::sad::<16>),
-            sad8: t.sad8.unwrap_or(sad::sad::<8>),
-            sad16_x4: t.sad16_x4.unwrap_or(sad::sad_x4::<16>),
-            sad8_x4: t.sad8_x4.unwrap_or(sad::sad_x4::<8>),
-            satd: t.satd.unwrap_or(satd::satd),
-            satd4x4: t.satd4x4.unwrap_or(crate::analysis::cost::satd4x4_of),
-            sub_quant8x8: t.sub_quant8x8.unwrap_or(crate::transform::quant::sub_quant8x8_portable),
-            avg2: t.avg2.unwrap_or(mc::avg2),
-            chroma_mc: t.chroma_mc.unwrap_or(mc::chroma_mc),
-            idct4x4_add: t.idct4x4_add.unwrap_or(crate::analysis::block::idct4x4_add),
-        }
-    }
-
     /// The portable kernels (what `Kernels::new(Isa::portable())` gives).
     pub fn portable() -> Kernels {
         Kernels::new(Isa::portable())
@@ -63,8 +82,8 @@ impl Kernels {
     #[inline]
     pub fn sad_wh(&self, w: usize, a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
         match w {
-            16 => (self.sad16)(a, sa, b, sb, h),
-            8 => (self.sad8)(a, sa, b, sb, h),
+            16 => self.sad16(a, sa, b, sb, h),
+            8 => self.sad8(a, sa, b, sb, h),
             _ => panic!("SAD block width {w}"),
         }
     }
@@ -73,8 +92,8 @@ impl Kernels {
     #[inline]
     pub fn sad_wh_x4(&self, w: usize, a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4] {
         match w {
-            16 => (self.sad16_x4)(a, sa, b, sb, h),
-            8 => (self.sad8_x4)(a, sa, b, sb, h),
+            16 => self.sad16_x4(a, sa, b, sb, h),
+            8 => self.sad8_x4(a, sa, b, sb, h),
             _ => panic!("SAD block width {w}"),
         }
     }
@@ -82,6 +101,6 @@ impl Kernels {
     /// SATD of an n x n region given row-major source and prediction.
     #[inline]
     pub fn satd_n(&self, src: &[u8], pred: &[u8], n: usize) -> u32 {
-        (self.satd)(src, n, pred, n, n, n)
+        self.satd(src, n, pred, n, n, n)
     }
 }
