@@ -23,6 +23,28 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+    #[test]
+    fn sad_x4_equals_four_portable_sads(
+        a in buffer(64 * 34),
+        b in buffer(64 * 40),
+        (sa, sb) in (16usize..64, 16usize..64),
+        oa in 0usize..32,
+        ob in prop::array::uniform4(0usize..64),
+        h in 1usize..=32,
+    ) {
+        let r = reference();
+        let refs = ob.map(|o| &b[o..]);
+        for (name, k) in every_isa() {
+            for (w, x4) in [(16, k.sad16_x4), (8, k.sad8_x4)] {
+                let want = refs.map(|y| r.sad_wh(w, &a[oa..], sa, y, sb, h));
+                prop_assert_eq!(x4(&a[oa..], sa, refs, sb, h), want, "{} w {}", name, w);
+            }
+        }
+    }
+}
+
 #[test]
 fn sad_of_the_largest_blocks_and_differences() {
     let (hi, lo) = (vec![255u8; 64 * 128], vec![0u8; 64 * 128]);
