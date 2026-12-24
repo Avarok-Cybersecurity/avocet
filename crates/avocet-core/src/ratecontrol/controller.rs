@@ -1,23 +1,26 @@
 //! The rate controller: a pure state machine. `plan` maps (frame type, cost estimates) to a
-//! frame QP without changing anything; `commit` takes the bits the frame actually produced
-//! and either accepts them (the only state transition) or, when a VBV would underflow, asks
-//! for the frame again at a higher QP. No clock, no thread count and no I/O enters, so the
-//! stream is a function of the parameters and the input (design 2.2).
+//! frame QP without changing anything; `plan_frame` is `plan` for the next frame in coding
+//! order, after applying the commits that are due, and `commit` takes the bits a frame
+//! actually produced and either accepts them or, when a VBV would underflow, asks for the
+//! frame again at a higher QP (both in lag.rs). No clock, no thread count and no I/O enters, so the stream is
+//! a function of the parameters and the input (design 2.2, design 20).
 
 use super::abr::Abr;
+use super::lag::{Pending, Planned};
 use super::math::{log2, qp_of, qscale, round};
 use super::model::{complexity_qp, complexity_weight, crf_qp};
 use super::predictor::Predictor;
-use super::types::{FrameCost, FrameType, Verdict};
+use super::types::{FrameCost, FrameType};
 use super::vbv::Cpb;
 use crate::params::{Aq, Params, RateControl};
+use alloc::collections::VecDeque;
 
 /// Lowest QP a lossy frame or macroblock gets: QP 0 means lossless (spec 05 §1), WP8's path.
 pub const MIN_LOSSY_QP: u8 = 1;
-const MAX_QP: f64 = 51.0;
+pub(super) const MAX_QP: f64 = 51.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Mode {
+pub(super) enum Mode {
     Cqp { qp: u8 },
     Crf { qp: f64 },
     Abr(Abr),
@@ -25,23 +28,30 @@ enum Mode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RateController {
-    mode: Mode,
+    pub(super) mode: Mode,
     /// I frames are this much below P frames: 6 · log2(ipratio) (spec 05 §1).
-    ip_offset: f64,
+    pub(super) ip_offset: f64,
     /// B frames are this much above P frames: 6 · log2(pbratio) (spec 05 §1, §3).
-    pb_offset: f64,
-    qp_min: f64,
-    qp_max: f64,
-    qp_step: f64,
-    aq_strength_x100: Option<u16>,
-    predictors: [Predictor; 3],
-    cpb: Option<Cpb>,
-    /// The P-equivalent QP of the last committed frame.
-    last_base: Option<f64>,
-    vbv_violations: u32,
+    pub(super) pb_offset: f64,
+    pub(super) qp_min: f64,
+    pub(super) qp_max: f64,
+    pub(super) qp_step: f64,
+    pub(super) aq_strength_x100: Option<u16>,
+    pub(super) predictors: [Predictor; 3],
+    pub(super) cpb: Option<Cpb>,
+    /// The P-equivalent QP of the last frame: planned (without a VBV, where the planned QP
+    /// is the coded one) or accepted (with a VBV, which may raise it).
+    pub(super) last_base: Option<f64>,
+    pub(super) vbv_violations: u32,
+    /// Commits received but not yet due (lag.rs), in coding order.
+    pub(super) pending: VecDeque<Pending>,
+    /// Frames planned whose bits are not yet applied, in coding order (lag.rs).
+    pub(super) planned: VecDeque<Planned>,
+    /// Frames committed so far: the next commit is for frame `received`.
+    pub(super) received: u64,
 }
 
-fn slot(ty: FrameType) -> usize {
+pub(super) fn slot(ty: FrameType) -> usize {
     match ty {
         FrameType::I => 0,
         FrameType::P => 1,
@@ -84,6 +94,9 @@ impl RateController {
             cpb: params.rate.vbv().map(|v| Cpb::new(v, rc.vbv_init, params.fps)),
             last_base: None,
             vbv_violations: 0,
+            pending: VecDeque::new(),
+            planned: VecDeque::new(),
+            received: 0,
         }
     }
 
@@ -97,7 +110,7 @@ impl RateController {
         self.vbv_violations
     }
 
-    fn type_offset(&self, ty: FrameType) -> f64 {
+    pub(super) fn type_offset(&self, ty: FrameType) -> f64 {
         match ty {
             FrameType::I => self.ip_offset,
             FrameType::P => 0.0,
@@ -110,7 +123,8 @@ impl RateController {
         match self.mode {
             Mode::Cqp { qp } => f64::from(qp),
             Mode::Crf { qp } => qp + complexity_qp(cost),
-            Mode::Abr(abr) => {
+            Mode::Abr(_) => {
+                let abr = self.abr_estimate();
                 let c = self.predictors[slot(ty)].bits_at_unit_qscale(cost.for_type(ty));
                 let w = complexity_weight(ty, cost) / qscale(4.0 + self.type_offset(ty));
                 qp_of(abr.qscale(c, w)) + self.type_offset(ty)
@@ -148,34 +162,5 @@ impl RateController {
             qp = qp.max(qp_of(c / cap));
         }
         round(qp).clamp(f64::from(MIN_LOSSY_QP), MAX_QP) as u8
-    }
-
-    /// The frame was coded at `qp` (its slice QP) and produced `bits` (the whole access unit).
-    pub fn commit(&mut self, ty: FrameType, cost: &FrameCost, qp: u8, bits: u64) -> Verdict {
-        if let Some(cpb) = &self.cpb {
-            let avail = cpb.available_bits().max(1);
-            if bits > avail && qp < MAX_QP as u8 {
-                let over = bits as f64 / avail as f64;
-                let step = (6.0 * log2(over * 1.05)).max(1.0);
-                return Verdict::Retry {
-                    qp: (f64::from(qp) + round(step)).min(MAX_QP) as u8,
-                };
-            }
-        }
-        let q = f64::from(qp);
-        let offset = self.type_offset(ty);
-        if let Mode::Abr(abr) = &mut self.mode {
-            abr.commit(bits, qscale(q), complexity_weight(ty, cost) / qscale(4.0 + offset));
-        }
-        if self.reads_costs() {
-            self.predictors[slot(ty)].update(cost.for_type(ty), q, bits);
-        }
-        if let Some(cpb) = &mut self.cpb
-            && !cpb.commit(bits)
-        {
-            self.vbv_violations += 1;
-        }
-        self.last_base = Some(q + offset);
-        Verdict::Accept
     }
 }
