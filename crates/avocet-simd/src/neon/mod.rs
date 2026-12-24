@@ -12,6 +12,8 @@ pub fn table() -> Table {
     Table {
         sad16: Some(sad::sad16),
         sad8: Some(sad::sad8),
+        sad16_x4: Some(sad::sad16_x4),
+        sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
     }

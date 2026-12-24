@@ -30,4 +30,4 @@ mod x86;
 #[cfg(feature = "std")]
 pub use isa::{ENV_VAR, SelectError};
 pub use isa::{Isa, IsaKind};
-pub use table::{SadFn, Satd4x4Fn, SatdFn, Table};
+pub use table::{Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Table};

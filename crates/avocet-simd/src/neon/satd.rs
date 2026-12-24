@@ -3,7 +3,7 @@
 //! first horizontal butterfly applied lane by lane, and the last folded into
 //! max(|a|, |c|) (|a + c| + |a - c| = 2 max(|a|, |c|)), which also absorbs the halving.
 
-use super::load;
+use super::load::{self, Block};
 use core::arch::aarch64::*;
 
 /// The SATD of two side-by-side 4x4 blocks given their four rows of differences.
@@ -37,27 +37,18 @@ fn diff(a: uint8x8_t, b: uint8x8_t) -> int16x8_t {
 
 #[target_feature(enable = "neon")]
 fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
+    let (a, b) = (Block::new(a, sa, w, h), Block::new(b, sb, w, h));
     let mut total = vdupq_n_u32(0);
     for y in (0..h).step_by(4) {
-        let row = |r: usize| ((y + r) * sa, (y + r) * sb);
         let acc = match w {
             16 => {
-                let rows: [(uint8x16_t, uint8x16_t); 4] = core::array::from_fn(|r| {
-                    let (oa, ob) = row(r);
-                    (load::q(a, oa), load::q(b, ob))
-                });
+                let rows: [(uint8x16_t, uint8x16_t); 4] = core::array::from_fn(|r| (a.q(y + r), b.q(y + r)));
                 let lo = pair(rows.map(|(x, z)| diff(vget_low_u8(x), vget_low_u8(z))));
                 let hi = pair(rows.map(|(x, z)| diff(vget_high_u8(x), vget_high_u8(z))));
                 vaddq_u16(lo, hi)
             }
-            8 => pair(core::array::from_fn(|r| {
-                let (oa, ob) = row(r);
-                diff(load::d(a, oa), load::d(b, ob))
-            })),
-            4 => pair(core::array::from_fn(|r| {
-                let (oa, ob) = row(r);
-                diff(load::s(a, oa), load::s(b, ob))
-            })),
+            8 => pair(core::array::from_fn(|r| diff(a.d(y + r), b.d(y + r)))),
+            4 => pair(core::array::from_fn(|r| diff(a.s(y + r), b.s(y + r)))),
             _ => panic!("SATD block width {w}"),
         };
         total = vpadalq_u16(total, acc);
@@ -67,7 +58,7 @@ fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u3
 
 #[target_feature(enable = "neon")]
 fn satd4x4_body(s: &[u8; 16], p: &[u8; 16]) -> u32 {
-    let (vs, vp) = (load::q(s, 0), load::q(p, 0));
+    let (vs, vp) = (load::array16(s), load::array16(p));
     // Rows 0 | 1 and 2 | 3 as two 8-lane vectors; the pair kernel wants rows 0..3 of two
     // blocks, so the second block is zero (it adds nothing).
     let lo = vreinterpretq_s16_u16(vsubl_u8(vget_low_u8(vs), vget_low_u8(vp)));

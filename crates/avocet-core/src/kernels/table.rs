@@ -4,7 +4,7 @@
 //! reference every SIMD kernel is tested against.
 
 use super::{sad, satd};
-use avocet_simd::{Isa, SadFn, Satd4x4Fn, SatdFn};
+use avocet_simd::{Isa, Sad4Fn, SadFn, Satd4x4Fn, SatdFn};
 
 /// Equal when built for the same ISA (the slots are a function of it).
 #[derive(Clone, Copy, Debug)]
@@ -12,6 +12,8 @@ pub struct Kernels {
     isa: Isa,
     pub sad16: SadFn,
     pub sad8: SadFn,
+    pub sad16_x4: Sad4Fn,
+    pub sad8_x4: Sad4Fn,
     pub satd: SatdFn,
     pub satd4x4: Satd4x4Fn,
 }
@@ -32,6 +34,8 @@ impl Kernels {
             isa,
             sad16: t.sad16.unwrap_or(sad::sad::<16>),
             sad8: t.sad8.unwrap_or(sad::sad::<8>),
+            sad16_x4: t.sad16_x4.unwrap_or(sad::sad_x4::<16>),
+            sad8_x4: t.sad8_x4.unwrap_or(sad::sad_x4::<8>),
             satd: t.satd.unwrap_or(satd::satd),
             satd4x4: t.satd4x4.unwrap_or(crate::analysis::cost::satd4x4_of),
         }
@@ -52,6 +56,16 @@ impl Kernels {
         match w {
             16 => (self.sad16)(a, sa, b, sb, h),
             8 => (self.sad8)(a, sa, b, sb, h),
+            _ => panic!("SAD block width {w}"),
+        }
+    }
+
+    /// SADs of a block of width 16 or 8 against four reference blocks.
+    #[inline]
+    pub fn sad_wh_x4(&self, w: usize, a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4] {
+        match w {
+            16 => (self.sad16_x4)(a, sa, b, sb, h),
+            8 => (self.sad8_x4)(a, sa, b, sb, h),
             _ => panic!("SAD block width {w}"),
         }
     }
