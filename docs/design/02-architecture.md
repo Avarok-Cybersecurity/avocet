@@ -5,6 +5,7 @@
 | Crate | Kind | Rules | Role |
 |---|---|---|---|
 | `crates/avocet-core` | lib | `#![no_std]` + `alloc`, `#![forbid(unsafe_code)]`, no I/O, no threads, no clocks, no logging | Frames in, NAL bytes out. Everything that decides a bit lives here |
+| `crates/avocet-simd` | lib | `#![no_std]`; `unsafe` only in its `neon` and `x86` modules, each block with a `// SAFETY:` note (DESIGN D13) | Native SIMD kernels and the ISA choice; a table of function pointers the core receives |
 | `crates/avocet` | lib (std) | `#![deny(unsafe_code)]` (two `unsafe fn` markers allowed, chapter 1.1) | The x264-0.5 API, input validation glue, the thread pool and job scheduler |
 | `crates/avocet-cli` | bin `avocet` | no codec logic | Argument parsing, y4m/raw readers, Annex B writer, stderr reporting |
 | `crates/avocet-wasm` | cdylib | single-threaded, depends on `avocet-core` only | JS binding (chapter 1.4) |

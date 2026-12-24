@@ -43,7 +43,11 @@ fn slice_data_starts_after_cabac_alignment_one_bits() {
     // alpha 1 (se(1), three bits) leaves this header unaligned.
     params.deblock = Deblock::On { alpha: 1, beta: 0 };
     params.bframes = 0; // one frame, coded at once
-    let mut enc = CoreEncoder::new(params.clone()).expect("CABAC parameters");
+    let mut enc = CoreEncoder::new(
+        params.clone(),
+        avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    )
+    .expect("CABAC parameters");
     let geo = *enc.geometry();
     let luma: Vec<u8> = (0..48 * 32).map(|i| (i * 7 % 251) as u8).collect();
     let chroma = vec![128u8; 24 * 16];

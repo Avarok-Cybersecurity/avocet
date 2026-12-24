@@ -6,8 +6,8 @@
 //! for the scene-cut test. Nothing here is normative.
 
 use super::types::FrameCost;
-use crate::analysis::cost::satd;
 use crate::frame::Plane;
+use crate::kernels::Kernels;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -85,7 +85,7 @@ impl LowRes {
         Some(self.block(x, y))
     }
 
-    fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B]) -> u32 {
+    fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B], k: &Kernels) -> u32 {
         let top: Option<[u8; B]> = (y0 > 0).then(|| core::array::from_fn(|i| self.at(x0 + i, y0 - 1)));
         let left: Option<[u8; B]> = (x0 > 0).then(|| core::array::from_fn(|i| self.at(x0 - 1, y0 + i)));
         let sum = |e: &[u8; B]| e.iter().map(|&v| u32::from(v)).sum::<u32>();
@@ -94,24 +94,27 @@ impl LowRes {
             (Some(e), None) | (None, Some(e)) => (sum(&e) + 4) >> 3,
             (None, None) => 128,
         } as u8;
-        let mut best = satd(src, &[dc; B * B], B);
+        let mut best = k.satd_n(src, &[dc; B * B], B);
         if let Some(t) = top {
-            best = best.min(satd(src, &core::array::from_fn::<u8, 64, _>(|i| t[i % B]), B));
+            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| t[i % B]), B));
         }
         if let Some(l) = left {
-            best = best.min(satd(src, &core::array::from_fn::<u8, 64, _>(|i| l[i / B]), B));
+            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| l[i / B]), B));
         }
         best
     }
 }
 
-fn sad(a: &[u8; B * B], b: &[u8; B * B]) -> u32 {
-    a.iter().zip(b).map(|(&x, &y)| u32::from(x.abs_diff(y))).sum()
-}
-
 /// Diamond search around the candidates; returns the SATD at the best SAD position.
-fn inter_cost(prev: &LowRes, x0: usize, y0: usize, src: &[u8; B * B], candidates: &[(i32, i32)]) -> (u32, (i32, i32)) {
-    let probe = |mv: (i32, i32)| prev.shifted(x0, y0, mv.0, mv.1).map(|b| (sad(src, &b), b));
+fn inter_cost(
+    prev: &LowRes,
+    x0: usize,
+    y0: usize,
+    src: &[u8; B * B],
+    candidates: &[(i32, i32)],
+    k: &Kernels,
+) -> (u32, (i32, i32)) {
+    let probe = |mv: (i32, i32)| prev.shifted(x0, y0, mv.0, mv.1).map(|b| (k.sad8(src, B, &b, B, B), b));
     let mut best = (u32::MAX, (0, 0), [0u8; B * B]);
     for &mv in candidates {
         if let Some((s, b)) = probe(mv).filter(|(s, _)| *s < best.0) {
@@ -133,11 +136,11 @@ fn inter_cost(prev: &LowRes, x0: usize, y0: usize, src: &[u8; B * B], candidates
             break;
         }
     }
-    (satd(src, &best.2, B), best.1)
+    (k.satd_n(src, &best.2, B), best.1)
 }
 
 /// The frame's costs; `prev` is the previous source frame's half-resolution luma.
-pub fn frame_cost(cur: &LowRes, prev: Option<&LowRes>) -> FrameCost {
+pub fn frame_cost(cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
     let (bw, bh) = cur.blocks();
     let mut mvs = vec![(0i32, 0i32); bw * bh];
     let (mut intra, mut inter) = (0u64, 0u64);
@@ -145,7 +148,7 @@ pub fn frame_cost(cur: &LowRes, prev: Option<&LowRes>) -> FrameCost {
         for bx in 0..bw {
             let left = if bx > 0 { mvs[by * bw + bx - 1] } else { (0, 0) };
             let top = if by > 0 { mvs[(by - 1) * bw + bx] } else { (0, 0) };
-            let c = block_cost(cur, prev, bx, by, left, top);
+            let c = block_cost(cur, prev, bx, by, left, top, k);
             intra += u64::from(c.intra);
             inter += u64::from(c.inter);
             mvs[by * bw + bx] = c.mv;
@@ -171,12 +174,13 @@ pub fn block_cost(
     by: usize,
     left: (i32, i32),
     top: (i32, i32),
+    k: &Kernels,
 ) -> BlockCost {
     let (x0, y0) = (bx * B, by * B);
     let src = cur.block(x0, y0);
-    let intra = cur.intra_cost(x0, y0, &src);
+    let intra = cur.intra_cost(x0, y0, &src, k);
     let (inter, mv) = prev.map_or((0, (0, 0)), |p| {
-        let (pc, mv) = inter_cost(p, x0, y0, &src, &[(0, 0), left, top]);
+        let (pc, mv) = inter_cost(p, x0, y0, &src, &[(0, 0), left, top], k);
         (pc.min(intra), mv)
     });
     BlockCost { intra, inter, mv }

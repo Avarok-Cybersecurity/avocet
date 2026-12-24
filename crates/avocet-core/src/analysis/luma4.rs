@@ -1,11 +1,12 @@
 //! Intra_4x4: per-block mode search, then coding and reconstruction of each block before the
 //! next one is predicted from it (8.3.1, 8.5.1).
 
-use super::block::{put4, reconstruct, residual, take4, to_scan, transform_quant};
-use super::cost::{i4x4_mode_bits, satd4x4_of};
+use super::block::{reconstruct_into, residual, take4, to_scan, transform_quant};
+use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::modes::{block_neighbour_modes, block_origin, predicted_mode};
 use crate::intra::pred4x4::{self, Edge4};
+use crate::kernels::Kernels;
 
 #[derive(Clone, Debug)]
 pub struct Intra4x4 {
@@ -67,7 +68,7 @@ pub fn block_edges(blk: usize, rec: &[u8; 256], nb: &Neighbours) -> Edge4 {
     e
 }
 
-pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32) -> Intra4x4 {
+pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: &Kernels) -> Intra4x4 {
     let qp = nb.ctx.qp;
     let mut out = Intra4x4 {
         cost: 0,
@@ -85,14 +86,14 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32) -> 
         let (mut best, mut best_cost) = (pred4x4::DC, u32::MAX);
         for mode in (0..9).filter(|&m| pred4x4::allowed(m, &e)) {
             let pred = line.predict(mode);
-            let cost = satd4x4_of(&s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = k.satd4x4(&s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost) = (mode, cost);
             }
         }
         let pred = line.predict(best);
         let (levels, _) = transform_quant(&residual(&s, &pred), qp, max_level, false);
-        put4(&mut out.recon, 16, xo, yo, &reconstruct(&levels, qp, false, &pred));
+        reconstruct_into(k, &mut out.recon[16 * yo + xo..], 16, &pred, 4, &levels, qp, false);
         out.modes[blk] = best;
         out.levels[blk] = to_scan(&levels);
         out.cost += best_cost;

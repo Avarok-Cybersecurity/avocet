@@ -60,14 +60,60 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: test
+      # Every kernel table this runner can build: the best one forced (AVX2 on ubuntu, NEON
+      # on macOS), SSE4.1 alone on ubuntu, and the portable kernels with SIMD off.
+      - name: test (SIMD forced)
         run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_SIMD: force
+
+      - name: test (SSE4.1)
+        if: runner.os == 'Linux'
+        run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_SIMD: sse4.1
+
+      - name: test (SIMD off)
+        run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_SIMD: "off"
 
       - name: loom model of the row wavefront (own target dir, so --cfg loom does not rebuild the rest)
         run: cargo test -p avocet --test loom_wavefront --release --locked
         env:
           RUSTFLAGS: --cfg loom
           CARGO_TARGET_DIR: target/loom
+
+  miri:
+    name: miri (kernels, portable and x86 SIMD)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nightly with Miri
+        run: |
+          rustup toolchain install nightly --profile minimal --component miri,rust-src
+          cargo +nightly miri setup
+
+      # Miri detects only the features the build enables: the first run checks the portable
+      # kernels, the second every SSE4.1 and AVX2 kernel's unsafe code. The tests are the
+      # exact-fit and short-buffer ones (the proptests are too slow under Miri). NEON
+      # intrinsics are not implemented in Miri.
+      - name: Miri, portable kernels
+        run: cargo +nightly miri test -p avocet-core --test simd_kernels --locked -- --test-threads 1 exact bounds
+        env:
+          MIRIFLAGS: -Zmiri-disable-isolation
+          CARGO_TARGET_DIR: target/miri
+
+      - name: Miri, SSE4.1 and AVX2 kernels
+        run: cargo +nightly miri test -p avocet-core --test simd_kernels --locked -- --test-threads 1 exact bounds
+        env:
+          RUSTFLAGS: -C target-feature=+sse4.1,+avx2
+          MIRIFLAGS: -Zmiri-disable-isolation
+          CARGO_TARGET_DIR: target/miri-x86
 
   wasm:
     name: wasm (build, kernels-are-vector, Node, Chromium, WebKit)

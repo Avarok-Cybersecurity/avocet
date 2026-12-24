@@ -72,10 +72,9 @@ cannot be measured fairly says why.
 
 ## 3.6 What we do not do for speed
 
-- No `unsafe` in the core, no hand-written assembly, no `std::arch` intrinsics in the MVP.
-  If WP9 shows a kernel that autovectorisation cannot reach, an intrinsic version may be
-  proposed then, behind a safe wrapper in the `avocet` crate, with the portable version as
-  its differential oracle.
+- No `unsafe` in the core and no hand-written assembly. `std::arch` intrinsics came after
+  the MVP, in their own crate (`avocet-simd`, DESIGN D13) rather than in `avocet`, behind
+  safe wrappers, with the portable kernels as their differential oracle.
 - No quality shortcuts that change correctness: every bit avocet writes decodes bit-exactly
   (chapter 4) at every speed setting.
 - No speed claims from synthetic content; only the four clips of spec 07.

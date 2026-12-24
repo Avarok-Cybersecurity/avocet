@@ -5,7 +5,6 @@
 use super::Mv;
 use super::interp::predict_luma;
 use super::search::{Search, mvd_bits};
-use crate::kernels::satd::satd;
 use crate::params::SubpelRing;
 
 const SQUARE: [(i16, i16); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
@@ -16,8 +15,8 @@ impl Search<'_> {
     pub fn satd_cost(&self, mv: Mv) -> u32 {
         let (b, a) = (&self.block, self.block.area);
         let mut pred = [0u8; 256];
-        predict_luma(self.r, a, mv, &mut pred, 16);
-        satd(b.src, b.stride, &pred, 16, a.w, a.h) + self.lambda * mvd_bits(mv, self.mvp)
+        predict_luma(self.r, a, mv, &mut pred, 16, self.k);
+        self.k.satd(b.src, b.stride, &pred, 16, a.w, a.h) + self.lambda * mvd_bits(mv, self.mvp)
     }
 
     /// Refines `start` (a whole-sample vector); `level` as `Motion::subpel`, `ring` as

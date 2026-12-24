@@ -1,0 +1,35 @@
+//! avocet's native SIMD kernels: NEON on aarch64 (baseline, always present) and SSE4.1 /
+//! AVX2 on x86_64 (chosen at run time). Each kernel computes exactly what its portable
+//! counterpart in `avocet-core` computes (differential tests in `avocet-core/tests/simd_*`);
+//! the encoder never depends on which one ran.
+//!
+//! This is the one crate of avocet that contains `unsafe` code, and only in the
+//! architecture modules: loads and stores of vector registers from slices whose bounds
+//! were checked first, and calls into functions compiled for a CPU feature that the `Isa`
+//! token proves present. An `Isa` other than the portable one can only be obtained from
+//! detection (`Isa::detect`, `Isa::from_env`) or, on aarch64, `Isa::neon` (NEON is part of
+//! the base architecture), so a `Table` never holds a kernel the CPU cannot run.
+//!
+//! `no_std`, no allocation; nothing here keeps state. The selection is made once by the
+//! caller and the `Table` passed down by value (read only, shareable across threads).
+#![no_std]
+
+#[cfg(feature = "std")]
+extern crate std;
+
+mod isa;
+mod table;
+
+#[cfg(target_arch = "aarch64")]
+#[allow(unsafe_code)]
+mod neon;
+#[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code)]
+mod x86;
+
+#[cfg(feature = "std")]
+pub use isa::{ENV_VAR, SelectError};
+pub use isa::{Isa, IsaKind};
+pub use table::{
+    Avg2Fn, ChromaMcFn, IdctAddFn, Quant4, Quant8x8Out, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn, Table,
+};

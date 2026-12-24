@@ -11,7 +11,9 @@ benchmark results from other machines, and fixes are all welcome.
   `docs/spec/`, the ITU-T H.264 standard (V16, 06/2026) and permissively licensed projects'
   documentation. Running the x264 and ffmpeg binaries as black boxes is fine. If you have read
   any of that source recently, say so in the PR and limit yourself to tests and documentation.
-- **No `unsafe` in `avocet-core`.** It has `#![forbid(unsafe_code)]`; CI checks it. The other
+- **No `unsafe` in `avocet-core`.** It has `#![forbid(unsafe_code)]`; CI checks it. The only
+  `unsafe` code is in `avocet-simd`'s `neon` and `x86` modules (DESIGN D13): every block has a
+  `// SAFETY:` note, and every kernel a differential test against its portable form. The other
   crates follow the rules in `docs/design/02-architecture.md`.
 - **Files stay at or under 250 lines.** Split along a real seam; the line guard enforces it.
 - **Tests first, with negative controls.** A bug fix starts with a failing test. A new check is

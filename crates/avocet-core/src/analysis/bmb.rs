@@ -4,7 +4,7 @@
 //! and Intra, then the residual.
 
 use super::bpred;
-use super::cost::{I16X16_MB_BITS, lambda, satd};
+use super::cost::{I16X16_MB_BITS, lambda};
 use super::decide::{AnalysisParams, analyse_mb_with};
 use super::decision::{BPred, InterPred, LumaMode, MbOutcome, SourceMb};
 use super::inter_code::{self, InterCoded};
@@ -16,7 +16,6 @@ use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::search::mvd_bits;
 use crate::inter::{BiMotion, BlockMotion, Mv};
-use crate::kernels::sad::sad;
 use crate::transform::quant::{DeadZone, dc_threshold};
 use crate::transform::scale::chroma_qp;
 
@@ -57,14 +56,14 @@ pub fn analyse_b_mb(
     let (x0, y0) = ((16 * ctx.mb_x) as isize, (16 * ctx.mb_y) as isize);
     let lists = [bp.l0.refs, bp.l1.refs];
     let direct = spatial(mnb, &bp.col[ctx.addr]);
-    let direct_luma = bpred::luma(lists, x0, y0, &direct);
+    let direct_luma = bpred::luma(lists, x0, y0, &direct, &ap.kernels);
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     let skip = LumaMode::BDirect {
         skip: uniform(&direct),
         motion: direct,
     };
-    if bp.l0.motion.early_skip && sad::<16>(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
-        let pred = bpred::pixels(lists, x0, y0, &direct, direct_luma);
+    if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
+        let pred = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
         if inter_code::codes_nothing(src, &pred, qp, qpc, ap) {
             return outcome(skip, qp, InterCoded::nothing(pred));
         }
@@ -77,6 +76,7 @@ pub fn analyse_b_mb(
             nb: mnb[list],
             ip,
             lambda: lam,
+            k: &ap.kernels,
         };
         s.best_16x16(direct[0].list(list).mv)
     };
@@ -99,15 +99,15 @@ pub fn analyse_b_mb(
         BiMotion { l0: m0, l1: m1 },
     );
     // The searches' costs are SATD plus the vector's bits already; Bi averages their luma.
-    let luma0 = bpred::luma_of(lists, 0, x0, y0, &[only0; 4]);
-    let luma1 = bpred::luma_of(lists, 1, x0, y0, &[only1; 4]);
-    let bi_luma = bpred::average(&luma0, &luma1);
+    let luma0 = bpred::luma_of(lists, 0, x0, y0, &[only0; 4], &ap.kernels);
+    let luma1 = bpred::luma_of(lists, 1, x0, y0, &[only1; 4], &ap.kernels);
+    let bi_luma = bpred::average(&luma0, &luma1, &ap.kernels);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
-        (None, satd(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
+        (None, ap.kernels.satd_n(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
-        (Some(both), satd(&src.y, &bi_luma, 16) + lam * bi_bits),
+        (Some(both), ap.kernels.satd_n(&src.y, &bi_luma, 16) + lam * bi_bits),
     ];
     let best = cands.into_iter().min_by_key(|c| c.1).expect("four candidates");
     // Intra is tried only next to intra: left or above intra in both lists' motion, or an
@@ -119,7 +119,7 @@ pub fn analyse_b_mb(
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
     if near_intra && best.1 > skip_bound {
-        let i16 = luma16::choose(nb, &src.y);
+        let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
             return analyse_mb_with(nb, src, ap, i16);
         }
@@ -130,7 +130,7 @@ pub fn analyse_b_mb(
         Some(m) if m == only1 => luma1,
         Some(_) => bi_luma,
     };
-    let pred = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma);
+    let pred = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
     let coded = inter_code::code(src, &pred, qp, qpc, ap);
     let mode = match best.0 {
         None if coded.is_empty() => skip,

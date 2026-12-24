@@ -3,7 +3,7 @@
 
 use super::{Area, Mv, MvLimits};
 use crate::frame::RefPicture;
-use crate::kernels::sad::sad_wh;
+use crate::kernels::Kernels;
 use crate::params::SearchPattern;
 
 /// The block being predicted: source samples (row stride `stride`) and its luma area.
@@ -79,6 +79,7 @@ pub struct Search<'a> {
     pub mvp: Mv,
     pub lambda: u32,
     pub window: Window,
+    pub k: &'a Kernels,
 }
 
 impl Search<'_> {
@@ -87,7 +88,16 @@ impl Search<'_> {
         let (b, a) = (&self.block, self.block.area);
         let p = &self.r.luma;
         let at = p.offset(a.x + isize::from(mv.x >> 2), a.y + isize::from(mv.y >> 2));
-        sad_wh(a.w, b.src, b.stride, &p.data()[at..], p.stride(), a.h) + self.lambda * mvd_bits(mv, self.mvp)
+        self.k.sad_wh(a.w, b.src, b.stride, &p.data()[at..], p.stride(), a.h) + self.lambda * mvd_bits(mv, self.mvp)
+    }
+
+    /// `sad_cost` of four whole-sample vectors, all inside the window, in one x4 kernel.
+    fn sad_cost4(&self, mv: [Mv; 4]) -> [u32; 4] {
+        let (b, a) = (&self.block, self.block.area);
+        let p = &self.r.luma;
+        let refs = mv.map(|m| &p.data()[p.offset(a.x + isize::from(m.x >> 2), a.y + isize::from(m.y >> 2))..]);
+        let sads = self.k.sad_wh_x4(a.w, b.src, b.stride, refs, p.stride(), a.h);
+        core::array::from_fn(|i| sads[i] + self.lambda * mvd_bits(mv[i], self.mvp))
     }
 
     /// The best whole-sample vector reachable from `candidates` and its cost.
@@ -118,6 +128,26 @@ impl Search<'_> {
         let mut back = None;
         for _ in 0..64 {
             let centre = best.0;
+            let cands: [Mv; 4] = core::array::from_fn(|i| {
+                let (dx, dy) = pattern[i % pattern.len()];
+                Mv::new(centre.x + dx, centre.y + dy)
+            });
+            if pattern.len() == 4 && cands.iter().all(|&c| self.window.contains(c)) {
+                // All four in the window: one x4 kernel; the step it came from is scored
+                // but not taken, so the choice (first strictly lower, in pattern order) is
+                // the one the loop below makes.
+                let costs = self.sad_cost4(cands);
+                for (i, &(dx, dy)) in pattern.iter().enumerate() {
+                    if back != Some((dx, dy)) && costs[i] < best.1 {
+                        best = (cands[i], costs[i]);
+                    }
+                }
+                if best.0 == centre {
+                    break;
+                }
+                back = Some((centre.x - best.0.x, centre.y - best.0.y));
+                continue;
+            }
             for &(dx, dy) in pattern {
                 let c = Mv::new(centre.x + dx, centre.y + dy);
                 if back != Some((dx, dy)) && self.window.contains(c) {

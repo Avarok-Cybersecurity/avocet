@@ -34,6 +34,7 @@ pub(crate) mod wavefront;
 use avocet_core::analysis::MbDecision;
 use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, split_slices};
 use avocet_core::frame::{Picture, RefPicture};
+use avocet_core::kernels::Kernels;
 use avocet_core::ratecontrol::{FrameCost, LowRes};
 
 #[derive(Debug)]
@@ -83,8 +84,8 @@ impl Schedule for Pool {
         halfpel::run(r, self.threads);
     }
 
-    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>) -> FrameCost {
-        self.lookahead.run(cur, prev, self.threads)
+    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
+        self.lookahead.run(cur, prev, self.threads, k)
     }
 }
 

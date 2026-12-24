@@ -26,6 +26,11 @@ pub fn sad_portable<const W: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize, h:
     total
 }
 
+/// `sad` of one block against four, the portable form of the x4 kernels.
+pub fn sad_x4<const W: usize>(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4] {
+    b.map(|b| sad::<W>(a, sa, b, sb, h))
+}
+
 /// SAD of a block of width 16 or 8.
 pub fn sad_wh(w: usize, a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
     match w {

@@ -26,7 +26,11 @@ fn every_plane_reconstructs_its_own_source() {
             RateControl::Cqp { qp: 12 },
         );
         p.bframes = 0; // frames coded one at a time, in order
-        let mut enc = CoreEncoder::new(p).expect("valid");
+        let mut enc = CoreEncoder::new(
+            p,
+            avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+        )
+        .expect("valid");
         let geo = *enc.geometry();
         for t in 0..3usize {
             // Distinct content per plane and column, moving from frame to frame.

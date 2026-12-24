@@ -66,3 +66,14 @@ behavioural specification it is built from: [spec/](spec/README.md).
 - **D12 SBIO everywhere.** The CLI reads through `Read`, writes through `Write`, and keeps
   parsing, clamping and reporting in pure functions; `main` is the only place with files,
   clocks and stderr.
+- **D13 Native SIMD in one crate.** Hand-written NEON (aarch64) and SSE4.1/AVX2 (x86_64)
+  kernels live in `avocet-simd`, the only crate with `unsafe` code, and there only in its
+  `neon` and `x86` modules: each intrinsic body is a `#[target_feature]` function behind a
+  safe wrapper, every `unsafe` block carries a `// SAFETY:` note, and loads and stores go
+  through blocks whose extent is checked once against the slice. The ISA is chosen once
+  (`Isa::from_env`, `AVOCET_SIMD=off|force|neon|sse4.1|avx2`), and its kernel table is
+  injected into `avocet-core` (`Kernels`, plain function pointers, shared read-only by every
+  thread), which stays `forbid(unsafe_code)`. The portable kernels are the reference: each
+  native kernel is differential-tested against them, CI runs the whole suite with each table
+  the runner can build and with SIMD off, and Miri runs the kernel tests. Output is identical
+  for every table. Design chapter 19 records the measurements.

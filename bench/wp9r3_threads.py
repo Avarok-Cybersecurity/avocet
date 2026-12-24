@@ -6,7 +6,8 @@ the hull sweep's matched CRFs (bench/wp9r3_hull.py), so the equal-quality tables
 
 avocet: the bench driver with AVOCET_THREADS (encode loop only); its stream must equal the
 one-thread sweep's byte for byte (WP7 is deterministic). x264: its own fps, --threads auto.
-Interleaved rounds, median. Appends to bench/results/wp9r3-threads.jsonl.
+Interleaved rounds, median. Appends to bench/results/wp9r3-threads.jsonl (WP9R3_THREADS_OUT
+when set); the sweep is read as bench/wp9r3_hull.py reads it (WP9R3_ROUND_OUT).
 """
 
 import argparse, os, re, statistics, subprocess, sys, tempfile
@@ -15,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wp9r3_hull  # noqa: E402
 from wp9 import DRIVER, ROOT, load1, sh  # noqa: E402
 
-wp9r3_hull.OUT, SWEEP = os.path.join(ROOT, "bench/results/wp9r3-threads.jsonl"), wp9r3_hull.OUT
+THREADS_OUT = os.environ.get("WP9R3_THREADS_OUT", os.path.join(ROOT, "bench/results/wp9r3-threads.jsonl"))
 PRESETS = {"avocet": ["ultrafast", "superfast", "veryfast"], "x264": ["ultrafast", "superfast", "veryfast", "faster"]}
 
 
@@ -25,11 +26,9 @@ def main():
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--clips", default=",".join(wp9r3_hull.TARGETS))
     a = p.parse_args()
-    out = wp9r3_hull.OUT
-    wp9r3_hull.OUT = SWEEP
     ref = {(e, c, pr): wp9r3_hull.matched(e, c, 120, pr) for c in a.clips.split(",") for e in PRESETS
            for pr in PRESETS[e]}
-    wp9r3_hull.OUT = out
+    wp9r3_hull.ROUND_OUT = THREADS_OUT  # the sweep is read; the lines go to the threads file
     with tempfile.TemporaryDirectory() as tmp:
         stream = os.path.join(tmp, "s.264")
         for clip in a.clips.split(","):

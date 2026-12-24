@@ -9,6 +9,7 @@ use super::slice::CodedSlice;
 use crate::analysis::MbDecision;
 use crate::frame::{Picture, RefPicture};
 use crate::inter::interp::half_planes;
+use crate::kernels::Kernels;
 use crate::ratecontrol::{FrameCost, LowRes, frame_cost};
 use alloc::vec::Vec;
 
@@ -22,7 +23,7 @@ pub trait Schedule {
     fn half_planes(&mut self, r: &mut RefPicture);
 
     /// The lookahead costs of `cur` (`ratecontrol::frame_cost`).
-    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>) -> FrameCost;
+    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost;
 }
 
 /// Every part in order on the calling thread.
@@ -44,7 +45,7 @@ impl Schedule for Sequential {
         half_planes(&r.luma, &mut r.half_h, &mut r.half_v, &mut r.half_c);
     }
 
-    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>) -> FrameCost {
-        frame_cost(cur, prev)
+    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
+        frame_cost(cur, prev, k)
     }
 }

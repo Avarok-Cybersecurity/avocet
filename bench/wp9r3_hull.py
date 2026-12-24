@@ -18,8 +18,8 @@ encodes (bench/wasm/cell.mjs), a native cell three encodes (x264's own fps; avoc
 times only its encode loop). The figure is the median over every timed encode.
 
 Clips are 120-frame cuts in WP9R3_CLIPS (<clip>_<frames>.y4m); FFMPEG_CORE_DIR names
-@ffmpeg/core's dist/umd. Lines go to bench/results/wp9r3-hull.jsonl with machine, versions,
-load and git sha.
+@ffmpeg/core's dist/umd. Lines go to bench/results/wp9r3-hull.jsonl (to WP9R3_ROUND_OUT
+when set) with machine, versions, load and git sha.
 """
 
 import argparse, datetime, json, math, os, platform, re, statistics, subprocess, sys, tempfile
@@ -29,6 +29,9 @@ from wp9 import DRIVER, ROOT, bitexact, load1, quality, sh, y4m_info  # noqa: E4
 
 CLIPS = os.environ.get("WP9R3_CLIPS", "")
 OUT = os.path.join(ROOT, "bench/results/wp9r3-hull.jsonl")
+# A later round's lines (sweeps and timed cells) may go to their own file; every command
+# reads this file after the round 3 file, and the last sweep or timing of a cell wins.
+ROUND_OUT = os.environ.get("WP9R3_ROUND_OUT", OUT)
 TARGETS = {"pedestrian_area_1080p25_300f": 4983.0, "fourpeople_720p60_300f": 1744.0,
            "sintel_trailer_1080p24_f480_300f": 4213.0, "parkrun_720p50_300f": 33103.0}
 CELL = os.path.join(ROOT, "bench/wasm/cell.mjs")
@@ -44,7 +47,7 @@ def emit(line):
              + ("-dirty" if sh(["git", "-C", ROOT, "status", "--porcelain", "--", "crates"]).strip() else ""),
              "machine": {"cpu": sh(["sysctl", "-n", "machdep.cpu.brand_string"]).strip(), "os": platform.platform()},
              "date": datetime.datetime.now().isoformat(timespec="seconds")}
-    with open(OUT, "a") as f:
+    with open(ROUND_OUT, "a") as f:
         f.write(json.dumps(line) + "\n")
     return line
 
@@ -153,7 +156,8 @@ def time_cells(a):
 
 
 def read_lines():
-    return [json.loads(l) for l in open(OUT)] if os.path.exists(OUT) else []
+    paths = [OUT] + ([ROUND_OUT] if ROUND_OUT != OUT else [])
+    return [json.loads(l) for p in paths if os.path.exists(p) for l in open(p)]
 
 
 def main():

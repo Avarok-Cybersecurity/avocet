@@ -142,11 +142,12 @@ pub const QUANT_U32_LIMIT: u32 = 327_000;
 #[inline]
 pub fn quant4x4(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone) -> Option<[i32; 16]> {
     let (mf, f, qbits) = quant4x4_params(qp, dz);
-    let (f, cap, limit) = (
-        u32x4_splat(f as u32),
-        u32x4_splat(max_level as u32),
-        u32x4_splat(QUANT_U32_LIMIT),
-    );
+    quant4x4_with(w, mf, f as u32, qbits, max_level as u32)
+}
+
+/// `quant4x4` with the quantiser given as its step, offset, shift and cap (`Quant4`'s fields).
+pub fn quant4x4_with(w: &[i32; 16], mf: &[u32; 16], f: u32, qbits: u32, cap: u32) -> Option<[i32; 16]> {
+    let (f, cap, limit) = (u32x4_splat(f), u32x4_splat(cap), u32x4_splat(QUANT_U32_LIMIT));
     let mut out = [0i32; 16];
     let mut over = u32x4_splat(0);
     for r in 0..4 {

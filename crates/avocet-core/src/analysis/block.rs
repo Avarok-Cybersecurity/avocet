@@ -70,6 +70,34 @@ pub fn reconstruct(levels: &[i32; 16], qp: u8, dc_separate: bool, pred: &[u8; 16
     construct(pred, &dct4::inverse4x4(&d))
 }
 
+/// The portable form of the `idct4x4_add` kernel: `inverse4x4` of the scaled
+/// coefficients `d`, added to the prediction with Clip1, into `dst`.
+#[inline]
+pub fn idct4x4_add(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]) {
+    let r = dct4::inverse4x4(d);
+    for y in 0..4 {
+        let p: &[u8; 4] = pred[y * ps..y * ps + 4].try_into().expect("4 samples");
+        let o: &mut [u8; 4] = (&mut dst[y * ds..y * ds + 4]).try_into().expect("4 samples");
+        *o = core::array::from_fn(|x| clip1(i32::from(p[x]) + r[4 * y + x]));
+    }
+}
+
+/// `reconstruct` into `dst` (row stride `ds`) through the `idct4x4_add` kernel, the
+/// prediction read from `pred` (row stride `ps`).
+#[allow(clippy::too_many_arguments, reason = "a block's two planes and its scaling")]
+pub fn reconstruct_into(
+    k: &crate::kernels::Kernels,
+    dst: &mut [u8],
+    ds: usize,
+    pred: &[u8],
+    ps: usize,
+    levels: &[i32; 16],
+    qp: u8,
+    dc_separate: bool,
+) {
+    k.idct4x4_add(dst, ds, pred, ps, &scale::scale4x4(levels, qp, dc_separate));
+}
+
 /// Raster levels to the coded zig-zag list.
 pub fn to_scan(levels: &[i32; 16]) -> [i32; 16] {
     scan::scan(levels)

@@ -121,7 +121,14 @@ fn halfpel_vs_direct_6tap() {
                 w: bw,
                 h: bh,
             };
-            predict_luma(&r, area, mv, &mut out, 16);
+            predict_luma(
+                &r,
+                area,
+                mv,
+                &mut out,
+                16,
+                &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+            );
             for yl in 0..bh as i64 {
                 for xl in 0..bw as i64 {
                     let (xi, yi) = (x0 + i64::from(mv.x >> 2) + xl, y0 + i64::from(mv.y >> 2) + yl);
@@ -156,7 +163,14 @@ fn chroma_vs_equation_8_270() {
                 w: bw,
                 h: bh,
             };
-            predict_chroma(plane, area, mv, &mut out, 8);
+            predict_chroma(
+                plane,
+                area,
+                mv,
+                &mut out,
+                8,
+                &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+            );
             for yc in 0..bh as i64 {
                 for xc in 0..bw as i64 {
                     let (xi, yi) = (x0 + i64::from(mv.x >> 3) + xc, y0 + i64::from(mv.y >> 3) + yc);

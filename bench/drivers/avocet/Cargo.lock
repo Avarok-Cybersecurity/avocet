@@ -7,6 +7,7 @@ name = "avocet"
 version = "0.1.0"
 dependencies = [
  "avocet-core",
+ "avocet-simd",
 ]
 
 [[package]]
@@ -18,4 +19,11 @@ dependencies = [
 
 [[package]]
 name = "avocet-core"
+version = "0.1.0"
+dependencies = [
+ "avocet-simd",
+]
+
+[[package]]
+name = "avocet-simd"
 version = "0.1.0"

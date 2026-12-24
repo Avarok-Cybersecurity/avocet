@@ -24,7 +24,9 @@ disclosed with the patched release, crediting the reporter unless you prefer oth
 
 avocet is an encoder: it takes raw frames and parameters and produces an H.264 bitstream. It
 parses no untrusted bitstreams. `avocet-core` performs no I/O and contains no `unsafe` code
-(`#![forbid(unsafe_code)]`, checked in CI).
+(`#![forbid(unsafe_code)]`, checked in CI). The native SIMD kernels in `avocet-simd` are the
+only `unsafe` code (NEON, SSE4.1 and AVX2 intrinsics); their loads and stores are checked
+against the slices they read and write, and a memory-safety bug there is in scope.
 
 **Untrusted input** is everything a caller passes in: frame dimensions, strides, plane sizes,
 colourspaces, timestamps and every encoder parameter (presets, rate-control values, VUI fields,

@@ -25,6 +25,7 @@ pub struct Encoded {
 pub enum RunError {
     Config(ConfigError),
     Input(String),
+    Simd(avocet_simd::SelectError),
 }
 
 impl fmt::Display for RunError {
@@ -32,6 +33,7 @@ impl fmt::Display for RunError {
         match self {
             RunError::Config(e) => write!(f, "configuration: {e}"),
             RunError::Input(e) => write!(f, "input: {e}"),
+            RunError::Simd(e) => write!(f, "kernels: {e}"),
         }
     }
 }
@@ -40,7 +42,9 @@ impl std::error::Error for RunError {}
 
 /// Encodes the frames, each as the kind the encoder's keyframe planner gives it.
 pub fn encode(params: Params, frames: &[Vec<u8>]) -> Result<Encoded, RunError> {
-    let mut enc = CoreEncoder::new(params).map_err(RunError::Config)?;
+    let isa = avocet_simd::Isa::from_env().map_err(RunError::Simd)?;
+    let kernels = avocet_core::kernels::Kernels::new(isa);
+    let mut enc = CoreEncoder::new(params, kernels).map_err(RunError::Config)?;
     let geo = *enc.geometry();
     let (w, h) = (geo.width(), geo.height());
     let mut out = Encoded::default();

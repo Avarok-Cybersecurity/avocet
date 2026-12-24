@@ -19,6 +19,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 
 [dependencies]
 avocet-core = { version = "0.1.0", path = "../avocet-core" }
+avocet-simd = { version = "0.1.0", path = "../avocet-simd", features = ["std"] }
 
 # The model of the wavefront handshake (tests/loom_wavefront.rs), only with `--cfg loom`.
 [target.'cfg(loom)'.dev-dependencies]

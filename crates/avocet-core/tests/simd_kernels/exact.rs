@@ -1,0 +1,79 @@
+//! Every kernel of every ISA on buffers that end exactly where its block does (the last
+//! row's last sample is the slice's last byte), at every width, against the portable
+//! kernel. Small enough for Miri, which checks these runs' unsafe accesses.
+
+use super::common::{every_isa, reference};
+use avocet_core::transform::quant::{DeadZone, quant4};
+
+/// `rows` rows of `w` samples at stride `s`, ending at the last byte, with varied values.
+fn exact(w: usize, s: usize, rows: usize, seed: u32) -> Vec<u8> {
+    let n = (rows - 1) * s + w;
+    (0..n as u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) ^ seed).to_le_bytes()[3])
+        .collect()
+}
+
+#[test]
+fn exact_sad_and_satd() {
+    let r = reference();
+    for (name, k) in every_isa() {
+        for (w, h) in [(16, 16), (16, 8), (8, 16), (8, 8), (8, 4), (4, 8), (4, 4)] {
+            let (a, b) = (exact(w, w + 3, h, 1), exact(w, w + 5, h, 2));
+            if w != 4 {
+                assert_eq!(
+                    k.sad_wh(w, &a, w + 3, &b, w + 5, h),
+                    r.sad_wh(w, &a, w + 3, &b, w + 5, h),
+                    "{name} sad {w}x{h}"
+                );
+                let four = [&b[..], &b[..], &b[..], &b[..]];
+                let x4 = if w == 16 { k.sad16_x4 } else { k.sad8_x4 };
+                let want = r.sad_wh(w, &a, w + 3, &b, w + 5, h);
+                assert_eq!(x4(&a, w + 3, four, w + 5, h), [want; 4], "{name} sad x4 {w}x{h}");
+            }
+            assert_eq!(
+                (k.satd)(&a, w + 3, &b, w + 5, w, h),
+                (r.satd)(&a, w + 3, &b, w + 5, w, h),
+                "{name} satd {w}x{h}"
+            );
+        }
+        let (s, p): ([u8; 16], [u8; 16]) = (
+            core::array::from_fn(|i| (i * 37) as u8),
+            core::array::from_fn(|i| (i * 91) as u8),
+        );
+        assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name} satd4x4");
+    }
+}
+
+#[test]
+fn exact_pixel_kernels() {
+    let r = reference();
+    let q = quant4(20, DeadZone::Intra, 15);
+    for (name, k) in every_isa() {
+        let (src, pred) = (exact(8, 11, 8, 3), exact(8, 9, 8, 4));
+        assert_eq!(
+            (k.sub_quant8x8)(&src, 11, &pred, 9, &q),
+            (r.sub_quant8x8)(&src, 11, &pred, 9, &q),
+            "{name} quant"
+        );
+        for w in [16, 8, 4] {
+            let (a, b) = (exact(w, w + 1, 4, 5), exact(w, w + 2, 4, 6));
+            let (mut got, mut want) = (vec![0u8; 3 * (w + 3) + w], vec![0u8; 3 * (w + 3) + w]);
+            (k.avg2)(&mut got, w + 3, &a, w + 1, &b, w + 2, w, 4);
+            (r.avg2)(&mut want, w + 3, &a, w + 1, &b, w + 2, w, 4);
+            assert_eq!(got, want, "{name} avg2 {w}");
+        }
+        for w in [8, 4] {
+            let src = exact(w + 1, w + 4, w + 1, 7);
+            let (mut got, mut want) = (vec![0u8; (w - 1) * 9 + w], vec![0u8; (w - 1) * 9 + w]);
+            (k.chroma_mc)(&mut got, 9, &src, w + 4, w, w, 3, 6);
+            (r.chroma_mc)(&mut want, 9, &src, w + 4, w, w, 3, 6);
+            assert_eq!(got, want, "{name} chroma {w}");
+        }
+        let d: [i32; 16] = core::array::from_fn(|i| (i as i32 - 8) * 97);
+        let pred = exact(4, 6, 4, 8);
+        let (mut got, mut want) = (vec![0u8; 3 * 5 + 4], vec![0u8; 3 * 5 + 4]);
+        (k.idct4x4_add)(&mut got, 5, &pred, 6, &d);
+        (r.idct4x4_add)(&mut want, 5, &pred, 6, &d);
+        assert_eq!(got, want, "{name} idct");
+    }
+}

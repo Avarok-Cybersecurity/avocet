@@ -11,6 +11,7 @@ use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::entropy::cavlc::MAX_LEVEL;
 use crate::frame::{Dpb, Picture, RefPicture};
 use crate::inter::MvLimits;
+use crate::kernels::Kernels;
 use crate::params::{ConfigError, Geometry, Params, level_of};
 use crate::ratecontrol::{KeyframePlanner, LowRes, RateController};
 use crate::syntax::{PicParams, SeqParams, sei};
@@ -67,7 +68,9 @@ pub struct CoreEncoder {
 }
 
 impl CoreEncoder {
-    pub fn new(params: Params) -> Result<CoreEncoder, ConfigError> {
+    /// An encoder for `params` whose block kernels are `kernels` (chosen once by the caller,
+    /// e.g. `Kernels::new(Isa::detect())`; the stream does not depend on the choice).
+    pub fn new(params: Params, kernels: Kernels) -> Result<CoreEncoder, ConfigError> {
         let geo = params.validate()?;
         let level = level_of(&params, &geo)?;
         let sps = SeqParams::derive(&params, &geo, level);
@@ -82,6 +85,7 @@ impl CoreEncoder {
                 COEFF_MAX
             },
             transform_bypass: sps.transform_bypass,
+            kernels,
         };
         let slices = slice::layout(&geo, usize::from(params.slices.get()));
         let recon = Picture::new(&geo);

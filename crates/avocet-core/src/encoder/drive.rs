@@ -92,6 +92,10 @@ impl CoreEncoder {
     /// (every frame of a keyint-1 stream is an IDR picture).
     fn cost_of<S: Schedule>(&self, lowres: &LowRes, sched: &mut S) -> FrameCost {
         let all_idr = self.params.keyint == Keyint::Frames(NonZeroU32::MIN);
-        sched.frame_cost(lowres, self.prev_lowres.as_ref().filter(|_| !all_idr))
+        sched.frame_cost(
+            lowres,
+            self.prev_lowres.as_ref().filter(|_| !all_idr),
+            &self.analysis.kernels,
+        )
     }
 }

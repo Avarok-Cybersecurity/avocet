@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 avocet-core = { path = "../avocet-core" }
+avocet-simd = { path = "../avocet-simd", features = ["std"] }
 
 [dev-dependencies]
 avocet = { path = "../avocet" }
