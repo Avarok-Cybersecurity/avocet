@@ -1,18 +1,23 @@
 //! The core encoder: parameters in, access units out. A picture's parts (job.rs) run as a
 //! schedule says: sequentially here, on threads in the `avocet` crate.
 
+pub mod context;
 pub mod core;
 mod drive;
-mod frame;
 pub mod job;
+mod mbs;
 pub mod reorder;
 pub mod schedule;
 pub mod slice;
 pub mod stats;
+pub mod task;
 
 pub use self::core::{CoreEncoder, EncodedFrame, FrameKind};
+pub use context::Context;
 pub use job::{PictureJob, split_slices};
+pub use mbs::{blank_decision, corner_motion};
 pub use reorder::Output;
 pub use schedule::{Schedule, Sequential};
 pub use slice::{CodedSlice, SliceCoder, SliceSpan};
 pub use stats::FrameSummary;
+pub use task::FrameTask;

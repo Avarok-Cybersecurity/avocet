@@ -1,21 +1,20 @@
-//! `CoreEncoder`: validated parameters, the derived parameter sets, the reference buffer, the
-//! rate controller and keyframe planner, and the frame-level state (frame_num, idr_pic_id).
-//! The rate-control loop is in `drive.rs`, the coding of one picture in `frame.rs`.
+//! `CoreEncoder`: the stream's `Context` (parameters and what derives from them), the
+//! planning state (reference buffer by identity, frame_num, idr_pic_id, keyframe planner,
+//! reordering; task.rs), the rate controller, and the samples of the references it codes
+//! from. The rate-control loop is in `drive.rs`, the coding of one picture in `context.rs`.
 
-use super::job::blank_decision;
+use super::context::Context;
+use super::mbs::blank_decision;
 use super::reorder::Reorder;
-use super::slice::{self, SliceSpan};
 use super::stats::FrameSummary;
-use crate::analysis::{AnalysisParams, MbDecision};
+use crate::analysis::MbDecision;
 use crate::bitstream::{NalBuffer, NalUnitType};
-use crate::entropy::cavlc::MAX_LEVEL;
-use crate::frame::{Dpb, Picture, RefPicture};
-use crate::inter::MvLimits;
+use crate::frame::{Dpb, Picture, RefMeta, RefPicture};
 use crate::kernels::Kernels;
-use crate::params::{ConfigError, Geometry, Params, level_of};
+use crate::params::{ConfigError, Geometry, Params};
 use crate::ratecontrol::{KeyframePlanner, LowRes, RateController};
-use crate::syntax::{PicParams, SeqParams, sei};
-use crate::transform::bypass::COEFF_MAX;
+use crate::syntax::{SeqParams, sei};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 /// What a frame is coded as: an IDR picture of I slices, a non-IDR picture of I slices (a
@@ -41,23 +40,23 @@ pub struct EncodedFrame {
 
 #[derive(Debug)]
 pub struct CoreEncoder {
-    pub(super) params: Params,
-    pub(super) geo: Geometry,
-    pub(super) sps: SeqParams,
-    pub(super) pps: PicParams,
-    pub(super) analysis: AnalysisParams,
-    pub(super) limits: MvLimits,
-    pub(super) slices: Vec<SliceSpan>,
+    /// What every picture reads (shared with drivers that code pictures elsewhere).
+    pub(super) ctx: Arc<Context>,
     pub(super) recon: Picture,
-    pub(super) dpb: Dpb,
+    /// The samples of the references `push` codes from (by `RefPicture::id`); planning's
+    /// buffer (`dpb`) holds their identities.
+    pub(super) store: Vec<RefPicture>,
     /// Storage of references that left the buffer, reused for the next ones.
     pub(super) spare: Vec<RefPicture>,
     /// The decision record of every macroblock of the picture being coded (storage reused
     /// from picture to picture, cut into one part per slice).
     pub(super) decisions: Vec<MbDecision>,
+    pub(super) dpb: Dpb<RefMeta>,
     pub(super) idr_pic_id: u32,
     pub(super) frame_num: u32,
     pub(super) next_ref_id: u32,
+    /// The next picture's position in coding order.
+    pub(super) next_seq: u64,
     pub(super) sei_sent: bool,
     pub(super) rc: RateController,
     pub(super) keyframes: KeyframePlanner,
@@ -71,67 +70,49 @@ impl CoreEncoder {
     /// An encoder for `params` whose block kernels are `kernels` (chosen once by the caller,
     /// e.g. `Kernels::new(Isa::detect())`; the stream does not depend on the choice).
     pub fn new(params: Params, kernels: Kernels) -> Result<CoreEncoder, ConfigError> {
-        let geo = params.validate()?;
-        let level = level_of(&params, &geo)?;
-        let sps = SeqParams::derive(&params, &geo, level);
-        let pps = PicParams::derive(&params);
-        let analysis = AnalysisParams {
-            intra4x4: params.intra4x4 && (params.lossless_intra4x4 || !sps.transform_bypass),
-            intra8x8: params.transform8x8 && params.intra8x8,
-            chroma_qp_offset: params.chroma_qp_offset,
-            max_level: if sps.profile.limits_level_prefix() {
-                MAX_LEVEL
-            } else {
-                COEFF_MAX
-            },
-            transform_bypass: sps.transform_bypass,
-            kernels,
-        };
-        let slices = slice::layout(&geo, usize::from(params.slices.get()));
-        let recon = Picture::new(&geo);
-        let dpb = Dpb::new(params.dpb_frames(), sps.log2_max_frame_num);
-        let rc = RateController::new(&params);
-        let keyframes = KeyframePlanner::new(&params);
+        let ctx = Context::new(params, kernels)?;
+        let geo = ctx.geo;
         Ok(CoreEncoder {
-            limits: MvLimits::for_level(level.max_vmvr),
-            params,
-            geo,
-            sps,
-            pps,
-            analysis,
-            slices,
-            recon,
-            dpb,
+            recon: Picture::new(&geo),
+            store: Vec::new(),
             spare: Vec::new(),
             decisions: alloc::vec![blank_decision(); geo.mb_count()],
+            dpb: Dpb::new(ctx.params.dpb_frames(), ctx.sps.log2_max_frame_num),
             idr_pic_id: 0,
             frame_num: 0,
             next_ref_id: 0,
+            next_seq: 0,
             sei_sent: false,
-            rc,
-            keyframes,
+            rc: RateController::new(&ctx.params),
+            keyframes: KeyframePlanner::new(&ctx.params),
             prev_lowres: None,
             reorder: Reorder::new(),
+            ctx: Arc::new(ctx),
         })
     }
 
+    /// What every picture of the stream reads, for drivers that code pictures themselves.
+    pub fn context(&self) -> &Arc<Context> {
+        &self.ctx
+    }
+
     pub fn geometry(&self) -> &Geometry {
-        &self.geo
+        &self.ctx.geo
     }
 
     pub fn params(&self) -> &Params {
-        &self.params
+        &self.ctx.params
     }
 
     pub fn seq_params(&self) -> &SeqParams {
-        &self.sps
+        &self.ctx.sps
     }
 
     /// SPS, PPS and the SEI, as they precede the first IDR picture.
     pub fn headers(&self, out: &mut NalBuffer) {
-        out.push(3, NalUnitType::Sps, &self.sps.rbsp(), true);
-        out.push(3, NalUnitType::Pps, &self.pps.rbsp(), false);
-        out.push(0, NalUnitType::Sei, &sei::rbsp(&self.params), false);
+        out.push(3, NalUnitType::Sps, &self.ctx.sps.rbsp(), true);
+        out.push(3, NalUnitType::Pps, &self.ctx.pps.rbsp(), false);
+        out.push(0, NalUnitType::Sei, &sei::rbsp(&self.ctx.params), false);
     }
 
     /// The constructed picture of the last frame, after deblocking (what a decoder outputs,

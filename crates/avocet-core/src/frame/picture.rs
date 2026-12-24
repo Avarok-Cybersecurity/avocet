@@ -49,9 +49,17 @@ impl PaddedPlane {
 
     /// Overwrites the samples (same size) and the border from `src`.
     pub fn fill_from(&mut self, src: &Plane) {
+        self.fill_rows(src, 0..self.height);
+    }
+
+    /// `fill_from` for the picture rows `rows` of `src` only, with their left and right border;
+    /// the top border with row 0 and the bottom border with the last row (design 20: a
+    /// reference picture is filled as its rows become final).
+    pub fn fill_rows(&mut self, src: &Plane, rows: core::ops::Range<usize>) {
         assert_eq!((src.width(), src.height()), (self.width, self.height), "plane size");
+        assert!(rows.end <= self.height, "rows {rows:?} outside {}", self.height);
         let (w, pad, stride) = (self.width, self.pad, self.stride);
-        for y in 0..self.height {
+        for y in rows.clone() {
             let line = src.row(y);
             let row = &mut self.data[(y + pad) * stride..(y + pad + 1) * stride];
             row[..pad].fill(line[0]);
@@ -61,8 +69,12 @@ impl PaddedPlane {
         let first = (pad * stride, (pad + 1) * stride);
         let last = ((pad + self.height - 1) * stride, (pad + self.height) * stride);
         for y in 0..pad {
-            self.data.copy_within(first.0..first.1, y * stride);
-            self.data.copy_within(last.0..last.1, (pad + self.height + y) * stride);
+            if rows.start == 0 && !rows.is_empty() {
+                self.data.copy_within(first.0..first.1, y * stride);
+            }
+            if rows.end == self.height && !rows.is_empty() {
+                self.data.copy_within(last.0..last.1, (pad + self.height + y) * stride);
+            }
         }
     }
 

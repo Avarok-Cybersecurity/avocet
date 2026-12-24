@@ -128,23 +128,43 @@ impl Partition {
 }
 
 /// The vector range a stream may use: horizontal [-2048, 2047.75] samples (A.3.1) and
-/// vertical [-MaxVmvR, MaxVmvR - 0.25] (Table A-1), in quarter samples, inclusive.
+/// vertical [-MaxVmvR, MaxVmvR - 0.25] (Table A-1), in quarter samples, inclusive; and no
+/// further down than `MAX_DOWN_REACH` samples (design 20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MvLimits {
     pub x: (i16, i16),
     pub y: (i16, i16),
 }
 
+/// The furthest down a vector points, in whole samples (it is at most this minus a quarter).
+/// A picture's macroblock row r then reads its references only down to a row fixed by the
+/// parameters (`ref_rows_needed`), so pictures can be coded while their references are still
+/// being constructed, and the stream does not depend on how many are (decision D2). Upwards
+/// the level's limit holds. Chosen so that it binds on none of the four test clips (design 20).
+pub const MAX_DOWN_REACH: i16 = 64;
+
 impl MvLimits {
     pub fn for_level(max_vmvr: u32) -> MvLimits {
         let v = i16::try_from(4 * max_vmvr).expect("MaxVmvR fits i16 quarter samples");
         MvLimits {
             x: (-8192, 8191),
-            y: (-v, v - 1),
+            y: (-v, (v - 1).min(4 * MAX_DOWN_REACH - 1)),
         }
     }
 
     pub fn contains(&self, mv: Mv) -> bool {
         (self.x.0..=self.x.1).contains(&mv.x) && (self.y.0..=self.y.1).contains(&mv.y)
     }
+}
+
+/// How many macroblock rows of a reference picture (of `mb_rows`) must be final, with their
+/// half-sample planes and chroma, before macroblock row `r` of a picture predicting from it
+/// can be analysed; `mb_rows` means the whole picture, borders included. The lowest luma
+/// sample read is in row 16r + 15 + (MAX_DOWN_REACH - 1) + 1 (the second tap of a quarter
+/// position), the lowest chroma sample in row 8r + 7 + floor((4 MAX_DOWN_REACH - 1) / 8) + 1.
+pub fn ref_rows_needed(r: usize, mb_rows: usize) -> usize {
+    let reach = MAX_DOWN_REACH as usize;
+    let luma = (16 * r + 15 + reach) / 16 + 1;
+    let chroma = (8 * r + 8 + (4 * reach - 1) / 8) / 8 + 1;
+    luma.max(chroma).min(mb_rows)
 }

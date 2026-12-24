@@ -7,9 +7,11 @@
 
 use super::core::{CoreEncoder, EncodedFrame, FrameKind};
 use super::schedule::{Schedule, Sequential};
+use super::task::FrameTask;
 use crate::frame::Picture;
 use crate::input::SourceFrame;
 use crate::ratecontrol::FrameCost;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 /// A coded frame as `push` and `flush` report it, in decoding order.
@@ -26,7 +28,7 @@ pub struct Output<'a> {
 
 #[derive(Debug)]
 struct Waiting {
-    src: SourceFrame,
+    src: Arc<SourceFrame>,
     cost: FrameCost,
     display: u64,
     poc: i32,
@@ -36,7 +38,7 @@ struct Waiting {
 #[derive(Debug)]
 pub struct Reorder {
     waiting: Vec<Waiting>,
-    next_display: u64,
+    pub(super) next_display: u64,
     idr_display: u64,
     /// Picture storage handed back by `recycle`.
     spare: Vec<Picture>,
@@ -62,17 +64,40 @@ impl CoreEncoder {
 
     /// `push` with the pictures' parts run as `sched` runs them.
     pub fn push_with<S: Schedule>(&mut self, src: SourceFrame, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
+        let src = Arc::new(src);
+        let cost = self.lookahead(&src, sched);
+        let mut tasks = Vec::new();
+        self.admit(src, cost, &mut tasks);
+        self.run_all(tasks, sched, out);
+    }
+
+    /// Codes the frames still waiting: the last as a P picture, the others as B pictures.
+    pub fn flush(&mut self, out: &mut impl FnMut(Output<'_>)) {
+        self.flush_with(&mut Sequential, out);
+    }
+
+    /// `flush` with the pictures' parts run as `sched` runs them.
+    pub fn flush_with<S: Schedule>(&mut self, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
+        let mut tasks = Vec::new();
+        self.drain(&mut tasks);
+        self.run_all(tasks, sched, out);
+    }
+
+    /// Takes the next frame in output order with its lookahead costs (`FrameCost::UNREAD`
+    /// unless `reads_costs`), decides its kind and appends the tasks that can be planned now
+    /// to `tasks`, in coding order. Drivers that code tasks themselves call this and `drain`
+    /// instead of `push` and `flush`; they must code every task and commit it in order.
+    pub fn admit(&mut self, src: Arc<SourceFrame>, cost: FrameCost, tasks: &mut Vec<FrameTask>) {
         let display = self.reorder.next_display;
         self.reorder.next_display += 1;
-        if self.params.bframes == 0 {
-            let frame = self.encode_frame_with(&src, sched);
-            return self.report(frame, display, &src, out);
-        }
-        let (kind, cost, lowres) = self.plan_frame(&src, sched);
+        let kind = self.keyframes.decide(&cost);
         self.keyframes.commit(kind);
-        self.prev_lowres = lowres;
+        if self.ctx.params.bframes == 0 {
+            tasks.push(self.plan_task(src, display, 0, cost, kind));
+            return;
+        }
         if kind == FrameKind::Idr {
-            self.drain(sched, out);
+            self.drain(tasks);
             self.reorder.idr_display = display;
         }
         let poc = 2 * (display - self.reorder.idr_display) as i32;
@@ -83,49 +108,41 @@ impl CoreEncoder {
             poc,
         };
         match kind {
-            FrameKind::P if self.reorder.waiting.len() < usize::from(self.params.bframes) => {
+            FrameKind::P if self.reorder.waiting.len() < usize::from(self.ctx.params.bframes) => {
                 self.reorder.waiting.push(frame);
             }
-            FrameKind::P => self.anchor(frame, FrameKind::P, sched, out),
+            FrameKind::P => self.anchor(frame, FrameKind::P, tasks),
             FrameKind::I => {
-                self.drain(sched, out);
-                self.anchor(frame, FrameKind::I, sched, out);
+                self.drain(tasks);
+                self.anchor(frame, FrameKind::I, tasks);
             }
-            FrameKind::Idr => self.anchor(frame, FrameKind::Idr, sched, out),
+            FrameKind::Idr => self.anchor(frame, FrameKind::Idr, tasks),
             FrameKind::B => unreachable!("the keyframe planner decides I, IDR or P"),
         }
     }
 
-    /// Codes the frames still waiting: the last as a P picture, the others as B pictures.
-    pub fn flush(&mut self, out: &mut impl FnMut(Output<'_>)) {
-        self.flush_with(&mut Sequential, out);
-    }
-
-    /// `flush` with the pictures' parts run as `sched` runs them.
-    pub fn flush_with<S: Schedule>(&mut self, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
-        self.drain(sched, out);
-    }
-
-    fn drain<S: Schedule>(&mut self, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
+    /// Appends the tasks of the frames still waiting: the last as a P picture, the others as
+    /// B pictures.
+    pub fn drain(&mut self, tasks: &mut Vec<FrameTask>) {
         if let Some(last) = self.reorder.waiting.pop() {
-            self.anchor(last, FrameKind::P, sched, out);
+            self.anchor(last, FrameKind::P, tasks);
         }
     }
 
-    /// Codes `frame` as `kind`, then the frames waiting before it as B pictures.
-    fn anchor<S: Schedule>(
-        &mut self,
-        frame: Waiting,
-        kind: FrameKind,
-        sched: &mut S,
-        out: &mut impl FnMut(Output<'_>),
-    ) {
-        let coded = self.code_frame(&frame.src, kind, &frame.cost, frame.poc, sched);
-        self.report(coded, frame.display, &frame.src, out);
+    /// Plans `frame` as `kind`, then the frames waiting before it as B pictures.
+    fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
+        tasks.push(self.plan_task(frame.src, frame.display, frame.poc, frame.cost, kind));
         for b in core::mem::take(&mut self.reorder.waiting) {
-            let coded = self.code_frame(&b.src, FrameKind::B, &b.cost, b.poc, sched);
-            self.report(coded, b.display, &b.src, out);
+            tasks.push(self.plan_task(b.src, b.display, b.poc, b.cost, FrameKind::B));
         }
+    }
+
+    fn run_all<S: Schedule>(&mut self, tasks: Vec<FrameTask>, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
+        for task in &tasks {
+            let frame = self.run(task, sched);
+            self.report(frame, task.display, &task.src, out);
+        }
+        self.prune();
     }
 
     /// Lends a picture an `Output` carried back to the encoder, whose next pictures are
@@ -138,10 +155,16 @@ impl CoreEncoder {
         self.reorder.spare.push(pic);
     }
 
+    /// A picture's storage for a driver that constructs pictures itself: one handed back by
+    /// `recycle`, or new.
+    pub fn picture(&mut self) -> Picture {
+        self.reorder.spare.pop().unwrap_or_else(|| Picture::new(&self.ctx.geo))
+    }
+
     /// Hands the constructed picture to `out`; the next picture is constructed elsewhere
     /// (every picture writes all of its samples, so any storage of the size will do).
     fn report(&mut self, frame: EncodedFrame, display: u64, src: &SourceFrame, out: &mut impl FnMut(Output<'_>)) {
-        let next = self.reorder.spare.pop().unwrap_or_else(|| Picture::new(&self.geo));
+        let next = self.picture();
         let recon = core::mem::replace(&mut self.recon, next);
         out(Output {
             frame,
