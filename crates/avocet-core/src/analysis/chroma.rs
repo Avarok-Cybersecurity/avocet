@@ -1,7 +1,7 @@
 //! Chroma: one mode for both components chosen by SATD, then per component four 4x4 AC
 //! blocks plus the 2x2 DC transform (8.3.4, 8.5.4, 8.5.11).
 
-use super::block::{put4, reconstruct, residual_at, take4, to_scan, transform_quant_dz};
+use super::block::{put4, reconstruct, take4, to_scan};
 use super::cost::chroma_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::chroma::{self, EdgeC};
@@ -42,9 +42,9 @@ pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, k: &Kernels) ->
         .expect("intra chroma DC is always allowed")
 }
 
-pub fn encode(nb: &Neighbours, src: [&[u8; 64]; 2], mode: u8, qpc: u8, max_level: i32) -> Chroma {
+pub fn encode(nb: &Neighbours, src: [&[u8; 64]; 2], mode: u8, qpc: u8, max_level: i32, k: &Kernels) -> Chroma {
     let pred = [0, 1].map(|c| chroma::predict(mode, &edges(nb, c)));
-    let mut out = encode_pred(src, &pred, qpc, max_level, DeadZone::Intra);
+    let mut out = encode_pred(src, &pred, qpc, max_level, DeadZone::Intra, k);
     out.mode = mode;
     out
 }
@@ -57,14 +57,11 @@ fn component_levels(
     qpc: u8,
     max_level: i32,
     dz: DeadZone,
+    k: &Kernels,
 ) -> ([i32; 4], [[i32; 16]; 4]) {
-    let mut ac = [[0i32; 16]; 4];
-    let mut dc = [0i32; 4];
-    for blk in 0..4 {
-        let (bx, by) = (4 * (blk % 2), 4 * (blk / 2));
-        let res = residual_at(src, pred, 8, bx, by);
-        (ac[blk], dc[blk]) = transform_quant_dz(&res, qpc, max_level, true, dz);
-    }
+    let (mut ac, dc) = (k.sub_quant8x8)(src, 8, pred, 8, &quant::quant4(qpc, dz, max_level));
+    // The DC coefficients go through the 2x2 transform instead.
+    ac.iter_mut().for_each(|b| b[0] = 0);
     if dz == DeadZone::Inter && super::inter_code::chroma_ac_is_noise(&ac) {
         ac = [[0; 16]; 4];
     }
@@ -76,15 +73,29 @@ fn component_levels(
 
 /// Whether both components code no level at all against the given predictions (the
 /// levels `encode_pred` would produce are all zero).
-pub fn codes_nothing(src: [&[u8; 64]; 2], preds: &[[u8; 64]; 2], qpc: u8, max_level: i32, dz: DeadZone) -> bool {
+pub fn codes_nothing(
+    src: [&[u8; 64]; 2],
+    preds: &[[u8; 64]; 2],
+    qpc: u8,
+    max_level: i32,
+    dz: DeadZone,
+    k: &Kernels,
+) -> bool {
     (0..2).all(|c| {
-        let (dc, ac) = component_levels(src[c], &preds[c], qpc, max_level, dz);
+        let (dc, ac) = component_levels(src[c], &preds[c], qpc, max_level, dz, k);
         dc == [0; 4] && ac == [[0; 16]; 4]
     })
 }
 
 /// Codes both components against the given predictions; `mode` is left 0.
-pub fn encode_pred(src: [&[u8; 64]; 2], preds: &[[u8; 64]; 2], qpc: u8, max_level: i32, dz: DeadZone) -> Chroma {
+pub fn encode_pred(
+    src: [&[u8; 64]; 2],
+    preds: &[[u8; 64]; 2],
+    qpc: u8,
+    max_level: i32,
+    dz: DeadZone,
+    k: &Kernels,
+) -> Chroma {
     let mut out = Chroma {
         mode: 0,
         dc_levels: [[0; 4]; 2],
@@ -93,7 +104,7 @@ pub fn encode_pred(src: [&[u8; 64]; 2], preds: &[[u8; 64]; 2], qpc: u8, max_leve
     };
     for c in 0..2 {
         let pred = preds[c];
-        let (dc_levels, ac) = component_levels(src[c], &pred, qpc, max_level, dz);
+        let (dc_levels, ac) = component_levels(src[c], &pred, qpc, max_level, dz, k);
         let dc_scaled = scale::chroma_dc(&hadamard::chroma_dc(&dc_levels), qpc);
         for blk in 0..4 {
             let (bx, by) = (4 * (blk % 2), 4 * (blk / 2));

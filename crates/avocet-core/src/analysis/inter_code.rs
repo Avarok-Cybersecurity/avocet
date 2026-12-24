@@ -4,12 +4,13 @@
 //! they are dropped before reconstruction (a coefficient-cost threshold; not normative).
 //! Under transform bypass the lossless path (`lossless::inter`) codes the residual itself.
 
-use super::block::{put4, reconstruct, residual_at, take4, to_scan, transform_quant_dz};
+use super::block::{put4, reconstruct, take4, to_scan};
 use super::chroma::{self, Chroma};
 use super::decide::AnalysisParams;
 use super::decision::MbPixels;
-use crate::intra::modes::block_at;
+use crate::kernels::Kernels;
 use crate::transform::quant::DeadZone;
+use crate::transform::quant::quant4;
 
 /// Cost of a ±1 level after `run` zeros in coding order; larger levels are never dropped.
 const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -73,11 +74,19 @@ impl InterCoded {
     }
 }
 
-/// The levels of luma block `blk` (raster 4x4 order) against its prediction, zig-zag order.
-fn block_levels(src: &MbPixels, pred: &MbPixels, blk: usize, qp: u8, max_level: i32) -> [i32; 16] {
-    let (bx, by) = (4 * (blk % 4), 4 * (blk / 4));
-    let res = residual_at(&src.y, &pred.y, 16, bx, by);
-    to_scan(&transform_quant_dz(&res, qp, max_level, false, DeadZone::Inter).0)
+/// The levels of the four luma blocks of 8x8 quadrant `q` (luma4x4BlkIdx 4q..4q + 3)
+/// against their prediction, zig-zag order.
+fn quadrant_levels(
+    src: &MbPixels,
+    pred: &MbPixels,
+    q: usize,
+    quant: &avocet_simd::Quant4,
+    k: &Kernels,
+) -> [[i32; 16]; 4] {
+    let at = 8 * (q / 2) * 16 + 8 * (q % 2);
+    (k.sub_quant8x8)(&src.y[at..], 16, &pred.y[at..], 16, quant)
+        .0
+        .map(|l| to_scan(&l))
 }
 
 /// Whether the decimation drops every quadrant, given each quadrant's coefficient cost.
@@ -87,10 +96,11 @@ fn drops(quad: &[u32; 4], q: usize) -> bool {
 
 /// The luma levels of an inter macroblock (per luma4x4BlkIdx, zig-zag order), with the
 /// coefficient-cost decimation applied.
-fn luma_levels(src: &MbPixels, pred: &MbPixels, qp: u8, max_level: i32) -> [[i32; 16]; 16] {
+fn luma_levels(src: &MbPixels, pred: &MbPixels, qp: u8, max_level: i32, k: &Kernels) -> [[i32; 16]; 16] {
     let mut luma = [[0i32; 16]; 16];
-    for blk in 0..16 {
-        luma[block_at(blk % 4, blk / 4)] = block_levels(src, pred, blk, qp, max_level);
+    let quant = quant4(qp, DeadZone::Inter, max_level);
+    for q in 0..4 {
+        luma[4 * q..4 * q + 4].copy_from_slice(&quadrant_levels(src, pred, q, &quant, k));
     }
     let quad: [u32; 4] = core::array::from_fn(|q| (4 * q..4 * q + 4).map(|b| block_cost(&luma[b])).sum());
     for q in 0..4 {
@@ -109,16 +119,26 @@ pub fn codes_nothing(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &Anal
         return code(src, pred, qp, qpc, ap).is_empty();
     }
     let max_level = ap.max_level;
+    let quant = quant4(qp, DeadZone::Inter, max_level);
     let mut quad = [0u32; 4];
-    for blk in 0..16 {
-        let cost = block_cost(&block_levels(src, pred, blk, qp, max_level));
-        if cost >= KEEP {
-            return false;
+    for (q, cost) in quad.iter_mut().enumerate() {
+        for levels in quadrant_levels(src, pred, q, &quant, &ap.kernels) {
+            let c = block_cost(&levels);
+            if c >= KEEP {
+                return false;
+            }
+            *cost += c;
         }
-        quad[block_at(blk % 4, blk / 4) / 4] += cost;
     }
     (0..4).all(|q| drops(&quad, q))
-        && chroma::codes_nothing([&src.cb, &src.cr], &[pred.cb, pred.cr], qpc, max_level, DeadZone::Inter)
+        && chroma::codes_nothing(
+            [&src.cb, &src.cr],
+            &[pred.cb, pred.cr],
+            qpc,
+            max_level,
+            DeadZone::Inter,
+            &ap.kernels,
+        )
 }
 
 pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams) -> InterCoded {
@@ -126,7 +146,7 @@ pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParam
         return super::lossless::inter(src, pred);
     }
     let max_level = ap.max_level;
-    let luma = luma_levels(src, pred, qp, max_level);
+    let luma = luma_levels(src, pred, qp, max_level, &ap.kernels);
     let mut y = pred.y;
     for (blk, levels) in luma.iter().enumerate() {
         if levels.iter().any(|&l| l != 0) {
@@ -141,7 +161,14 @@ pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParam
             );
         }
     }
-    let ch = chroma::encode_pred([&src.cb, &src.cr], &[pred.cb, pred.cr], qpc, max_level, DeadZone::Inter);
+    let ch = chroma::encode_pred(
+        [&src.cb, &src.cr],
+        &[pred.cb, pred.cr],
+        qpc,
+        max_level,
+        DeadZone::Inter,
+        &ap.kernels,
+    );
     InterCoded {
         luma,
         recon: MbPixels {

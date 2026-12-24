@@ -55,7 +55,7 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         }
         (Some(i4), _) if cost4 < cost16 => (LumaMode::I4x4 { modes: i4.modes }, [0; 16], i4.levels, i4.recon),
         _ => {
-            let i16 = luma16::encode(nb, &src.y, mode16, ap.max_level);
+            let i16 = luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels);
             (
                 LumaMode::I16x16 { mode: mode16 },
                 i16.dc_levels,
@@ -66,7 +66,14 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
     };
     let csrc = [&src.cb, &src.cr];
     let cmode = chroma::choose(nb, csrc, lam, &ap.kernels);
-    let ch = chroma::encode(nb, csrc, cmode, chroma_qp(qp, ap.chroma_qp_offset), ap.max_level);
+    let ch = chroma::encode(
+        nb,
+        csrc,
+        cmode,
+        chroma_qp(qp, ap.chroma_qp_offset),
+        ap.max_level,
+        &ap.kernels,
+    );
     let decision = MbDecision {
         luma_mode,
         chroma_mode: cmode,
