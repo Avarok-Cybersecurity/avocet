@@ -25,7 +25,20 @@ pub struct MbSummary {
 }
 
 impl MbSummary {
+    /// A macroblock without a level: every skipped one (7.3.4 codes no residual for it).
+    const EMPTY: MbSummary = MbSummary {
+        luma: [0; 16],
+        chroma: [[0; 4]; 2],
+        cbp_luma: 0,
+        cbp_chroma: 0,
+        luma_dc_coded: false,
+        chroma_dc_coded: [false; 2],
+    };
+
     pub fn of(d: &MbDecision) -> MbSummary {
+        if d.is_skip() {
+            return MbSummary::EMPTY;
+        }
         let luma = core::array::from_fn(|blk| d.luma_total_coeff(blk));
         let chroma = core::array::from_fn(|c| core::array::from_fn(|blk| d.chroma_total_coeff(c, blk)));
         let chroma_dc_coded = d.chroma_dc.map(|dc| dc.iter().any(|&v| v != 0));
