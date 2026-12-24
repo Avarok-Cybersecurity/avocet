@@ -52,12 +52,12 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
                 lam,
                 ap.max_level,
                 &ap.kernels,
-                cost16.saturating_sub(lam * I4X4_MB_BITS),
+                search_limit(cost16, false, lam * I4X4_MB_BITS),
             )
         })
         .flatten();
     let cost4 = i4.as_ref().map_or(u32::MAX, |i4| i4.cost + lam * I4X4_MB_BITS);
-    let limit8 = cost16.min(cost4.saturating_add(1)).saturating_sub(lam * I8X8_MB_BITS);
+    let limit8 = search_limit(cost16, false, lam * I8X8_MB_BITS).min(search_limit(cost4, true, lam * I8X8_MB_BITS));
     let i8 = ap
         .intra8x8
         .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels, limit8))
@@ -105,4 +105,11 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
             cr: ch.recon[1],
         },
     }
+}
+
+/// The running cost at which an intra search stops: the least sum of block costs whose
+/// macroblock cost (the sum plus `mb_bits`) can no longer be chosen against `bound`, which
+/// the mode must stay below or, when it wins ties (`ties`), not exceed.
+pub fn search_limit(bound: u32, ties: bool, mb_bits: u32) -> u32 {
+    bound.saturating_add(u32::from(ties)).saturating_sub(mb_bits)
 }
