@@ -26,6 +26,8 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
     let mut params = Params::from_preset(Preset::Medium, size, Fps { num: 25, den: 1 }, rate);
     params.entropy = entropy;
     params.refs = 2;
+    // Without pred_weight_table, which tests/weighted.rs reads back.
+    params.weighted_pred = false;
     let enc = CoreEncoder::new(
         params.clone(),
         avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
