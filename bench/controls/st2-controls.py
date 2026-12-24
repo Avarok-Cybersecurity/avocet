@@ -45,7 +45,8 @@ CONTROLS = [
     ("W3", "crates/avocet-core/src/syntax/slice_header.rs", "                    self.weights.write(w, usize::from(num_ref_idx_active));\n", "", "harness", "conformance_weighted"),
     ("W4", A + "weights.rs", "    16 * weighted < 15 * plain", "    true", "core", "weighted unchanged"),
     ("W5", "crates/avocet-core/src/params/resolve.rs", "ProfileCap::Baseline) || s.tune.fastdecode {", "ProfileCap::Baseline) {", "core", "weighted_params"),
-    ("W6", "crates/avocet-core/src/params/profile.rs", " && !params.weighted_pred => Profile::ConstrainedBaseline", " => Profile::ConstrainedBaseline", "core", "weighted_params"),
+    ("W6", "crates/avocet-core/src/params/profile.rs", "        && Profile::for_params(params) != Profile::ConstrainedBaseline\n", "", "core", "weighted_params"),
+    ("W7", "crates/avocet-core/src/params/profile.rs", "        && params.keyint != Keyint::Frames(NonZeroU32::MIN)\n", "", "core", "weighted_params"),
 ]
 
 
