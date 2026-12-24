@@ -6,6 +6,7 @@ use avocet_core::analysis::decision::MbPixels;
 use avocet_core::analysis::{AnalysisParams, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::kernels::{Isa, Kernels};
+use avocet_core::transform::scan::scan;
 use proptest::prelude::*;
 
 fn params(k: Kernels) -> AnalysisParams {
@@ -53,5 +54,27 @@ proptest! {
                 "{:?} qp {} qpc {}", isa, qp, qpc
             );
         }
+    }
+}
+
+/// A chroma component's AC levels are noise when the coefficient costs of its four blocks
+/// (zig-zag order without the DC, `block_cost`) sum below 4.
+fn noise_by_definition(ac: &[[i32; 16]; 4]) -> bool {
+    let total: u32 = ac.iter().map(|b| inter_code::block_cost(&scan(b)[1..])).sum();
+    total < 4
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
+    #[test]
+    fn chroma_noise_is_the_cost_sum(levels in proptest::collection::vec((0usize..64, -2i32..=2), 0..6)) {
+        let mut ac = [[0i32; 16]; 4];
+        for (at, l) in levels {
+            if at % 16 != 0 {
+                ac[at / 16][at % 16] = l;
+            }
+        }
+        prop_assert_eq!(inter_code::chroma_ac_is_noise(&ac), noise_by_definition(&ac), "{:?}", ac);
     }
 }
