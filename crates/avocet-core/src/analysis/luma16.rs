@@ -1,7 +1,7 @@
 //! Intra_16x16: mode choice by SATD, then the 4x4 AC transform plus the Hadamard-transformed
 //! DC (8.3.3, 8.5.2, 8.5.10).
 
-use super::block::{put4, reconstruct, take4, to_scan};
+use super::block::{reconstruct_into, to_scan};
 use super::neighbours::Neighbours;
 use crate::intra::modes::block_at;
 use crate::intra::pred16x16::{self, Edge16};
@@ -68,13 +68,8 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Ke
         let blk = block_at(raster % 4, raster / 4);
         let mut c = ac[blk];
         c[0] = dc_value;
-        put4(
-            &mut recon,
-            16,
-            bx,
-            by,
-            &reconstruct(&c, qp, true, &take4(&pred, 16, bx, by)),
-        );
+        let at = 16 * by + bx;
+        reconstruct_into(k, &mut recon[at..], 16, &pred[at..], 16, &c, qp, true);
     }
     Intra16x16 {
         mode,

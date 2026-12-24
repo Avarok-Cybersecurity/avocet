@@ -1,7 +1,7 @@
 //! Intra_4x4: per-block mode search, then coding and reconstruction of each block before the
 //! next one is predicted from it (8.3.1, 8.5.1).
 
-use super::block::{put4, reconstruct, residual, take4, to_scan, transform_quant};
+use super::block::{reconstruct_into, residual, take4, to_scan, transform_quant};
 use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::modes::{block_neighbour_modes, block_origin, predicted_mode};
@@ -93,7 +93,7 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: 
         }
         let pred = line.predict(best);
         let (levels, _) = transform_quant(&residual(&s, &pred), qp, max_level, false);
-        put4(&mut out.recon, 16, xo, yo, &reconstruct(&levels, qp, false, &pred));
+        reconstruct_into(k, &mut out.recon[16 * yo + xo..], 16, &pred, 4, &levels, qp, false);
         out.modes[blk] = best;
         out.levels[blk] = to_scan(&levels);
         out.cost += best_cost;

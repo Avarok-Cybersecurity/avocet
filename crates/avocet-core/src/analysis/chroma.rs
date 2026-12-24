@@ -1,7 +1,7 @@
 //! Chroma: one mode for both components chosen by SATD, then per component four 4x4 AC
 //! blocks plus the 2x2 DC transform (8.3.4, 8.5.4, 8.5.11).
 
-use super::block::{put4, reconstruct, take4, to_scan};
+use super::block::{reconstruct_into, to_scan};
 use super::cost::chroma_mode_bits;
 use super::neighbours::Neighbours;
 use crate::intra::chroma::{self, EdgeC};
@@ -110,13 +110,8 @@ pub fn encode_pred(
             let (bx, by) = (4 * (blk % 2), 4 * (blk / 2));
             let mut lv = ac[blk];
             lv[0] = dc_scaled[blk];
-            put4(
-                &mut out.recon[c],
-                8,
-                bx,
-                by,
-                &reconstruct(&lv, qpc, true, &take4(&pred, 8, bx, by)),
-            );
+            let at = 8 * by + bx;
+            reconstruct_into(k, &mut out.recon[c][at..], 8, &pred[at..], 8, &lv, qpc, true);
         }
         out.dc_levels[c] = dc_levels;
         out.ac_levels[c] = ac.map(|l| to_scan(&l));

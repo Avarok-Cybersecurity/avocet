@@ -2,6 +2,7 @@
 //! calls its `#[target_feature(enable = "neon")]` body directly; the `unsafe` here is that
 //! call and the vector loads, each from a slice whose length was checked first.
 
+mod idct;
 mod load;
 mod mc;
 mod quant;
@@ -21,6 +22,6 @@ pub fn table() -> Table {
         sub_quant8x8: Some(quant::sub_quant8x8),
         avg2: Some(mc::avg2),
         chroma_mc: Some(mc::chroma_mc),
-        idct4x4_add: None,
+        idct4x4_add: Some(idct::idct4x4_add),
     }
 }

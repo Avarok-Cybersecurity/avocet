@@ -4,7 +4,7 @@
 //! they are dropped before reconstruction (a coefficient-cost threshold; not normative).
 //! Under transform bypass the lossless path (`lossless::inter`) codes the residual itself.
 
-use super::block::{put4, reconstruct, take4, to_scan};
+use super::block::{reconstruct_into, to_scan};
 use super::chroma::{self, Chroma};
 use super::decide::AnalysisParams;
 use super::decision::MbPixels;
@@ -152,13 +152,8 @@ pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParam
         if levels.iter().any(|&l| l != 0) {
             let (xo, yo) = crate::intra::modes::block_origin(blk);
             let raster = crate::transform::scan::unscan(levels);
-            put4(
-                &mut y,
-                16,
-                xo,
-                yo,
-                &reconstruct(&raster, qp, false, &take4(&pred.y, 16, xo, yo)),
-            );
+            let at = 16 * yo + xo;
+            reconstruct_into(&ap.kernels, &mut y[at..], 16, &pred.y[at..], 16, &raster, qp, false);
         }
     }
     let ch = chroma::encode_pred(
