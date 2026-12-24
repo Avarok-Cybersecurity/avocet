@@ -32,6 +32,8 @@ CONTROLS = [
     # Blocks without a level skip the scan.
     ("Z1", A + "inter_code.rs", "    if *levels == [0; 16] {", "    if levels[0] == 0 {", "core", "inter_nothing"),
     ("Z2", A + "inter_code.rs", ".filter(|b| **b != [0; 16])", ".filter(|b| b[1] != 0)", "core", "inter_nothing chroma_noise"),
+    # A skipped macroblock's summary.
+    ("S1", "crates/avocet-core/src/entropy/summary.rs", "        chroma_dc_coded: [false; 2],\n    };", "        chroma_dc_coded: [true, false],\n    };", "core", "summary"),
     # Explicit weighted prediction.
     ("W1", "crates/avocet-core/src/inter/weight.rs", "    let round = (1 << log_wd) >> 1;", "    let round = 0;", "core", "weighted"),
     ("W2", A + "pmb.rs", "        if p.ref_idx[idx] == 0 {", "        if p.ref_idx[idx] == 1 {", "harness", "conformance_weighted"),
