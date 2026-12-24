@@ -27,9 +27,18 @@ fn lookahead_costs_match_the_core() {
         let mut look = Lookahead::new();
         for t in 0..frames.len() {
             let prev = t.checked_sub(1).map(|p| &frames[p]);
-            let want = frame_cost(&frames[t], prev);
+            let want = frame_cost(
+                &frames[t],
+                prev,
+                &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+            );
             assert_eq!(
-                look.run(&frames[t], prev, threads),
+                look.run(
+                    &frames[t],
+                    prev,
+                    threads,
+                    &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"))
+                ),
                 want,
                 "frame {t}, {threads} threads"
             );

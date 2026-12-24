@@ -6,6 +6,7 @@
 
 use super::on_threads;
 use super::wavefront::{RowJob, Shape, Wavefront};
+use avocet_core::kernels::Kernels;
 use avocet_core::ratecontrol::{FrameCost, LowRes, block_cost};
 
 #[derive(Debug)]
@@ -18,7 +19,7 @@ impl Lookahead {
         Lookahead { wf: None }
     }
 
-    pub(super) fn run(&mut self, cur: &LowRes, prev: Option<&LowRes>, threads: usize) -> FrameCost {
+    pub(super) fn run(&mut self, cur: &LowRes, prev: Option<&LowRes>, threads: usize, k: &Kernels) -> FrameCost {
         let (bw, bh) = cur.blocks();
         let wf = self.wf.get_or_insert_with(|| Wavefront::new(Shape::LOOKAHEAD, bh, bw));
         wf.reset();
@@ -29,6 +30,7 @@ impl Lookahead {
                 let mut row = Row {
                     cur,
                     prev,
+                    k,
                     by,
                     top: vec![(0, 0); bw],
                     mvs: vec![(0, 0); bw],
@@ -49,6 +51,7 @@ impl Lookahead {
 struct Row<'a> {
     cur: &'a LowRes,
     prev: Option<&'a LowRes>,
+    k: &'a Kernels,
     by: usize,
     top: Vec<(i32, i32)>,
     mvs: Vec<(i32, i32)>,
@@ -63,7 +66,7 @@ impl RowJob<1> for Row<'_> {
 
     fn mb(&mut self, bx: usize) {
         let left = if bx > 0 { self.mvs[bx - 1] } else { (0, 0) };
-        let c = block_cost(self.cur, self.prev, bx, self.by, left, self.top[bx]);
+        let c = block_cost(self.cur, self.prev, bx, self.by, left, self.top[bx], self.k);
         self.intra += u64::from(c.intra);
         self.inter += u64::from(c.inter);
         self.mvs[bx] = c.mv;

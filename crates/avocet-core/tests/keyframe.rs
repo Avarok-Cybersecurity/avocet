@@ -141,15 +141,31 @@ fn metric_separates_cuts_from_motion() {
     let a = LowRes::new(&textured(w, h, 1, 0));
     let moved = LowRes::new(&textured(w, h, 1, 6));
     let other = LowRes::new(&textured(w, h, 9, 0));
-    let first = frame_cost(&a, None);
+    let first = frame_cost(
+        &a,
+        None,
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    );
     assert_eq!((first.inter, first.histogram_change), (None, None));
     assert_eq!(first.mbs, (w / 16 * (h / 16)) as u32);
-    let motion = frame_cost(&moved, Some(&a));
-    let cut = frame_cost(&other, Some(&a));
+    let motion = frame_cost(
+        &moved,
+        Some(&a),
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    );
+    let cut = frame_cost(
+        &other,
+        Some(&a),
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    );
     assert!(motion.inter.expect("inter") <= motion.intra && cut.inter.expect("inter") <= cut.intra);
     assert!(!is_scene_cut(&motion, 40), "a 6-sample pan is not a cut: {motion:?}");
     assert!(is_scene_cut(&cut, 40), "new content is a cut: {cut:?}");
-    let still = frame_cost(&a, Some(&a));
+    let still = frame_cost(
+        &a,
+        Some(&a),
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    );
     assert_eq!(still.inter, Some(0), "an unchanged picture predicts perfectly");
     assert_eq!(still.histogram_change, Some(0));
 }
