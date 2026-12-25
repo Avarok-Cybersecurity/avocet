@@ -40,8 +40,12 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   VMAF, SSIM). avocet's matched stream must decode in FFmpeg to avocet's reconstruction.
 - **The matched CRF** is within 2 % of the target bitrate. An encoder's rate can jump between
   neighbouring CRFs with the target inside the jump (x264 veryfast with `--tune psnr` on parkrun:
-  31697 or 34156 kbit/s around 33103); then the nearest rate is used, at most 5 % off, and the
-  report lists the cell. The rule is the same for both encoders.
+  31697 or 34156 kbit/s around 33103). Nothing is timed off target: if the search tried two CRFs
+  whose rates bracket the target, the cell is swept, timed and (for a differing stream) scored at
+  both, and fps and every quality metric are interpolated linearly in log rate to the target
+  (peak memory takes the larger of the two). The report marks such a cell "b" and lists both
+  points. With no bracket the cell fails. The rule is the same for both encoders
+  (`bench/ci/bracket.py`; unit tests in `bench/ci/test_bracket.py`).
 - **Quality at the target** is the sweep's three points interpolated linearly in log bitrate.
 - **The hull ratio** is avocet's speed over x264's speed at avocet's quality plus the tolerance
   (0.1 dB PSNR-Y, 0.5 VMAF), interpolated along x264's preset curve; the slower of the PSNR-Y

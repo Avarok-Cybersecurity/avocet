@@ -159,11 +159,14 @@ def encode(encoder, *args, **kw):
     return (x264 if encoder == "x264" else avocet)(*args, **kw)
 
 
-def bisect(encoder, path, preset, target, stream, clip_fps):
-    """bench/wp9r3_hull.py's bisection, encoding in this job's mode."""
-    from wp9r3_hull import bisect as wp9r3_bisect
-    return wp9r3_bisect(encoder, path, FRAMES, preset, target, stream, clip_fps,
-                        lambda e, pth, frames, pr, crf, out: encode(e, pth, pr, crf, 1, out, frames=frames))
+def search(encoder, path, preset, target, stream, clip_fps):
+    """bench/wp9r3_hull.py's CRF search, one thread, in this job's mode: (CRF or None, tried)."""
+    from wp9r3_hull import search as wp9r3_search
+
+    def rate_of(crf):
+        encode(encoder, path, preset, crf, 1, stream)
+        return kbps_of(os.path.getsize(stream), FRAMES, clip_fps)
+    return wp9r3_search(rate_of, target)
 
 
 def score(stream, clip, tmp):
@@ -179,19 +182,35 @@ def score(stream, clip, tmp):
 
 def warm_up(path, ref, stream):
     """One discarded encode per encoder before a clip's rounds, so neither pays for a cold binary
-    or a cold clip in its first timed cell. ref: {(encoder, preset): sweep point}."""
+    or a cold clip in its first timed cell. ref: {(encoder, preset): timing points}."""
     for encoder in ("avocet", "x264"):
         preset = next(p for e, p in ref if e == encoder)
-        encode(encoder, path, preset, ref[(encoder, preset)]["crf"], 1, stream)
+        encode(encoder, path, preset, ref[(encoder, preset)][0]["crf"], 1, stream)
 
 
-def matched(sweep, encoder, clip, preset):
-    """The latest sweep's matched point (the CRF on the target bitrate) for a cell."""
+def timing_points(sweep, encoder, clip, preset):
+    """The latest sweep's points a cell is timed at, by rate: its matched point (the CRF within 2 %
+    of the target), or the two whose rates bracket the target (bench/ci/bracket.py)."""
     pts = [p for p in sweep if p.get("kind") == "point" and p["encoder"] == encoder and p["clip"] == clip
-           and p["preset"] == preset and p["matched"]]
+           and p["preset"] == preset and (p["matched"] or p.get("bracket"))]
     if not pts:
         sys.exit(f"no sweep point for {encoder} {clip} {preset}")
-    return pts[-1]
+    if pts[-1]["matched"]:
+        return [pts[-1]]
+    pair = sorted(pts[-2:], key=lambda p: p["kbps"])
+    if [p.get("bracket") for p in pair] != ["below", "above"]:
+        sys.exit(f"sweep for {encoder} {clip} {preset}: an unpaired bracket point")
+    return pair
+
+
+def encode_points(encoder, path, preset, points, threads, stream):
+    """One encode at each timing point's CRF, each to its own file: [(figures, sha256, bytes, file)]."""
+    out = []
+    for i, p in enumerate(points):
+        file = f"{stream}.{i}"
+        figures = encode(encoder, path, preset, p["crf"], threads, file)
+        out.append((figures, sha256(file), os.path.getsize(file), file))
+    return out
 
 
 def presets_of(encoder):

@@ -18,7 +18,9 @@ local slope (bench/ci/quality.py).
 import argparse, json, os, statistics, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bracket  # noqa: E402
 import common as c  # noqa: E402
+import timing  # noqa: E402
 
 SUITE = "hull-wasm-{runtime}"  # one file per runtime: the runtimes run in separate jobs
 CELL = c.CELL
@@ -48,31 +50,39 @@ def main():
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             cells = c.interleaved_cells()
-            ref = {cell: c.matched(sweep, cell[0], clip, cell[1]) for cell in cells}
+            target = c.TARGETS[clip]
+            ref = {cell: c.timing_points(sweep, cell[0], clip, cell[1]) for cell in cells}
             fps = {cell: [] for cell in cells}
             loads = {cell: [] for cell in cells}
-            first = {}
+            first, weights = {}, {}
             for _ in range(c.rounds(a)):
                 for cell in cells:
                     loads[cell].append(c.load1())
-                    r = run_cell(a.runtime, cell[0], path, cell[1], ref[cell]["crf"], out)
-                    fps[cell] += [c.FRAMES / s for s in r["wall_s_runs"]]
-                    digest = c.sha256(out)
+                    done, runs = [], []
+                    for i, p in enumerate(ref[cell]):
+                        file = f"{out}.{i}"
+                        r = run_cell(a.runtime, cell[0], path, cell[1], p["crf"], file)
+                        runs.append([c.FRAMES / s for s in r["wall_s_runs"]])
+                        done.append(((), c.sha256(file), r["bytes"], file))
+                    rates = [c.kbps_of(d[2], c.FRAMES, clip_fps) for d in done]
+                    for figures in zip(*runs):
+                        (f,), weights[cell] = bracket.at_target([(x,) for x in figures], rates, target)
+                        fps[cell].append(f)
                     if cell not in first:
-                        first[cell] = {"runtime_name": r["runtime"], "bytes": r["bytes"], "sha256": digest,
-                                       "kbps": c.kbps_of(r["bytes"], c.FRAMES, clip_fps)}
-                        if cell[0] == "x264" and digest != ref[cell]["sha256"]:
-                            first[cell]["quality"] = c.score(out, path, tmp)
-                    first[cell]["same_every_round"] = first[cell].get("same_every_round", True) and \
-                        digest == first[cell]["sha256"]
+                        first[cell] = timing.record(cell[0], done, ref[cell], clip_fps, target, path, tmp)
+                        first[cell]["runtime_name"] = r["runtime"]
+                    first[cell]["same_every_round"] &= timing.same(first[cell], done)
             for (encoder, preset), runs in fps.items():
                 f = first[(encoder, preset)]
+                pts = ref[(encoder, preset)]
                 line = c.emit(SUITE.format(runtime=a.runtime), {
                     "kind": "time", "cell": f"{encoder}-{a.runtime}", "encoder": encoder, "runtime": a.runtime,
                     "runtime_name": f["runtime_name"], "threads": 1, "clip": clip, "frames": c.FRAMES,
-                    "preset": preset, "crf": ref[(encoder, preset)]["crf"], "fps_runs": [round(x, 3) for x in runs],
+                    "preset": preset, "crf": pts[0]["crf"], "fps_runs": [round(x, 3) for x in runs],
                     "fps": statistics.median(runs), "bytes": f["bytes"], "sha256": f["sha256"], "kbps": f["kbps"],
-                    "same_stream_as_sweep": f["sha256"] == ref[(encoder, preset)]["sha256"],
+                    **bracket.fields(pts, weights[(encoder, preset)]),
+                    **({"stream_kbps": f["stream_kbps"]} if "stream_kbps" in f else {}),
+                    "same_stream_as_sweep": f["same_as_sweep"],
                     "same_stream_every_round": f["same_every_round"], **({"quality": f["quality"]} if
                                                                           "quality" in f else {}),
                     "load1": loads[(encoder, preset)], "load1_after": c.load1()})
