@@ -4,6 +4,8 @@
 //! what makes those calls sound.
 
 mod avx2;
+mod dbk;
+mod dbk_io;
 mod load;
 mod sse41;
 mod sse41_px;
@@ -22,6 +24,10 @@ pub fn sse41_table() -> Table {
         avg2: Some(sse41_px::avg2),
         chroma_mc: Some(sse41_px::chroma_mc),
         idct4x4_add: Some(sse41_px::idct4x4_add),
+        deblock_luma_h: Some(dbk_io::luma_h),
+        deblock_luma_v: Some(dbk_io::luma_v),
+        deblock_chroma_h: Some(dbk_io::chroma_h),
+        deblock_chroma_v: Some(dbk_io::chroma_v),
     }
 }
 

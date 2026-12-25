@@ -1,66 +1,88 @@
-//! Filtering one edge of a macroblock: its sample sets gathered lane-wise from a plane,
-//! filtered together (`filter::filter_lanes`) and stored back (split from row.rs).
+//! The portable edge kernels, the reference for the SIMD ones of `avocet-simd` (contracts in
+//! `avocet_simd::{DeblockLumaFn, DeblockChromaFn}`): an edge's sample sets gathered
+//! lane-wise, filtered together by `filter::filter_lanes_tc` and stored back. Every sample
+//! is read before any is written, so a window that does not fit its slice panics untouched.
 
-use super::filter::{Thresholds, filter_lanes};
-use crate::frame::Plane;
+use super::filter::filter_lanes_tc;
+use avocet_simd::EdgeFilter;
 
-/// One edge of `n` sample sets: q0 at (x, y), p on the left (vertical) or above; sample set
-/// k uses `bs[k / per_bs]`.
-pub(super) struct Edge {
-    pub x: usize,
-    pub y: usize,
-    pub vertical: bool,
-    pub n: usize,
-    pub bs: [u8; 4],
-    pub per_bs: usize,
-    pub chroma: bool,
+/// Each lane's bS and tC0: lane k of a luma edge is in segment k / 4; lanes 0-7 (Cb) and
+/// 8-15 (Cr) of a chroma edge in segment (k % 8) / 2.
+fn lanes(e: &EdgeFilter, chroma: bool) -> ([u8; 16], [u8; 16]) {
+    let seg = |k: usize| if chroma { (k % 8) / 2 } else { k / 4 };
+    (
+        core::array::from_fn(|k| e.bs[seg(k)]),
+        core::array::from_fn(|k| e.tc0[seg(k)]),
+    )
 }
 
-pub(super) fn filter_edge(plane: &mut Plane, e: &Edge, t: &Thresholds) {
-    // filterSamplesFlag needs |p0 - q0| < alpha (8-460): with alpha 0 nothing is filtered.
-    if e.bs == [0; 4] || t.alpha == 0 {
-        return;
+fn filter(s: &mut [[u8; 16]; 8], e: &EdgeFilter, chroma: bool) {
+    let (bs, tc0) = lanes(e, chroma);
+    filter_lanes_tc(s, &bs, &tc0, chroma, e.alpha, e.beta);
+}
+
+/// Horizontal luma edge: rows p3..q3 of 16 samples from `pix`.
+pub fn luma_h(pix: &mut [u8], stride: usize, e: &EdgeFilter) {
+    let mut s = [[0u8; 16]; 8];
+    for (n, row) in s.iter_mut().enumerate() {
+        row.copy_from_slice(&pix[n * stride..n * stride + 16]);
     }
-    match e.n {
-        16 => filter_sets::<16>(plane, e, t),
-        8 => filter_sets::<8>(plane, e, t),
-        n => unreachable!("an edge has 16 or 8 sample sets, not {n}"),
+    filter(&mut s, e, false);
+    for (n, row) in s.iter().enumerate().take(7).skip(1) {
+        pix[n * stride..n * stride + 16].copy_from_slice(row);
     }
 }
 
-/// Gathers the `N` sample sets of `e` lane-wise, filters them together and stores them back.
-fn filter_sets<const N: usize>(plane: &mut Plane, e: &Edge, t: &Thresholds) {
-    let w = plane.width();
-    let data = plane.data_mut();
-    let bs: [u8; N] = core::array::from_fn(|k| e.bs[k / e.per_bs]);
-    let mut s = [[0u8; N]; 8];
-    if e.vertical {
-        // Set k is row y + k, samples x - 4 .. x + 4.
-        for k in 0..N {
-            let at = (e.y + k) * w + e.x - 4;
-            let row: &[u8; 8] = data[at..at + 8].try_into().expect("8 samples across the edge");
-            for (set, &v) in s.iter_mut().zip(row) {
-                set[k] = v;
+/// Vertical luma edge: 16 rows of p3..q3 from `pix`.
+pub fn luma_v(pix: &mut [u8], stride: usize, e: &EdgeFilter) {
+    let mut s = [[0u8; 16]; 8];
+    for k in 0..16 {
+        let row: &[u8; 8] = pix[k * stride..k * stride + 8].try_into().expect("8 samples");
+        for (set, &v) in s.iter_mut().zip(row) {
+            set[k] = v;
+        }
+    }
+    filter(&mut s, e, false);
+    for k in 0..16 {
+        let row = &mut pix[k * stride..k * stride + 8];
+        for (v, set) in row[1..7].iter_mut().zip(&s[1..7]) {
+            *v = set[k];
+        }
+    }
+}
+
+/// Horizontal chroma edge of both planes: rows p1..q1 of 8 samples from `cb` and `cr`
+/// (samples p3, p2, q2 and q3, which chroma filtering never reads, held at 0).
+pub fn chroma_h(cb: &mut [u8], cr: &mut [u8], stride: usize, e: &EdgeFilter) {
+    let mut s = [[0u8; 16]; 8];
+    for (c, plane) in [&*cb, &*cr].into_iter().enumerate() {
+        for r in 0..4 {
+            s[2 + r][8 * c..8 * c + 8].copy_from_slice(&plane[r * stride..r * stride + 8]);
+        }
+    }
+    filter(&mut s, e, true);
+    for (c, plane) in [cb, cr].into_iter().enumerate() {
+        for r in 1..3 {
+            plane[r * stride..r * stride + 8].copy_from_slice(&s[2 + r][8 * c..8 * c + 8]);
+        }
+    }
+}
+
+/// Vertical chroma edge of both planes: 8 rows of p1..q1 from `cb` and `cr`.
+pub fn chroma_v(cb: &mut [u8], cr: &mut [u8], stride: usize, e: &EdgeFilter) {
+    let mut s = [[0u8; 16]; 8];
+    for (c, plane) in [&*cb, &*cr].into_iter().enumerate() {
+        for k in 0..8 {
+            for (n, &v) in plane[k * stride..k * stride + 4].iter().enumerate() {
+                s[2 + n][8 * c + k] = v;
             }
         }
-        filter_lanes(&mut s, &bs, e.chroma, t);
-        for k in 0..N {
-            let at = (e.y + k) * w + e.x - 4;
-            let row: &mut [u8; 8] = (&mut data[at..at + 8]).try_into().expect("8 samples across the edge");
-            for (v, set) in row[1..7].iter_mut().zip(&s[1..7]) {
-                *v = set[k];
-            }
-        }
-    } else {
-        // Set k is column x + k, rows y - 4 .. y + 4.
-        for (n, row) in s.iter_mut().enumerate() {
-            let at = (e.y + n - 4) * w + e.x;
-            row.copy_from_slice(&data[at..at + N]);
-        }
-        filter_lanes(&mut s, &bs, e.chroma, t);
-        for (n, row) in s.iter().enumerate().take(7).skip(1) {
-            let at = (e.y + n - 4) * w + e.x;
-            data[at..at + N].copy_from_slice(row);
+    }
+    filter(&mut s, e, true);
+    for (c, plane) in [cb, cr].into_iter().enumerate() {
+        for k in 0..8 {
+            plane[k * stride + 1] = s[3][8 * c + k];
+            plane[k * stride + 2] = s[4][8 * c + k];
         }
     }
 }

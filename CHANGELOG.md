@@ -28,4 +28,10 @@ All notable changes to this project are documented here. The format follows
 - Conformance tests: streams decode bit-exactly to avocet's own reconstruction in FFmpeg's and
   OpenH264's decoders.
 
+### Changed
+
+- Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
+  strengths of a macroblock computed together; output unchanged.
+
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
+

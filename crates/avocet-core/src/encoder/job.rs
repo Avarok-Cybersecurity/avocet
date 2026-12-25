@@ -217,12 +217,14 @@ impl PictureJob<'_> {
         decisions: &[MbDecision],
         addr: usize,
     ) {
-        deblock::deblock_mb(pic, y0, self.geo, decisions, filters, self.chroma_qp_offset, addr);
+        let k = &self.analysis.kernels;
+        deblock::deblock_mb(pic, y0, self.geo, decisions, filters, self.chroma_qp_offset, addr, k);
     }
 
     /// Deblocks the whole picture in macroblock order.
     pub fn deblock_picture(&self, pic: &mut Picture, decisions: &[MbDecision]) {
-        deblock::deblock_picture(pic, self.geo, decisions, &self.filters(), self.chroma_qp_offset);
+        let (k, filters) = (&self.analysis.kernels, self.filters());
+        deblock::deblock_picture(pic, self.geo, decisions, &filters, self.chroma_qp_offset, k);
     }
 }
 

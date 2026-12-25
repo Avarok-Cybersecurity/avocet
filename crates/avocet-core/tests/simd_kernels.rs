@@ -6,6 +6,7 @@
 mod simd_kernels {
     mod bounds;
     pub mod common;
+    mod deblock;
     mod exact;
     mod idct;
     mod mc;

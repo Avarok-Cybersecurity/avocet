@@ -1,12 +1,13 @@
 //! The deblocking driver (8.7): macroblocks in address order; per macroblock and component,
 //! vertical edges left to right, then horizontal edges top to bottom, filtering in place.
 
+use super::batch::{self, MbSide};
 pub use super::control::SliceFilter;
-use super::edge::{Edge, filter_edge};
 use super::filter::Thresholds;
-use super::strength::{self, EdgeMb, Side};
+use super::strength::EdgeMb;
 use crate::analysis::decision::MbDecision;
 use crate::frame::Picture;
+use crate::kernels::Kernels;
 use crate::params::Geometry;
 use crate::transform::scale::chroma_qp;
 use alloc::vec::Vec;
@@ -20,6 +21,7 @@ pub fn deblock_picture(
     decisions: &[MbDecision],
     slices: &[SliceFilter],
     chroma_qp_offset: i8,
+    k: &Kernels,
 ) {
     if slices.iter().all(|s| s.idc == 1) {
         return;
@@ -35,7 +37,7 @@ pub fn deblock_picture(
             above: (my > 0).then(|| &row[mx]),
             left: (mx > 0).then(|| &row[mx - 1]),
         };
-        filter_mb(pic, 16 * my, geo, decisions, slices, chroma_qp_offset, addr, &nb);
+        filter_mb(pic, 16 * my, geo, decisions, slices, chroma_qp_offset, addr, &nb, k);
         if my == 0 {
             row.push(cur);
         } else {
@@ -49,6 +51,10 @@ pub fn deblock_picture(
 /// `y0..y0 + 16` and chroma at `y0 / 2..y0 / 2 + 8`, and at least four lines of each
 /// above it: the whole picture (`y0` = 16 * row), or a strip of one row of it (WP7's
 /// threads deblock rows as a wavefront, a row trailing the one above by two macroblocks).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the strip convention, the record and the kernels"
+)]
 pub fn deblock_mb(
     pic: &mut Picture,
     y0: usize,
@@ -57,6 +63,7 @@ pub fn deblock_mb(
     slices: &[SliceFilter],
     chroma_qp_offset: i8,
     addr: usize,
+    k: &Kernels,
 ) {
     if slices[slice_of(slices, addr)].idc == 1 {
         return;
@@ -74,7 +81,7 @@ pub fn deblock_mb(
         above: above.as_ref(),
         left: left.as_ref(),
     };
-    filter_mb(pic, y0, geo, decisions, slices, chroma_qp_offset, addr, &nb);
+    filter_mb(pic, y0, geo, decisions, slices, chroma_qp_offset, addr, &nb, k);
 }
 
 /// What bS reads of the macroblock and of its upper and left neighbours (present when they
@@ -102,11 +109,11 @@ fn filter_mb(
     chroma_qp_offset: i8,
     addr: usize,
     nb: &Nb,
+    k: &Kernels,
 ) {
     let w = geo.mb_width();
     let slice_of = |addr: usize| slice_of(slices, addr);
     let (mx, my) = (addr % w, addr / w);
-    let (cur_info, above_info, left_info) = (nb.cur, nb.above, nb.left);
     let sl = slices[slice_of(addr)];
     if sl.idc == 1 {
         return;
@@ -114,17 +121,7 @@ fn filter_mb(
     let same_slice = |n: usize| slice_of(n) == slice_of(addr);
     let left = mx > 0 && (sl.idc != 2 || same_slice(addr - 1));
     let top = my > 0 && (sl.idc != 2 || same_slice(addr - w));
-    let cur = &decisions[addr];
-    let qp = cur.qp;
-    let luma_t = |qp_p: u8| Thresholds::new(qp_p, qp, sl.offset_a, sl.offset_b);
-    let chroma_t = |qp_p: u8| {
-        Thresholds::new(
-            chroma_qp(qp_p, chroma_qp_offset),
-            chroma_qp(qp, chroma_qp_offset),
-            sl.offset_a,
-            sl.offset_b,
-        )
-    };
+    let qp = decisions[addr].qp;
     // Largest QP gives alpha 0 (Table 8-16, monotone, as chroma QP): nothing filters (8-460).
     let nb_qp = |on: bool, n: usize| if on { decisions[n].qp } else { qp };
     let q = qp
@@ -134,87 +131,75 @@ fn filter_mb(
     if at_most(q) == 0 && at_most(chroma_qp(q, chroma_qp_offset)) == 0 {
         return;
     }
-    for vertical in [true, false] {
+    let side = |mb, n: usize| {
+        let s = &slices[slice_of(n)];
+        MbSide {
+            mb,
+            refs: s.refs,
+            refs1: s.refs1,
+        }
+    };
+    let cur = side(nb.cur, addr);
+    let l = left.then(|| side(nb.left.expect("an MB to the left"), addr - 1));
+    let t = top.then(|| side(nb.above.expect("an MB above"), addr - w));
+    let bs = batch::mb_bs(&cur, l.as_ref(), t.as_ref());
+    // Every bS 0: no sample of the macroblock's edges changes (8.7.2, bS 0 filters nothing).
+    if bs == [[[0; 4]; 4]; 2] {
+        return;
+    }
+    let luma_t = |qp_p: u8| Thresholds::new(qp_p, qp, sl.offset_a, sl.offset_b);
+    let chroma_t = |qp_p: u8| {
+        Thresholds::new(
+            chroma_qp(qp_p, chroma_qp_offset),
+            chroma_qp(qp, chroma_qp_offset),
+            sl.offset_a,
+            sl.offset_b,
+        )
+    };
+    let lw = pic.y.width();
+    let cw = pic.cb.width();
+    let at = |x: usize, y: usize, width: usize| y * width + x;
+    for (d, vertical) in [true, false].into_iter().enumerate() {
         let (mb_edge, nb_addr) = if vertical {
             (left, addr.wrapping_sub(1))
         } else {
             (top, addr.wrapping_sub(w))
         };
         let qp_p = if mb_edge { decisions[nb_addr].qp } else { qp };
-        // bS of luma edge `e` (0..4), per 4-sample segment.
-        let edge_bs = |e: usize| -> [u8; 4] {
-            core::array::from_fn(|k| {
-                // The p block is the previous column (row) of blocks, in the neighbour at e = 0.
-                let before = (e + 3) % 4;
-                let (pb, qb) = if vertical {
-                    ((before, k), (e, k))
-                } else {
-                    ((k, before), (k, e))
-                };
-                let (p_mb, p_sl) = match (e, vertical) {
-                    (0, true) => (left_info.expect("an MB to the left"), &slices[slice_of(nb_addr)]),
-                    (0, false) => (above_info.expect("an MB above"), &slices[slice_of(nb_addr)]),
-                    _ => (cur_info, &sl),
-                };
-                let p = Side {
-                    mb: p_mb,
-                    blk: pb,
-                    refs: p_sl.refs,
-                    refs1: p_sl.refs1,
-                };
-                let q = Side {
-                    mb: cur_info,
-                    blk: qb,
-                    refs: sl.refs,
-                    refs1: sl.refs1,
-                };
-                strength::bs(&p, &q, e == 0)
-            })
-        };
-        let bs: [[u8; 4]; 4] = core::array::from_fn(|e| if e == 0 && !mb_edge { [0; 4] } else { edge_bs(e) });
-        for (e, &seg) in bs.iter().enumerate() {
+        for (e, &seg) in bs[d].iter().enumerate() {
             // With the 8x8 transform only the 8x8 block edges are filtered (8.7).
-            if (e == 0 && !mb_edge) || (e % 2 == 1 && cur.transform_8x8()) {
+            if (e == 0 && !mb_edge) || (e % 2 == 1 && decisions[addr].transform_8x8()) {
                 continue;
             }
-            let off = 4 * e;
-            let (x, y) = if vertical {
-                (16 * mx + off, y0)
+            let Some(f) = luma_t(if e == 0 { qp_p } else { qp }).edge(seg) else {
+                continue;
+            };
+            let (x, y) = (16 * mx, y0);
+            let data = pic.y.data_mut();
+            if vertical {
+                k.deblock_luma_v(&mut data[at(x + 4 * e - 4, y, lw)..], lw, &f);
             } else {
-                (16 * mx, y0 + off)
-            };
-            let edge = Edge {
-                x,
-                y,
-                vertical,
-                n: 16,
-                bs: seg,
-                per_bs: 4,
-                chroma: false,
-            };
-            filter_edge(&mut pic.y, &edge, &luma_t(if e == 0 { qp_p } else { qp }));
+                k.deblock_luma_h(&mut data[at(x, y + 4 * e - 4, lw)..], lw, &f);
+            }
         }
-        for plane in [&mut pic.cb, &mut pic.cr] {
-            for e in [0usize, 2] {
-                if e == 0 && !mb_edge {
-                    continue;
-                }
-                let off = 2 * e;
-                let (x, y) = if vertical {
-                    (8 * mx + off, y0 / 2)
-                } else {
-                    (8 * mx, y0 / 2 + off)
-                };
-                let edge = Edge {
-                    x,
-                    y,
-                    vertical,
-                    n: 8,
-                    bs: bs[e],
-                    per_bs: 2,
-                    chroma: true,
-                };
-                filter_edge(plane, &edge, &chroma_t(if e == 0 { qp_p } else { qp }));
+        for e in [0usize, 2] {
+            if e == 0 && !mb_edge {
+                continue;
+            }
+            let Some(f) = chroma_t(if e == 0 { qp_p } else { qp }).edge(bs[d][e]) else {
+                continue;
+            };
+            let (x, y) = (8 * mx, y0 / 2);
+            let o = if vertical {
+                at(x + 2 * e - 2, y, cw)
+            } else {
+                at(x, y + 2 * e - 2, cw)
+            };
+            let (cb, cr) = (&mut pic.cb.data_mut()[o..], &mut pic.cr.data_mut()[o..]);
+            if vertical {
+                k.deblock_chroma_v(cb, cr, cw, &f);
+            } else {
+                k.deblock_chroma_h(cb, cr, cw, &f);
             }
         }
     }

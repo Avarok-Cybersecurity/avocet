@@ -4,8 +4,10 @@
 //! reference every SIMD kernel is tested against.
 
 use super::{mc, sad, satd};
+use crate::deblock::edge;
 use avocet_simd::{
-    Avg2Fn, ChromaMcFn, IdctAddFn, Isa, Quant4, Quant8x8Out, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn,
+    Avg2Fn, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn, Isa, Quant4, Quant8x8Out, Sad4Fn, SadFn,
+    Satd4x4Fn, SatdFn, SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -58,6 +60,12 @@ slots! {
         fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize, xf: u8, yf: u8);
     idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
         fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);
+    deblock_luma_h: DeblockLumaFn = edge::luma_h, fn(pix: &mut [u8], stride: usize, f: &EdgeFilter);
+    deblock_luma_v: DeblockLumaFn = edge::luma_v, fn(pix: &mut [u8], stride: usize, f: &EdgeFilter);
+    deblock_chroma_h: DeblockChromaFn = edge::chroma_h,
+        fn(cb: &mut [u8], cr: &mut [u8], stride: usize, f: &EdgeFilter);
+    deblock_chroma_v: DeblockChromaFn = edge::chroma_v,
+        fn(cb: &mut [u8], cr: &mut [u8], stride: usize, f: &EdgeFilter);
 }
 
 impl PartialEq for Kernels {

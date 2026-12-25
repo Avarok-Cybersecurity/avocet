@@ -233,6 +233,8 @@ It may change anything under `deblock/` and its kernel slots. To merge cleanly w
 
 - keep `deblock_mb(pic, y0, geo, records, filters, chroma_qp_offset, addr)` and the strip
   convention of `y0` (the in-picture pool deblocks strips); keep `deblock_picture`;
+  (as landed, record 24.1: both take the kernel table as a trailing argument, which
+  `PictureJob`'s wrappers pass; the wrappers' signatures are unchanged);
 - build the batched bS input in one function from the record (an `EdgeMb`-like constructor):
   step 2 replaces that function's source with `MbInfo`, whose per-quadrant motion and coded mask
   the batched bS can use directly;
