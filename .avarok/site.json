@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "451ec1a5a2b1498150ee7b3deb94562cc8be5cb7",
+  "generated_from": "3897fe3a9e3aa485737d7224688d01f48d8fd722",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -102,6 +102,13 @@
       "name": "vtgrid",
       "site": "https://vtgrid.avarok.net",
       "tagline": "terminal screen for Python"
+    },
+    {
+      "headline": "84.6× faster than geohash2 1.1 at encoding a point, with identical strings",
+      "id": "geocrumb",
+      "name": "geocrumb",
+      "site": "https://geocrumb.avarok.net",
+      "tagline": "geohashes for Python"
     },
     {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",
