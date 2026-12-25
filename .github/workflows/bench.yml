@@ -1,0 +1,210 @@
+name: bench
+
+# Speed against x264 at equal quality on GitHub-hosted runners (docs/design/22-ci-bench.md).
+# Every timing job runs avocet and x264 on the same runner, interleaved, in one job.
+# Branches named bench/** run it on push (so it can run before it is on main); a branch whose
+# name contains "smoke" runs one clip and one round, to check the workflow itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "Comma list of suites: hull-1t, hull-wasm, mt (the hull-1t sweep always runs)"
+        required: true
+        default: hull-1t,hull-wasm,mt
+      rounds:
+        description: Timed rounds per cell (median)
+        required: true
+        default: "5"
+  push:
+    branches: ["bench/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  # The one place the run's parameters are decided; push runs take the dispatch defaults.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      suites: ${{ steps.p.outputs.suites }}
+      rounds: ${{ steps.p.outputs.rounds }}
+      clips: ${{ steps.p.outputs.clips }}
+    steps:
+      - id: p
+        env:
+          IN_SUITES: ${{ inputs.suites }}
+          IN_ROUNDS: ${{ inputs.rounds }}
+          SMOKE: ${{ contains(github.ref_name, 'smoke') }}
+        run: |
+          all=pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f,fourpeople_720p60_300f,parkrun_720p50_300f
+          suites=${IN_SUITES:-hull-1t,hull-wasm,mt}
+          rounds=${IN_ROUNDS:-5}
+          clips=$all
+          if [ "$SMOKE" = true ]; then rounds=1; clips=fourpeople_720p60_300f; fi
+          case "$rounds" in ''|*[!0-9]*) echo "rounds must be a number" >&2; exit 1 ;; esac
+          { echo "suites=$suites"; echo "rounds=$rounds"; echo "clips=$clips"; } | tee -a "$GITHUB_OUTPUT"
+
+  hull-1t:
+    name: hull-1t (${{ matrix.runner }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      BENCH_RUNNER: ${{ matrix.runner }}
+      SUITES: ${{ needs.plan.outputs.suites }}
+      ROUNDS: ${{ needs.plan.outputs.rounds }}
+      CLIPS: ${{ needs.plan.outputs.clips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+
+      - name: Quality sweeps, both encoders, on this runner
+        run: python3 bench/ci/hull.py sweep --clips "$CLIPS"
+
+      - name: Timing, matched cells, one thread, native, interleaved
+        if: contains(env.SUITES, 'hull-1t')
+        run: python3 bench/ci/hull.py time --clips "$CLIPS" --rounds "$ROUNDS"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-hull-1t-${{ matrix.runner }}
+          path: bench/results/ci-*-${{ matrix.runner }}.jsonl
+          if-no-files-found: error
+
+  hull-wasm:
+    name: hull-wasm (${{ matrix.runner }})
+    needs: [plan, hull-1t]
+    if: contains(needs.plan.outputs.suites, 'hull-wasm')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 330
+    env:
+      BENCH_RUNNER: ${{ matrix.runner }}
+      SUITES: ${{ needs.plan.outputs.suites }}
+      ROUNDS: ${{ needs.plan.outputs.rounds }}
+      CLIPS: ${{ needs.plan.outputs.clips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "true"
+
+      - name: This runner's sweep
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-hull-1t-${{ matrix.runner }}
+          path: bench/results
+
+      - name: Node, matched cells, interleaved
+        run: python3 bench/ci/wasm.py node --clips "$CLIPS" --rounds "$ROUNDS"
+
+      - name: Chromium, matched cells, interleaved
+        run: python3 bench/ci/wasm.py chromium --clips "$CLIPS" --rounds "$ROUNDS"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-hull-wasm-${{ matrix.runner }}
+          path: bench/results/ci-hull-wasm-${{ matrix.runner }}.jsonl
+          if-no-files-found: error
+
+  mt:
+    name: mt (${{ matrix.runner }})
+    needs: [plan, hull-1t]
+    if: contains(needs.plan.outputs.suites, 'mt')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    env:
+      BENCH_RUNNER: ${{ matrix.runner }}
+      SUITES: ${{ needs.plan.outputs.suites }}
+      ROUNDS: ${{ needs.plan.outputs.rounds }}
+      CLIPS: ${{ needs.plan.outputs.clips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+
+      - name: This runner's sweep
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-hull-1t-${{ matrix.runner }}
+          path: bench/results
+
+      - name: Threads 1, 2, cores and auto, both encoders, interleaved
+        run: python3 bench/ci/mt.py --clips "$CLIPS" --rounds "$ROUNDS"
+
+      # avocet's wasm package is single-threaded (design 20.4), so there is no wasm-mt cell.
+      - name: wasm-mt
+        run: |
+          python3 bench/ci/env.py unavailable wasm-mt "not available: avocet's wasm package has no threads (design 20.4)"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-mt-${{ matrix.runner }}
+          path: |
+            bench/results/ci-mt-${{ matrix.runner }}.jsonl
+            bench/results/ci-wasm-mt-${{ matrix.runner }}.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: [hull-1t, hull-wasm, mt]
+    if: always() && needs.hull-1t.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ci-*
+          path: results
+          merge-multiple: true
+
+      - name: Tables to the job summary
+        run: |
+          set -o pipefail
+          python3 bench/ci/report.py results | tee report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report
+          path: report.md
