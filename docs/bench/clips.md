@@ -17,8 +17,10 @@ method), checks its SHA-256 and caches it.
   `first_frame + 119`.
 - **Target bitrate.** The four spec 07 clips keep their historical hull targets (design 14, 16).
   Every clip also has a rule target: the bitrate of `x264 --preset veryfast --crf 23 --threads 1`
-  on the cut, measured once on the pinned x264 (Ubuntu 24.04's package, 0.164.3108) and pinned
-  here; the hull runs at the historical target where there is one, otherwise at the rule's. The
+  on the cut, measured once on the pinned x264 (Ubuntu 24.04's x86_64 package, 0.164.3108, on the
+  hosted runners) and pinned here. The architecture matters: the arm64 package of the same version
+  gave rates up to 1 % away. Between two x86_64 CPU models the rates differed by at most 0.005 %.
+  The hull runs at the historical target where there is one, otherwise at the rule's. The
   ubuntu-24.04 jobs re-measure the rule (`bench/ci/targets.py check`) and fail if it moved.
 - **Held out.** Clips marked held out are never used for tuning, PGO or any other decision; the
   report shows them in their own table. parkrun cannot be held out: it has chosen preset rows
@@ -34,16 +36,16 @@ method), checks its SHA-256 and caches it.
 
 | clip | group | content | size | frames used | held out | wasm | target kbit/s (historical) | target kbit/s (rule) | SHA-256 of the cut |
 |---|---|---|---|---|---|---|---:|---:|---|
-| pedestrian_area_1080p25_300f | spec07 | street, static camera, people close to it | 1920x1080 | 0–119 | no | yes | 4983 | 4208.8 | `5a0eda149662e8bc479f3cdacdc248fafd8d16fa58d6be5319ffbdfcde2221b1` |
-| sintel_trailer_1080p24_f480_300f | spec07 | CGI animation, letterboxed | 1920x1080 | 480–599 | no | yes | 4213 | 2779.7 | `0520591f702e7ef4135d56a1076d30b29355272faa50918408bfa355382b364c` |
-| fourpeople_720p60_300f | spec07 | video conference, four people, static camera | 1280x720 | 0–119 | no | yes | 1744 | 922.9 | `ebe066fecf224ae016bea74c0b614b624a15bdfa4a3219b3aea7d19cf47f6895` |
-| parkrun_720p50_300f | spec07 | pan, runner in a snowy park, high detail | 1280x720 | 4–123 | no | yes | 33103 | 12373.2 | `30421639ce84369892c849b3696b8f173c1bcff7c93beb1ffb61c91c1f06f2f4` |
-| wikipedia_1080p30 | wide | screen content: desktop and web browser | 1920x1080 | 0–119 | no | yes | — | 1538.1 | `0822f0bbc4a1758745ef44e4be166ae11ac71e270624ef180e4348d8e46f5c07` |
-| debugging_1080p30 | wide | screen content: code editor and debugger | 1920x1080 | 0–119 | **yes** | yes | — | 1230.6 | `d94ca780191bb4bfb66d4376d4ac9ff1058e21e0262ce105b941e9c3443532b0` |
-| johnny_720p60 | wide | talking head, static camera | 1280x720 | 0–119 | no | yes | — | 684.8 | `862c65ed27f03ceff0095dfcf8a12a09b14d27d6305b2531563c26df28524997` |
-| kristenandsara_720p60 | wide | talking heads (two), static camera | 1280x720 | 0–119 | **yes** | yes | — | 835.2 | `e6f5fc08a021278511b367e1d8d57a887e1a148bc01f1eae5c4e7aa67226b843` |
-| mountainbike_1080p30 | wide | POV sport: fast mountain-bike ride, text overlay | 1920x1080 | 0–119 | **yes** | yes | — | 34089.2 | `cc16abd11944d0fd9ca34e55a44af24a22b231280b11c67d473c70b2a20120f9` |
-| shaky_baseball_2160p60 | 4k | 4K, handheld at a ballpark; soft, upscaled-looking (not a test of 4K detail) | 3840x2160 | 0–119 | no | no | — | 18761.8 | `c02ada1a051dee65261f80786842a73e10acdb02457c2fbf2f4c7065fd3bf2ad` |
+| pedestrian_area_1080p25_300f | spec07 | street, static camera, people close to it | 1920x1080 | 0–119 | no | yes | 4983 | 4196.7 | `5a0eda149662e8bc479f3cdacdc248fafd8d16fa58d6be5319ffbdfcde2221b1` |
+| sintel_trailer_1080p24_f480_300f | spec07 | CGI animation, letterboxed | 1920x1080 | 480–599 | no | yes | 4213 | 2764.4 | `0520591f702e7ef4135d56a1076d30b29355272faa50918408bfa355382b364c` |
+| fourpeople_720p60_300f | spec07 | video conference, four people, static camera | 1280x720 | 0–119 | no | yes | 1744 | 918.4 | `ebe066fecf224ae016bea74c0b614b624a15bdfa4a3219b3aea7d19cf47f6895` |
+| parkrun_720p50_300f | spec07 | pan, runner in a snowy park, high detail | 1280x720 | 4–123 | no | yes | 33103 | 12354.3 | `30421639ce84369892c849b3696b8f173c1bcff7c93beb1ffb61c91c1f06f2f4` |
+| wikipedia_1080p30 | wide | screen content: desktop and web browser | 1920x1080 | 0–119 | no | yes | — | 1532.7 | `0822f0bbc4a1758745ef44e4be166ae11ac71e270624ef180e4348d8e46f5c07` |
+| debugging_1080p30 | wide | screen content: code editor and debugger | 1920x1080 | 0–119 | **yes** | yes | — | 1219 | `d94ca780191bb4bfb66d4376d4ac9ff1058e21e0262ce105b941e9c3443532b0` |
+| johnny_720p60 | wide | talking head, static camera | 1280x720 | 0–119 | no | yes | — | 682.5 | `862c65ed27f03ceff0095dfcf8a12a09b14d27d6305b2531563c26df28524997` |
+| kristenandsara_720p60 | wide | talking heads (two), static camera | 1280x720 | 0–119 | **yes** | yes | — | 834.1 | `e6f5fc08a021278511b367e1d8d57a887e1a148bc01f1eae5c4e7aa67226b843` |
+| mountainbike_1080p30 | wide | POV sport: fast mountain-bike ride, text overlay | 1920x1080 | 0–119 | **yes** | yes | — | 33764.5 | `cc16abd11944d0fd9ca34e55a44af24a22b231280b11c67d473c70b2a20120f9` |
+| shaky_baseball_2160p60 | 4k | 4K, handheld at a ballpark; soft, upscaled-looking (not a test of 4K detail) | 3840x2160 | 0–119 | no | no | — | 18860.6 | `c02ada1a051dee65261f80786842a73e10acdb02457c2fbf2f4c7065fd3bf2ad` |
 
 ## Sources and licences
 
