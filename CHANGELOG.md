@@ -36,6 +36,9 @@ All notable changes to this project are documented here. The format follows
   `Flush::reconstruction()` now return `Result<Frame, ReconstructionNotRequested>`.
 - The release profile uses fat LTO and one codegen unit (streams unchanged); the `avocet`
   crate documentation shows the same settings for projects that depend on it.
+- The psy tunes set adaptive quantisation as x264 does (spec 03 §4): `psnr` turns it off,
+  `ssim` on, and `animation`, `grain` and `stillimage` set its strength (0.6, 0.5, 1.2);
+  explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
 

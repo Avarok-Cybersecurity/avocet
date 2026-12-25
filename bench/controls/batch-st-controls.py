@@ -54,6 +54,9 @@ CONTROLS = [
     ("U3", "crates/avocet-core/src/encoder/context.rs", "filtered: task.becomes.is_some() || self.recon == Recon::Every,", "filtered: self.recon == Recon::Every,", "harness", "deblock_unread"),
     ("U4", "crates/avocet/src/encoder.rs", "let reconstruction = s.reconstruction || s.psnr || s.ssim;", "let reconstruction = s.reconstruction;", "harness", "deblock_unread"),
     ("U5", "crates/avocet/src/encoder/reconstruction.rs", "        if !self.reconstruction {\n            return Err(ReconstructionNotRequested);\n        }\n", "", "harness", "deblock_unread"),
+    # The psy tunes' AQ (24.5).
+    ("T1", "crates/avocet-core/src/params/resolve_rate.rs", "        TuneAq::Off => on = false,\n", "        TuneAq::Off => {}\n", "core", "tune_aq"),
+    ("T2", "crates/avocet-core/src/params/resolve_rate.rs", "    on = s.aq_mode.map_or(on, |m| m != 0);\n", "", "core", "tune_aq"),
 ]
 
 

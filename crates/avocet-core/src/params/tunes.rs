@@ -1,6 +1,6 @@
 //! The tune table: what each x264 tune changes on top of a preset row (spec 03 §4). Like
 //! the preset table it is the only source of the values it holds; the tools are avocet's.
-//! The psy tunes' AQ strengths join the table with AQ (WP4).
+//! The psy tunes' AQ is the `aq` column.
 
 use super::params::Deblock;
 
@@ -44,6 +44,20 @@ pub struct TuneDelta {
     /// CAVLC instead of the row's entropy coder.
     pub cavlc: bool,
     pub bframes: TuneB,
+    pub aq: TuneAq,
+}
+
+/// What a psy tune does to adaptive quantisation (spec 03 §4); --aq-mode and --aq-strength
+/// still win.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TuneAq {
+    Keep,
+    /// psnr: aq-mode 0.
+    Off,
+    /// ssim: aq-mode 2, coded as variance AQ (spec 05), at the row's strength.
+    On,
+    /// The strength, x100, wherever AQ is on.
+    Strength(u16),
 }
 
 /// What a tune does to the row's B pictures (x264, black-box: `--bframes` still wins).
@@ -61,6 +75,7 @@ const fn delta(tune: Tune, name: &'static str, deblock: Option<Deblock>, cavlc: 
         deblock,
         cavlc,
         bframes: TuneB::Keep,
+        aq: TuneAq::Keep,
     }
 }
 
@@ -75,12 +90,25 @@ pub const TUNES: [TuneDelta; 8] = [
     delta(Tune::Film, "film", on(-1, -1), false),
     TuneDelta {
         bframes: TuneB::Add(2),
+        aq: TuneAq::Strength(60),
         ..delta(Tune::Animation, "animation", on(1, 1), false)
     },
-    delta(Tune::Grain, "grain", on(-2, -2), false),
-    delta(Tune::StillImage, "stillimage", on(-3, -3), false),
-    delta(Tune::Psnr, "psnr", None, false),
-    delta(Tune::Ssim, "ssim", None, false),
+    TuneDelta {
+        aq: TuneAq::Strength(50),
+        ..delta(Tune::Grain, "grain", on(-2, -2), false)
+    },
+    TuneDelta {
+        aq: TuneAq::Strength(120),
+        ..delta(Tune::StillImage, "stillimage", on(-3, -3), false)
+    },
+    TuneDelta {
+        aq: TuneAq::Off,
+        ..delta(Tune::Psnr, "psnr", None, false)
+    },
+    TuneDelta {
+        aq: TuneAq::On,
+        ..delta(Tune::Ssim, "ssim", None, false)
+    },
     delta(Tune::FastDecode, "fastdecode", Some(Deblock::Off), true),
     TuneDelta {
         bframes: TuneB::None,

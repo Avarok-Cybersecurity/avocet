@@ -87,7 +87,7 @@ dependent's profile.
 Build times are rough (a loaded machine); fat costs the release workflow seconds, not minutes.
 Streams of the CLI built off and fat are identical (ultrafast, veryfast and medium, CRF 23).
 
-## 24.4 Gates and controls
+## 24.4 Gates and controls (steps 24.1-24.3)
 
 Run on aarch64 (macOS); x86_64 through the x86_64-apple-darwin target, which runs SSE4.1 but
 not AVX2 there (CI's x86_64 runners cover AVX2).
@@ -128,3 +128,18 @@ Shared files outside `deblock/` and the kernel slots: `encoder/job.rs` (two line
 kernel table, step 1; the `filtered` flag, step 2), `encoder/context.rs`, `encoder/core.rs`,
 `params/settings.rs` (step 2), the `avocet` crate's encoder and `ext` (step 2), the CLI and the
 bench driver (request the reconstruction they write), and the workspace `Cargo.toml` (step 3).
+
+## 24.5 The psy tunes' adaptive quantisation
+
+The tune table carried deblocking offsets, CAVLC and B-picture changes but no AQ, although
+COMPAT R42 said it did: `--tune psnr` coded exactly as no tune. It came to light while
+exposing tunes in the wasm package (24.6), whose benchmark needs psnr's AQ off. The table now
+has an `aq` column from spec 03 §4: psnr off, ssim on (aq-mode 2, coded as variance AQ as
+`--aq-mode 2` is), animation 0.6, grain 0.5 and stillimage 1.2 wherever AQ is on. The layering
+is the row, then the tune, then explicit `aq_mode` and `aq_strength`, so a strength alone never
+turns AQ on and `--aq-mode` beats the tune. Streams without a psy tune do not change (the
+identity cells use none).
+
+`tune_aq` (core) pins every tune on medium and ultrafast and the explicit overrides; it
+failed before the change. Control T1 (psnr's `Off` read as `Keep`) and T2 (the explicit
+mode applied before the tune) in `bench/controls/batch-st-controls.py`.

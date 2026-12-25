@@ -54,7 +54,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | R39 | `Colorspace` (15, values 2–16) | all encode | same values; I420 YV12 NV12 NV21 RGB BGR BGRA encode, others `Err` at build | differs: scope | `api::r39_colorspace_values` |
 | R40 | `Modifier` | HighDepth 0x2000, VerticalFlip 0x1000 | same values; VerticalFlip works, HighDepth `Err` | differs: no high depth | `api::r40_modifier` |
 | R41 | `Preset` (10) | order ultrafast…placebo | same order and discriminants | same | `api::r41_preset_order` |
-| R42 | `Tune` (7) | x264 tune effects | same variants; avocet's effects (deblock offsets, AQ) | differs: values | `api::r42_tune_variants` |
+| R42 | `Tune` (7) | x264 tune effects | same variants; deblock offsets, and AQ as x264 sets it (psnr off; ssim on, its aq-mode 2 coded as variance AQ; strengths 0.6 animation, 0.5 grain, 1.2 stillimage), explicit `aq_mode`/`aq_strength` winning; no psy-rd, deadzone or ratio changes | differs: values | `api::r42_tune_variants`, `tune_aq::tunes_set_aq_on_the_preset` |
 | R43 | `Priority` (0–3) | repr(i32) values | same | same | `api::r43_priority_values` |
 
 ## CLI (`x264` 0.165 → `avocet`)

@@ -30,6 +30,6 @@ pub use profile::{Profile, weighted_p};
 pub use rate::{Aq, Crf, RateControl, RcKnobs, Vbv, VbvInit};
 pub use resolve::{Resolved, level_of, resolve};
 pub use settings::{DeblockSetting, KeyintSetting, MeMethod, Partitions, ProfileCap, Settings, TuneSet};
-pub use tunes::{TUNES, Tune, TuneDelta};
+pub use tunes::{TUNES, Tune, TuneAq, TuneDelta};
 pub use validate::ConfigError;
 pub use warnings::Warning;
