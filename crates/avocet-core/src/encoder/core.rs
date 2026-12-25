@@ -5,6 +5,7 @@
 
 use super::context::Context;
 use super::mbs::blank_decision;
+use super::recon::Recon;
 use super::reorder::Reorder;
 use super::stats::FrameSummary;
 use crate::analysis::MbDecision;
@@ -75,9 +76,10 @@ pub struct CoreEncoder {
 
 impl CoreEncoder {
     /// An encoder for `params` whose block kernels are `kernels` (chosen once by the caller,
-    /// e.g. `Kernels::new(Isa::detect())`; the stream does not depend on the choice).
-    pub fn new(params: Params, kernels: Kernels) -> Result<CoreEncoder, ConfigError> {
-        let ctx = Context::new(params, kernels)?;
+    /// e.g. `Kernels::new(Isa::detect())`) and which deblocks the pictures `recon` names; the
+    /// stream depends on neither choice.
+    pub fn new(params: Params, kernels: Kernels, recon: Recon) -> Result<CoreEncoder, ConfigError> {
+        let ctx = Context::new(params, kernels, recon)?;
         let geo = ctx.geo;
         Ok(CoreEncoder {
             recon: Picture::new(&geo),
@@ -125,7 +127,8 @@ impl CoreEncoder {
     }
 
     /// The constructed picture of the last frame, after deblocking (what a decoder outputs,
-    /// before cropping).
+    /// before cropping) if the frame is a reference or the encoder was made with
+    /// `Recon::Every`; unfiltered otherwise.
     pub fn reconstruction(&self) -> &Picture {
         &self.recon
     }

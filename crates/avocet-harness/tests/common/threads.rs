@@ -21,6 +21,7 @@ pub fn encoder(settings: &Settings, threads: u16, w: u32, h: u32) -> Encoder {
     let n = NonZeroU16::new(threads).expect("threads > 0");
     Setup::from_settings(settings.clone())
         .threads(Threads::Fixed(n))
+        .reconstruction(true)
         .build(Colorspace::I420, w as i32, h as i32)
         .unwrap_or_else(|_| panic!("build {settings:?}"))
 }

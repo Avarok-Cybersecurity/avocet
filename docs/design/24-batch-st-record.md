@@ -49,10 +49,30 @@ shared or distinct pictures, vectors near the limit, neighbours absent. `deblock
 `Thresholds::edge` skips only edges that cannot change and otherwise filters as
 `filter_lanes`. `deblock_picture`: whole pictures with every ISA equal the portable kernels.
 
-## 24.2 LTO in the release profile
+## 24.2 Pictures nobody reads are not deblocked
+
+A picture that no later picture predicts from (a B picture, or any picture at keyint 1) is read
+by nothing in the encoder once coded, so its deblocking cannot change the stream. It is now
+deblocked only when the caller reads reconstructions: `Recon::{Every, References}` is an
+explicit argument of `CoreEncoder::new`, and the switch is one place, `PictureJob::filters()`
+(with `deblocks()`), through which every schedule deblocks (sequential, the in-picture pool,
+frame threads). The `avocet` crate asks for `Every` when `ext` `Setup::reconstruction(true)`,
+PSNR or SSIM is set; the CLI sets it for `--dump-yuv`, the bench driver when it writes a reconstruction file. `Encoder::reconstruction()` (an avocet
+addition, not part of the x264 crate's API) returns `Err(ReconstructionNotRequested)` without
+the request. COMPAT Q43. The wasm package reads no reconstruction and codes with `References`.
+
+**Tests.** `deblock_unread` (core): under both choices the same bytes per frame and the same
+reconstruction of every reference picture, and at least one unreferenced picture left
+unfiltered (B pictures at superfast, veryfast and medium; keyint 1). `deblock_unread`
+(harness): through the `avocet` crate at 1-16 threads, frame threads and the VBV pool, B
+pictures and keyint 1: the stream without the request equals the stream with it, the requested
+reconstruction is what FFmpeg and OpenH264 output, and without the request
+`reconstruction()` is an error; PSNR or SSIM alone read the filtered reconstruction.
+
+## 24.3 LTO in the release profile
 
 (filled at that step)
 
-## 24.3 Gates and controls
+## 24.4 Gates and controls
 
 (filled)

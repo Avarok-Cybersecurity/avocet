@@ -47,6 +47,13 @@ CONTROLS = [
     ("E2", D + "filter.rs", "TC0[self.index_a][usize::from(b) - 1]", "TC0[self.index_a][usize::from(b) / 2]", "core", "deblock_edge"),
     # The macroblock exit: only when all 32 bS are 0 (the decoders' output is the judge).
     ("E3", D + "row.rs", "    if bs == [[[0; 4]; 4]; 2] {", "    if bs[1] == [[0; 4]; 4] {", "harness", "conformance_p"),
+    # Unread pictures: deblocked exactly when asked for. (deblocks() also checks the flag, but
+    # only to skip a walk that filters() already makes a no-op, so no stream can show it.)
+    ("U1", "crates/avocet-core/src/encoder/job.rs", "let deblock = if self.filtered { self.deblock } else { Deblock::Off };", "let deblock = self.deblock;", "core", "deblock_unread"),
+    ("U2", "crates/avocet-core/src/encoder/context.rs", "filtered: task.becomes.is_some() || self.recon == Recon::Every,", "filtered: task.becomes.is_some(),", "harness", "deblock_unread"),
+    ("U3", "crates/avocet-core/src/encoder/context.rs", "filtered: task.becomes.is_some() || self.recon == Recon::Every,", "filtered: self.recon == Recon::Every,", "harness", "deblock_unread"),
+    ("U4", "crates/avocet/src/encoder.rs", "let reconstruction = s.reconstruction || s.psnr || s.ssim;", "let reconstruction = s.reconstruction;", "harness", "deblock_unread"),
+    ("U5", "crates/avocet/src/encoder/reconstruction.rs", "        if !self.reconstruction {\n            return Err(ReconstructionNotRequested);\n        }\n", "", "harness", "deblock_unread"),
 ]
 
 

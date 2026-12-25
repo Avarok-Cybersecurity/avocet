@@ -168,7 +168,7 @@ fn units_pictures_and_reconstruction() {
     assert_eq!(types, [NalType::Sps, NalType::Pps, NalType::Sei, NalType::IdrSlice]);
     assert_eq!(picture.frame_type(), FrameType::Idr);
     let stats = picture.stats().expect("stats requested");
-    let rec = enc.reconstruction().to_i420();
+    let rec = enc.reconstruction().expect("PSNR implies it").to_i420();
     let src: Vec<u8> = [&pic.0, &pic.1, &pic.2].into_iter().flatten().copied().collect();
     let sse_y: u64 = src[..(W * H) as usize]
         .iter()

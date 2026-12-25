@@ -31,6 +31,7 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
     let enc = CoreEncoder::new(
         params.clone(),
         avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+        avocet_core::encoder::Recon::Every,
     )
     .expect("parameters");
     let pps = PicParams::derive(&params);

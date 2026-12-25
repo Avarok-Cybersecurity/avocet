@@ -30,6 +30,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Pictures no other picture predicts from (B pictures; every picture at keyint 1) are deblocked
+  only when the reconstruction is read: `ext` `Setup::reconstruction(true)`, PSNR or SSIM, or
+  the CLI's `--dump-yuv`. The stream is unchanged. `Encoder::reconstruction()` and
+  `Flush::reconstruction()` now return `Result<Frame, ReconstructionNotRequested>`.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
 

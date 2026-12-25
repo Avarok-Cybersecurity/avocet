@@ -104,6 +104,13 @@ impl Setup {
         self
     }
 
+    /// Whether `reconstruction()` will be read: every frame then has its decoded picture
+    /// ready, non-reference ones included (x264's `--dump-yuv`). PSNR and SSIM imply it.
+    pub fn reconstruction(mut self, on: bool) -> Self {
+        self.settings.reconstruction = on;
+        self
+    }
+
     /// Why `build(csp, width, height)` would fail, or `Ok` when it would succeed.
     pub fn validate<C: Into<Encoding>>(&self, csp: C, width: i32, height: i32) -> Result<(), ConfigError> {
         let encoding = csp.into();

@@ -48,6 +48,9 @@ pub struct PictureJob<'a> {
     pub(super) offsets: Option<&'a [i8]>,
     pub(super) slices: &'a [SliceSpan],
     pub(super) deblock: Deblock,
+    /// Whether the picture is deblocked: it becomes a reference, or the caller reads every
+    /// reconstruction (`Recon`). The stream is the same either way.
+    pub(super) filtered: bool,
     pub(super) chroma_qp_offset: i8,
     /// RefPicList0 as picture identities (8.7.2.1, NOTE 1).
     pub(super) ref_ids: Vec<u32>,
@@ -194,16 +197,19 @@ impl PictureJob<'_> {
         SliceCoder::new(self.slices[si], si, &header, self.sps, self.pps)
     }
 
-    /// Whether the loop filter is on (disable_deblocking_filter_idc != 1).
+    /// Whether the picture is deblocked: the loop filter is on (disable_deblocking_filter_idc
+    /// != 1) and the picture is `filtered`.
     pub fn deblocks(&self) -> bool {
-        self.deblock != Deblock::Off
+        self.filtered && self.deblock != Deblock::Off
     }
 
-    /// The deblocking controls of the slices, in address order.
+    /// The deblocking controls of the slices, in address order: the filter off in every slice
+    /// of a picture that is not `filtered` (every schedule deblocks through these).
     pub fn filters(&self) -> Vec<SliceFilter<'_>> {
+        let deblock = if self.filtered { self.deblock } else { Deblock::Off };
         self.slices
             .iter()
-            .map(|s| SliceFilter::new(s.first_mb, self.deblock, &self.ref_ids).with_list1(&self.ref_ids1))
+            .map(|s| SliceFilter::new(s.first_mb, deblock, &self.ref_ids).with_list1(&self.ref_ids1))
             .collect()
     }
 

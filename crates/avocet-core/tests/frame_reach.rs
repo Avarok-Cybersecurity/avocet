@@ -75,7 +75,7 @@ fn a_row_reads_no_reference_row_past_the_bound() {
     // would model instead of the vectors this test needs.
     p.weighted_pred = false;
     let kernels = avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
-    let mut enc = CoreEncoder::new(p, kernels).expect("valid");
+    let mut enc = CoreEncoder::new(p, kernels, avocet_core::encoder::Recon::Every).expect("valid");
     let geo = *enc.geometry();
     let ctx = Arc::clone(enc.context());
     let mut tasks: Vec<FrameTask> = Vec::new();

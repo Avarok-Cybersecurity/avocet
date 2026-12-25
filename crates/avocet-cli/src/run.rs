@@ -134,7 +134,9 @@ pub fn run(
         &report::source_text(info.width, info.height, info.sar, shown_fps),
     );
     let (w, h) = (info.width as i32, info.height as i32);
-    let setup = Setup::from_settings(settings.clone()).threads(threads);
+    let setup = Setup::from_settings(settings.clone())
+        .threads(threads)
+        .reconstruction(plan.dump_yuv.is_some());
     if let Err(e) = setup.validate(info.csp, w, h) {
         return error(err, &e.to_string());
     }
@@ -180,7 +182,10 @@ pub fn run(
         };
         given += 1;
         if !coded.bytes.is_empty() {
-            let recon = sink.dump.is_some().then(|| encoder.reconstruction().to_i420());
+            let recon = match read(sink.dump.is_some(), || encoder.reconstruction().map(|r| r.to_i420())) {
+                Ok(r) => r,
+                Err(e) => return error(err, &e.to_string()),
+            };
             if let Err(e) = sink.emit(plan, err, &coded, &pic, recon) {
                 return error(err, &e);
             }
@@ -200,7 +205,10 @@ pub fn run(
         let Ok((coded, pic)) = next.map(|(d, p)| (Coded::of(&d), p)) else {
             return error(err, "flushing the delayed frames failed");
         };
-        let recon = sink.dump.is_some().then(|| flush.reconstruction().to_i420());
+        let recon = match read(sink.dump.is_some(), || flush.reconstruction().map(|r| r.to_i420())) {
+            Ok(r) => r,
+            Err(e) => return error(err, &e.to_string()),
+        };
         if let Err(e) = sink.emit(plan, err, &coded, &pic, recon) {
             return error(err, &e);
         }
@@ -234,4 +242,9 @@ fn finish(plan: &CliPlan, err: &mut dyn Write, run: &RunTotals, elapsed: f64, fp
         let _ = writeln!(err, "{}", report::final_line(t, elapsed, fps));
     }
     EXIT_OK
+}
+
+/// The reconstruction when it is written (`--dump-yuv`), which `Setup::reconstruction` asked for.
+fn read<T, E>(wanted: bool, recon: impl FnOnce() -> Result<T, E>) -> Result<Option<T>, E> {
+    wanted.then(recon).transpose()
 }

@@ -130,6 +130,20 @@ impl Frame<'_> {
 }
 
 /// Why `Setup::build` fails.
+/// `reconstruction()` of an encoder built without `Setup::reconstruction(true)`, PSNR or
+/// SSIM: its non-reference frames were not deblocked, so their reconstruction is not what a
+/// decoder outputs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReconstructionNotRequested;
+
+impl fmt::Display for ReconstructionNotRequested {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the reconstruction was not requested: build with Setup::reconstruction(true)")
+    }
+}
+
+impl std::error::Error for ReconstructionNotRequested {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ConfigError {

@@ -187,5 +187,6 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | Q40 | auto traits | `!Send`, `!Sync` | `Send` (some `Sync`) | differs: superset | `api::auto_traits` |
 | Q41 | library logging | `[info]`/`[error]` to stderr | silent library | differs: no output | `api::library_is_silent` |
 | Q42 | lossless reference/entropy settings | follow the preset (refs, CABAC) | same rule from avocet rows | same | `conformance::lossless_source_exact` |
+| Q43 | reconstruction of non-reference pictures | x264 deblocks every picture | deblocked only when read (`--dump-yuv`, `--psnr`, `--ssim`; in the library `ext` `Setup::reconstruction(true)` or the stats), otherwise not filtered; `Encoder::reconstruction()` (an `avocet` addition, not in the x264 crate) is an error without the request; the stream is the same either way | differs: work skipped | `deblock_unread::unread_pictures_keep_the_stream_and_read_ones_decode` |
 
-Totals: 164 rows (43 API, 79 CLI, 42 behaviour); 56 differ (15 API, 30 CLI, 11 behaviour), 108 are the same.
+Totals: 165 rows (43 API, 79 CLI, 43 behaviour); 57 differ (15 API, 30 CLI, 12 behaviour), 108 are the same.

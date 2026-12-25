@@ -130,8 +130,8 @@ fn r40_modifier() {
         flipped.encode(0, Image::new(flip, 32, 32, &planes)).expect("encode");
         upright.encode(0, super::image(&pic)).expect("encode");
         assert_eq!(
-            flipped.reconstruction().to_i420(),
-            upright.reconstruction().to_i420(),
+            flipped.reconstruction().expect("requested").to_i420(),
+            upright.reconstruction().expect("requested").to_i420(),
             "rows read bottom-up"
         );
     }
