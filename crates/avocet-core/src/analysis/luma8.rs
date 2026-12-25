@@ -81,7 +81,16 @@ pub fn block_edges8(b8: usize, rec: &[u8; 256], nb: &Neighbours) -> Edge8 {
     e
 }
 
-pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: &Kernels) -> Intra8x8 {
+/// Codes the four blocks in order, or stops with `None` once the running cost reaches
+/// `limit` (as `luma4::encode`).
+pub fn encode(
+    nb: &Neighbours,
+    src: &[u8; 256],
+    lambda: u32,
+    max_level: i32,
+    k: &Kernels,
+    limit: u32,
+) -> Option<Intra8x8> {
     let qp = nb.ctx.qp;
     let mut out = Intra8x8 {
         cost: 0,
@@ -111,6 +120,9 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: 
             out.levels[4 * b8 + k] = list;
         }
         out.cost += best_cost;
+        if out.cost >= limit {
+            return None;
+        }
     }
-    out
+    Some(out)
 }

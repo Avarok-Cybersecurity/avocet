@@ -192,6 +192,10 @@ pub fn resolve(
     if s.profile == Some(ProfileCap::Baseline) {
         p.bframes = 0;
     }
+    // Baseline has no weighted prediction; fastdecode drops it as x264 does (spec 03).
+    if s.profile == Some(ProfileCap::Baseline) || s.tune.fastdecode {
+        p.weighted_pred = false;
+    }
     if s.slice_max_mbs.is_some_and(|n| n > 0) {
         return Err(ConfigError::Unsupported("slice-max-mbs"));
     }

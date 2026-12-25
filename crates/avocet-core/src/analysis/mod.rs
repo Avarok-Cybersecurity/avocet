@@ -19,10 +19,11 @@ pub mod luma8;
 pub mod motion;
 pub mod neighbours;
 pub mod pmb;
+pub mod weights;
 
 pub use bmb::{BParams, analyse_b_mb};
 pub use ctx::{Avail, MbCtx};
-pub use decide::{AnalysisParams, analyse_mb};
+pub use decide::{AnalysisParams, analyse_mb, search_limit};
 pub use decision::{BPred, InterPred, LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};
 pub use motion::InterParams;
 pub use neighbours::Neighbours;

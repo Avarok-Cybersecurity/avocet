@@ -10,6 +10,7 @@ use super::schedule::Schedule;
 use super::slice::{self, CodedSlice, SliceSpan};
 use super::stats::FrameSummary;
 use super::task::FrameTask;
+use crate::analysis::weights::search_copy;
 use crate::analysis::{AnalysisParams, InterParams, MbDecision, aq};
 use crate::bitstream::nal::write_nal;
 use crate::bitstream::{NalBuffer, NalUnitType};
@@ -18,6 +19,7 @@ use crate::entropy::cavlc::MAX_LEVEL;
 use crate::frame::{Picture, RefPicture};
 use crate::input::SourceFrame;
 use crate::inter::MvLimits;
+use crate::inter::weight::PredWeights;
 use crate::kernels::Kernels;
 use crate::params::{ConfigError, Entropy, Geometry, Keyint, Params, level_of};
 use crate::ratecontrol::{FrameCost, LowRes, RateController, frame_cost};
@@ -105,7 +107,10 @@ impl Context {
 
     /// The parts of `task`'s picture at slice QP `qp`, predicting from `l0` and `l1` (its
     /// RefPicList0 and RefPicList1 resolved to pictures; empty when the caller hands the
-    /// pictures to each macroblock's analysis itself, `PictureJob::analyse_with`).
+    /// pictures to each macroblock's analysis itself, `PictureJob::analyse_with`). `weighted`
+    /// is the weighted copy of RefPicList0[0] (`analysis::weights::weighted_copy`) where the
+    /// task has weights and the job analyses; `None` otherwise.
+    #[allow(clippy::too_many_arguments)]
     pub fn job<'a>(
         &'a self,
         task: &'a FrameTask,
@@ -113,9 +118,12 @@ impl Context {
         offsets: Option<&'a [i8]>,
         l0: &'a [&'a RefPicture],
         l1: &'a [&'a RefPicture],
+        weighted: Option<&'a RefPicture>,
     ) -> PictureJob<'a> {
-        let inter = |refs: &'a [&'a RefPicture]| InterParams {
+        let inter = |refs: &'a [&'a RefPicture], weights: PredWeights| InterParams {
             refs,
+            search: refs,
+            weights,
             motion: self.params.motion,
             limits: self.limits,
         };
@@ -124,8 +132,9 @@ impl Context {
             sps: &self.sps,
             pps: &self.pps,
             analysis: &self.analysis,
-            inter: inter(l0),
-            inter1: inter(l1),
+            inter: inter(l0, task.weights),
+            inter1: inter(l1, PredWeights::NONE),
+            weighted,
             col: l1.first().map_or(&[], |r| &r.col[..]),
             poc_lsb: self
                 .sps
@@ -147,7 +156,8 @@ impl Context {
 
     /// Codes `task` at slice QP `qp` from the pictures of its lists, with the parts run as
     /// `sched` runs them, into the access unit; `recon` and `decisions` (one per macroblock)
-    /// receive the picture and its records.
+    /// receive the picture and its records, `weighted` the weighted copy of RefPicList0[0]
+    /// if the task has weights (storage reused from picture to picture).
     #[allow(clippy::too_many_arguments)]
     pub fn code<S: Schedule>(
         &self,
@@ -158,10 +168,12 @@ impl Context {
         sched: &mut S,
         recon: &mut Picture,
         decisions: &mut [MbDecision],
+        weighted: &mut Option<RefPicture>,
     ) -> (NalBuffer, FrameSummary) {
         assert_eq!(l0.len(), task.l0.len(), "RefPicList0 resolved");
         assert_eq!(l1.len(), task.l1.len(), "RefPicList1 resolved");
-        let job = self.job(task, qp, offsets, l0, l1);
+        let copy = search_copy(&task.weights, l0, weighted);
+        let job = self.job(task, qp, offsets, l0, l1, copy);
         let coded = sched.code(&job, recon, decisions);
         self.assemble(task, coded, decisions)
     }

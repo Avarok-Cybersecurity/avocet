@@ -39,8 +39,21 @@ pub fn block_cost(levels: &[i32]) -> u32 {
 
 /// Whether the AC levels of one chroma component (raster, entry 0 unused) are worth dropping.
 pub fn chroma_ac_is_noise(ac: &[[i32; 16]; 4]) -> bool {
-    let total: u32 = ac.iter().map(|b| block_cost(&to_scan(b)[1..])).sum();
+    let total: u32 = ac
+        .iter()
+        .filter(|b| **b != [0; 16])
+        .map(|b| block_cost(&to_scan(b)[1..]))
+        .sum();
     total < QUAD_LIMIT
+}
+
+/// `block_cost` of a block of levels in raster order (0 without a level, in any order).
+fn raster_cost(levels: &[i32; 16]) -> u32 {
+    if *levels == [0; 16] {
+        0
+    } else {
+        block_cost(&to_scan(levels))
+    }
 }
 
 /// The coded residual and the constructed samples of an inter macroblock.
@@ -122,8 +135,9 @@ pub fn codes_nothing(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &Anal
     let quant = quant4(qp, DeadZone::Inter, max_level);
     let mut quad = [0u32; 4];
     for (q, cost) in quad.iter_mut().enumerate() {
-        for levels in quadrant_levels(src, pred, q, &quant, &ap.kernels) {
-            let c = block_cost(&levels);
+        let at = 8 * (q / 2) * 16 + 8 * (q % 2);
+        for levels in ap.kernels.sub_quant8x8(&src.y[at..], 16, &pred.y[at..], 16, &quant).0 {
+            let c = raster_cost(&levels);
             if c >= KEEP {
                 return false;
             }

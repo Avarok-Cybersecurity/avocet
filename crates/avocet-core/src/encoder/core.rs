@@ -10,6 +10,7 @@ use super::stats::FrameSummary;
 use crate::analysis::MbDecision;
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::frame::{Dpb, Picture, RefMeta, RefPicture};
+use crate::input::SourceFrame;
 use crate::kernels::Kernels;
 use crate::params::{ConfigError, Geometry, Params};
 use crate::ratecontrol::{KeyframePlanner, LowRes, RateController};
@@ -64,6 +65,12 @@ pub struct CoreEncoder {
     pub(super) prev_lowres: Option<LowRes>,
     /// Frames waiting for the anchor that follows them to be coded (B pictures).
     pub(super) reorder: Reorder,
+    /// The weighted copy of RefPicList0[0] that a weighted P picture's search reads
+    /// (storage reused from picture to picture).
+    pub(super) weighted: Option<RefPicture>,
+    /// The source of the reference planned last (its identity and samples): RefPicList0[0]
+    /// of the next P picture, which its weights are estimated against.
+    pub(super) last_ref_src: Option<(u32, Arc<SourceFrame>)>,
 }
 
 impl CoreEncoder {
@@ -87,6 +94,8 @@ impl CoreEncoder {
             keyframes: KeyframePlanner::new(&ctx.params),
             prev_lowres: None,
             reorder: Reorder::new(),
+            weighted: None,
+            last_ref_src: None,
             ctx: Arc::new(ctx),
         })
     }

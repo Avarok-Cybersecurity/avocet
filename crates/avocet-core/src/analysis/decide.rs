@@ -41,13 +41,27 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
     let lam = lambda(qp);
     let (mode16, satd16) = i16;
     let cost16 = satd16 + lam * I16X16_MB_BITS;
+    // Each search stops once it cannot be chosen: Intra_4x4 needs cost4 < cost16, and
+    // Intra_8x8 needs cost8 < cost16 and cost8 <= cost4.
     let i4 = ap
         .intra4x4
-        .then(|| luma4::encode(nb, &src.y, lam, ap.max_level, &ap.kernels));
+        .then(|| {
+            luma4::encode(
+                nb,
+                &src.y,
+                lam,
+                ap.max_level,
+                &ap.kernels,
+                search_limit(cost16, false, lam * I4X4_MB_BITS),
+            )
+        })
+        .flatten();
+    let cost4 = i4.as_ref().map_or(u32::MAX, |i4| i4.cost + lam * I4X4_MB_BITS);
+    let limit8 = search_limit(cost16, false, lam * I8X8_MB_BITS).min(search_limit(cost4, true, lam * I8X8_MB_BITS));
     let i8 = ap
         .intra8x8
-        .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels));
-    let cost4 = i4.as_ref().map_or(u32::MAX, |i4| i4.cost + lam * I4X4_MB_BITS);
+        .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels, limit8))
+        .flatten();
     let cost8 = i8.as_ref().map_or(u32::MAX, |i8| i8.cost + lam * I8X8_MB_BITS);
     let (luma_mode, luma_dc, luma, y) = match (i4, i8) {
         (_, Some(i8)) if cost8 < cost16 && cost8 <= cost4 => {
@@ -91,4 +105,11 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
             cr: ch.recon[1],
         },
     }
+}
+
+/// The running cost at which an intra search stops: the least sum of block costs whose
+/// macroblock cost (the sum plus `mb_bits`) can no longer be chosen against `bound`, which
+/// the mode must stay below or, when it wins ties (`ties`), not exceed.
+pub fn search_limit(bound: u32, ties: bool, mb_bits: u32) -> u32 {
+    bound.saturating_add(u32::from(ties)).saturating_sub(mb_bits)
 }

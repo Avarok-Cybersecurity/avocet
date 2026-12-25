@@ -5,6 +5,7 @@
 
 pub mod bins;
 pub mod cabac_decoder;
+pub mod cabac_encoder;
 pub mod cabac_tables;
 pub mod input;
 pub mod settings;

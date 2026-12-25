@@ -111,6 +111,7 @@ impl CoreEncoder {
                 sched,
                 &mut self.recon,
                 &mut self.decisions,
+                &mut self.weighted,
             );
             match self
                 .rc

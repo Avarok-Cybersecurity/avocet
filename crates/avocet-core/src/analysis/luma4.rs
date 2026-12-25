@@ -68,7 +68,16 @@ pub fn block_edges(blk: usize, rec: &[u8; 256], nb: &Neighbours) -> Edge4 {
     e
 }
 
-pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: &Kernels) -> Intra4x4 {
+/// Codes the sixteen blocks in order, or stops with `None` once the running cost reaches
+/// `limit` (every block adds a non-negative cost, so the full cost would reach it too).
+pub fn encode(
+    nb: &Neighbours,
+    src: &[u8; 256],
+    lambda: u32,
+    max_level: i32,
+    k: &Kernels,
+    limit: u32,
+) -> Option<Intra4x4> {
     let qp = nb.ctx.qp;
     let mut out = Intra4x4 {
         cost: 0,
@@ -97,6 +106,9 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], lambda: u32, max_level: i32, k: 
         out.modes[blk] = best;
         out.levels[blk] = to_scan(&levels);
         out.cost += best_cost;
+        if out.cost >= limit {
+            return None;
+        }
     }
-    out
+    Some(out)
 }

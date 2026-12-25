@@ -99,13 +99,15 @@ pub const fn level_scale8(m: usize, pos: usize) -> i32 {
 /// 8.5.13.1 for a raster 8x8 block of levels.
 pub fn scale8x8(c: &[i32; 64], qp: u8) -> [i32; 64] {
     let (m, e) = (usize::from(qp % 6), i32::from(qp / 6));
-    core::array::from_fn(|pos| {
-        if e >= 6 {
-            (c[pos] * level_scale8(m, pos)) << (e - 6)
+    let mut out = [0i32; 64];
+    for (pos, (o, &c)) in out.iter_mut().zip(c).enumerate() {
+        *o = if e >= 6 {
+            (c * level_scale8(m, pos)) << (e - 6)
         } else {
-            (c[pos] * level_scale8(m, pos) + (1 << (5 - e))) >> (6 - e)
-        }
-    })
+            (c * level_scale8(m, pos) + (1 << (5 - e))) >> (6 - e)
+        };
+    }
+    out
 }
 
 /// LevelScale4x4(m, i, j) with the flat weight 16 (no scaling matrices).

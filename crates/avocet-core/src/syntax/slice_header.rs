@@ -6,6 +6,7 @@
 
 use super::{PicParams, SeqParams};
 use crate::bitstream::BitWriter;
+use crate::inter::weight::PredWeights;
 use crate::params::{Deblock, Entropy};
 
 /// The slice types written (every slice of a picture has the same type).
@@ -32,6 +33,8 @@ pub struct SliceHeader {
     pub poc_lsb: Option<u32>,
     pub qp: u8,
     pub deblock: Deblock,
+    /// pred_weight_table() of a P slice when the PPS has weighted_pred_flag 1.
+    pub weights: PredWeights,
 }
 
 impl SliceHeader {
@@ -79,6 +82,9 @@ impl SliceHeader {
                     w.ue(u32::from(num_ref_idx_active) - 1); // num_ref_idx_l0_active_minus1
                 }
                 w.flag(false); // ref_pic_list_modification_flag_l0
+                if pps.weighted_pred {
+                    self.weights.write(w, usize::from(num_ref_idx_active));
+                }
                 w.flag(false); // adaptive_ref_pic_marking_mode_flag
             }
             SliceType::B { l0, l1 } => {

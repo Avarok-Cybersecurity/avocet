@@ -1,10 +1,10 @@
-//! pic_parameter_set_rbsp() (7.3.2.2) for CAVLC or CABAC with one slice group and no weighted
-//! prediction. pic_init_qp is the nominal QP of the rate-control mode (spec 04 §3). With the
+//! pic_parameter_set_rbsp() (7.3.2.2) for CAVLC or CABAC with one slice group, explicit
+//! weighted prediction of P slices or none, and no weighted bi-prediction. pic_init_qp is the nominal QP of the rate-control mode (spec 04 §3). With the
 //! 8x8 transform the High extension follows: transform_8x8_mode_flag, no scaling matrices,
 //! second_chroma_qp_index_offset equal to the first (as x264 writes it).
 
 use crate::bitstream::BitWriter;
-use crate::params::{Entropy, Params};
+use crate::params::{Entropy, Params, weighted_p};
 use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub struct PicParams {
     /// num_ref_idx_l0_default_active_minus1 + 1: the reference count.
     pub num_ref_idx_l0_default_active: u8,
     pub transform_8x8_mode: bool,
+    /// weighted_pred_flag: P slices carry pred_weight_table().
+    pub weighted_pred: bool,
 }
 
 impl PicParams {
@@ -25,6 +27,7 @@ impl PicParams {
             chroma_qp_index_offset: params.chroma_qp_offset,
             num_ref_idx_l0_default_active: params.refs,
             transform_8x8_mode: params.transform8x8,
+            weighted_pred: weighted_p(params),
         }
     }
 
@@ -37,7 +40,7 @@ impl PicParams {
         w.ue(0); // num_slice_groups_minus1
         w.ue(u32::from(self.num_ref_idx_l0_default_active) - 1); // num_ref_idx_l0_default_active_minus1
         w.ue(0); // num_ref_idx_l1_default_active_minus1
-        w.flag(false); // weighted_pred_flag
+        w.flag(self.weighted_pred); // weighted_pred_flag
         w.put(2, 0); // weighted_bipred_idc
         w.se(i32::from(self.pic_init_qp) - 26); // pic_init_qp_minus26
         w.se(0); // pic_init_qs_minus26
