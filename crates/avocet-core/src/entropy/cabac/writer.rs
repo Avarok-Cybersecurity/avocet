@@ -19,6 +19,7 @@ struct Coder {
 }
 
 impl BinSink for Coder {
+    #[inline]
     fn bin(&mut self, ctx: BinCtx, val: bool) {
         match ctx {
             BinCtx::Ctx(idx) => self.engine.decision(self.ctxs.state_mut(idx), val),

@@ -6,8 +6,10 @@
 //! samples are resolved by whoever codes the task, by `RefMeta::id`.
 
 use super::core::{CoreEncoder, FrameKind};
+use crate::analysis::weights::estimate;
 use crate::frame::RefMeta;
 use crate::input::SourceFrame;
+use crate::inter::weight::PredWeights;
 use crate::params::Keyint;
 use crate::ratecontrol::{FrameCost, FrameType};
 use crate::syntax::SliceType;
@@ -32,6 +34,8 @@ pub struct FrameTask {
     pub l1: Vec<RefMeta>,
     /// The reference this picture becomes once coded (none for B pictures and keyint 1).
     pub becomes: Option<RefMeta>,
+    /// The explicit weights of RefPicList0[0] (P pictures of a weighted stream; else none).
+    pub weights: PredWeights,
     pub cost: FrameCost,
     pub src: Arc<SourceFrame>,
 }
@@ -106,6 +110,7 @@ impl CoreEncoder {
             kind != FrameKind::B || !l1.is_empty(),
             "a B picture has a later reference"
         );
+        let weights = self.weights_of(kind, &src, &l0);
         let mut task = FrameTask {
             seq: self.next_seq,
             display,
@@ -117,6 +122,7 @@ impl CoreEncoder {
             l0,
             l1,
             becomes: None,
+            weights,
             cost,
             src,
         };
@@ -138,12 +144,25 @@ impl CoreEncoder {
                 self.next_ref_id = self.next_ref_id.wrapping_add(1);
                 let _ = self.dpb.insert(meta);
                 task.becomes = Some(meta);
+                self.last_ref_src = Some((meta.id, Arc::clone(&task.src)));
             }
             if kind == FrameKind::Idr {
                 self.idr_pic_id ^= 1;
             }
         }
         task
+    }
+
+    /// The weights of a `kind` picture with source `src` and RefPicList0 `l0`: estimated
+    /// from the sources (the picture's and its reference's), so planning decides them before
+    /// the reference is constructed and every driver codes the same stream.
+    fn weights_of(&self, kind: FrameKind, src: &SourceFrame, l0: &[RefMeta]) -> PredWeights {
+        if kind != FrameKind::P || !self.ctx.pps.weighted_pred {
+            return PredWeights::NONE;
+        }
+        let (id, r) = self.last_ref_src.as_ref().expect("a P picture follows a reference");
+        assert_eq!(*id, l0[0].id, "RefPicList0[0] is the reference planned last");
+        estimate(src.picture(), r.picture())
     }
 
     /// The identities of the references planning still holds (later tasks may list them).

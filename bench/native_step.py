@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wp9 import ROOT, load1, sh  # noqa: E402
 
 CLIPS = os.environ.get("WP9R3_CLIPS", "")
-OUT = os.path.join(ROOT, "bench/results/native-steps.jsonl")
+# A later round's steps may go to their own file (NATIVE_STEP_OUT).
+OUT = os.environ.get("NATIVE_STEP_OUT", os.path.join(ROOT, "bench/results/native-steps.jsonl"))
 ALL = "parkrun_720p50_300f,fourpeople_720p60_300f,pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f"
 
 

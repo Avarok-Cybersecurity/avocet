@@ -9,6 +9,7 @@ pub mod mvpred;
 pub mod refine;
 pub mod search;
 pub mod skip;
+pub mod weight;
 
 /// A luma motion vector in quarter samples (mvL0[0], mvL0[1]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -71,6 +71,9 @@ fn a_row_reads_no_reference_row_past_the_bound() {
     // Without deblocking the reconstruction is what the analysis reads; one slice, no B; a
     // search window that reaches the limit from a zero predictor.
     (p.bframes, p.deblock, p.motion.range) = (0, Deblock::Off, 128);
+    // The ramp moved by the reach is also a brightness change, which weighted prediction
+    // would model instead of the vectors this test needs.
+    p.weighted_pred = false;
     let kernels = avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
     let mut enc = CoreEncoder::new(p, kernels).expect("valid");
     let geo = *enc.geometry();
@@ -81,7 +84,16 @@ fn a_row_reads_no_reference_row_past_the_bound() {
     }
     let blank = || vec![blank_decision(); geo.mb_count()];
     let (mut recon0, mut d0) = (Picture::new(&geo), blank());
-    let _ = ctx.code(&tasks[0], QP, None, (&[], &[]), &mut Sequential, &mut recon0, &mut d0);
+    let _ = ctx.code(
+        &tasks[0],
+        QP,
+        None,
+        (&[], &[]),
+        &mut Sequential,
+        &mut recon0,
+        &mut d0,
+        &mut None,
+    );
     let meta = tasks[0].becomes.expect("the IDR picture is a reference");
     let reference = RefPicture::new(&recon0, meta.frame_num, meta.id);
     let (mut recon1, mut d1) = (Picture::new(&geo), blank());
@@ -93,6 +105,7 @@ fn a_row_reads_no_reference_row_past_the_bound() {
         &mut Sequential,
         &mut recon1,
         &mut d1,
+        &mut None,
     );
 
     let lowest = d1.iter().filter_map(down_mv).max().expect("inter macroblocks");
@@ -115,8 +128,8 @@ fn a_row_reads_no_reference_row_past_the_bound() {
         poison(&mut bad.cr, 8 * k);
         let (good_list, bad_list) = ([&reference], [&bad]);
         let (clean, dirty) = (
-            ctx.job(&tasks[1], QP, None, &good_list, &[]),
-            ctx.job(&tasks[1], QP, None, &bad_list, &[]),
+            ctx.job(&tasks[1], QP, None, &good_list, &[], None),
+            ctx.job(&tasks[1], QP, None, &bad_list, &[], None),
         );
         for addr in r * w..(r + 1) * w {
             let mb = clean.mb_ctx(0, addr);

@@ -5,6 +5,7 @@
 use super::rows::{self, Handoff};
 use super::shared::{Publisher, SharedRef};
 use avocet_core::analysis::MbDecision;
+use avocet_core::analysis::weights::weighted_copy;
 use avocet_core::bitstream::NalBuffer;
 use avocet_core::encoder::{Context, FrameSummary, FrameTask, Sequential, corner_motion};
 use avocet_core::frame::{Picture, RefPicture};
@@ -51,7 +52,14 @@ pub(crate) fn analyse(
         offsets: offsets.clone(),
     })
     .expect("the finisher");
-    let job = ctx.job(task, qp, offsets.as_deref(), &[], &[]);
+    // A weighted picture's search reads RefPicList0[0] weighted: the copy waits for the
+    // whole reference.
+    let mut weighted = None;
+    if !task.weights.is_none() {
+        l0[0].wait_complete();
+        weighted_copy(&l0[0].read(), &task.weights, &mut weighted);
+    }
+    let job = ctx.job(task, qp, offsets.as_deref(), &[], &[], weighted.as_ref());
     rows::analyse(&job, l0, scratch, analysed, to);
 }
 
@@ -68,7 +76,7 @@ pub(crate) fn finish(
     let Handoff::Start { offsets } = from.recv().expect("the analyser") else {
         panic!("rows before the start");
     };
-    let job = ctx.job(task, qp, offsets.as_deref(), &[], &[]);
+    let job = ctx.job(task, qp, offsets.as_deref(), &[], &[], None);
     let (coded, storage) = rows::finish(&job, from, storage, publisher.as_mut());
     let spare = publisher.map(|p| {
         let col = (ctx.params().bframes > 0).then(|| storage.settled.iter().map(corner_motion));
@@ -103,6 +111,7 @@ pub(crate) fn code_b(ctx: &Context, task: &FrameTask, qp: u8, lists: &Lists, mut
         &mut Sequential,
         recon,
         settled,
+        &mut None,
     );
     Coded {
         nals,

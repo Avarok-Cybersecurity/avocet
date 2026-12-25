@@ -26,7 +26,7 @@ pub use params::{
 };
 pub use presets::{PRESETS, Preset, PresetRow};
 pub use presets::{X264_DEFAULT_ANNEXB, X264_DEFAULT_CRF, X264_DEFAULT_FPS, X264_DEFAULT_PRESET};
-pub use profile::Profile;
+pub use profile::{Profile, weighted_p};
 pub use rate::{Aq, Crf, RateControl, RcKnobs, Vbv, VbvInit};
 pub use resolve::{Resolved, level_of, resolve};
 pub use settings::{DeblockSetting, KeyintSetting, MeMethod, Partitions, ProfileCap, Settings, TuneSet};

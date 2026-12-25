@@ -21,6 +21,9 @@ use crate::ratecontrol::MIN_LOSSY_QP;
 use crate::syntax::{PicParams, SeqParams, SliceHeader, SliceType};
 use alloc::vec::Vec;
 
+/// The most references a list holds (num_ref_idx_active_minus1 is at most 15).
+const MAX_REFS: usize = 16;
+
 /// Everything the parts of one picture read: parameters, source, references, the slice QP
 /// with the AQ offsets, the slice layout and header fields.
 #[derive(Debug)]
@@ -33,6 +36,8 @@ pub struct PictureJob<'a> {
     /// RefPicList1 (B pictures; empty otherwise) and the co-located motion of its first
     /// picture, by macroblock address.
     pub(super) inter1: InterParams<'a>,
+    /// The weighted copy of RefPicList0[0] the search reads, where the slice weights it.
+    pub(super) weighted: Option<&'a RefPicture>,
     pub(super) col: &'a [[BlockMotion; 4]],
     pub(super) poc_lsb: Option<u32>,
     pub(super) src: &'a SourceFrame,
@@ -110,10 +115,29 @@ impl PictureJob<'_> {
     ) -> MbOutcome {
         let nb = Neighbours::gather(recon, before, ctx);
         let mb = source_mb(self.src.picture(), ctx);
+        assert_eq!(
+            self.weighted.is_some(),
+            !self.inter.weights.is_none(),
+            "a weighted slice's search reads the weighted copy"
+        );
+        let mut lent: [&RefPicture; MAX_REFS];
+        let search = match self.weighted {
+            None => l0,
+            Some(w) => {
+                lent = [w; MAX_REFS];
+                lent[1..l0.len()].copy_from_slice(&l0[1..]);
+                &lent[..l0.len()]
+            }
+        };
         let (inter, inter1) = (
-            InterParams { refs: l0, ..self.inter },
+            InterParams {
+                refs: l0,
+                search,
+                ..self.inter
+            },
             InterParams {
                 refs: l1,
+                search: l1,
                 ..self.inter1
             },
         );
@@ -165,6 +189,7 @@ impl PictureJob<'_> {
             poc_lsb: self.poc_lsb,
             qp: self.qp,
             deblock: self.deblock,
+            weights: self.inter.weights,
         };
         SliceCoder::new(self.slices[si], si, &header, self.sps, self.pps)
     }

@@ -182,7 +182,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | Q35 | deblock offsets | slice_alpha/beta_offset_div2 from `--deblock` | same | same | `cli::deblock_clamp` |
 | Q36 | slice boundaries | first_mb at even row splits (0, 2040, 4080, 6120 at 1080p/4) | same | same | `quirk::slice_layout_matches` |
 | Q37 | zerolatency with threads | slices = threads | no slices added | differs: deterministic | `api::r04_preset_rows` |
-| Q38 | weighted prediction | weightp ≥ 1 from superfast | weighted_pred_flag 0 | differs: tool absent | `quirk::no_weighted_pred` |
+| Q38 | weighted prediction | weightp ≥ 1 from superfast | explicit weights for RefPicList0[0] (luma and chroma) in P slices at every preset, where the stream is Main or more anyway (never in Constrained Baseline); off under `--profile baseline` and `--tune fastdecode` | differs: avocet's own weight estimate; no weighted bi-prediction | `conformance::weighted_fades_decode_bit_exact` |
 | Q39 | chroma_qp_index_offset | −2 when psy is on | 0 unless `--chroma-qp-offset` | differs: no psy | `quirk::chroma_qp_offset_default` |
 | Q40 | auto traits | `!Send`, `!Sync` | `Send` (some `Sync`) | differs: superset | `api::auto_traits` |
 | Q41 | library logging | `[info]`/`[error]` to stderr | silent library | differs: no output | `api::library_is_silent` |

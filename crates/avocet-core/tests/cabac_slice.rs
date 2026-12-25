@@ -5,6 +5,8 @@
 
 mod common;
 
+use avocet_core::inter::weight::PredWeights;
+
 use avocet_core::bitstream::{BitWriter, NalUnitType};
 use avocet_core::encoder::{CoreEncoder, FrameKind};
 use avocet_core::entropy::EntropyWriter;
@@ -85,6 +87,7 @@ fn slice_data_starts_after_cabac_alignment_one_bits() {
         poc_lsb: None,
         qp: out.qp,
         deblock: params.deblock,
+        weights: PredWeights::NONE,
     };
     let mut bits = BitWriter::new();
     header.write(&mut bits, enc.seq_params(), &PicParams::derive(&params));
