@@ -3,7 +3,7 @@
 
   bench/ci/report.py <results dir> [--runner R ...]
 
-Reads ci-<suite>-<mode>-<group>-<runner>.jsonl in the directory (a downloaded artifact set works as well
+Reads ci-<suite>-<mode>-<group>-<runner>.jsonl (or .jsonl.gz, as stored in bench/results) in the directory (a downloaded artifact set works as well
 as the workflow's own). Prints the baseline table across runners first, then per runner and mode
 the hull-1t, hull-wasm and mt tables (bench/ci/tables.py), the driver overhead, wasm-mt, and a
 per-clip verdict. The bar: avocet faster than x264 at equal quality in BOTH like-for-like modes,
@@ -25,8 +25,8 @@ BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 16),
 
 
 def runners_in(results):
-    pattern = re.compile(rf"^ci-({'|'.join(SUITES)})-({'|'.join(c.MODES)})-({'|'.join(c.GROUPS)})-(.+)\.jsonl$")
-    return sorted({m.group(4) for f in glob.glob(os.path.join(results, "ci-*.jsonl"))
+    pattern = re.compile(rf"^ci-({'|'.join(SUITES)})-({'|'.join(c.MODES)})-({'|'.join(c.GROUPS)})-(.+)\.jsonl(\.gz)?$")
+    return sorted({m.group(4) for f in glob.glob(os.path.join(results, "ci-*.jsonl*"))
                    if (m := pattern.match(os.path.basename(f)))})
 
 

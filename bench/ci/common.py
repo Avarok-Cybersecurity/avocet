@@ -11,7 +11,7 @@ Environment (all required where used; nothing is defaulted):
 Lines go to bench/results/ci-<suite>-<mode>-<group>-<runner>.jsonl (BENCH_RESULTS names another directory).
 """
 
-import hashlib, json, os, re, statistics, subprocess, sys, time
+import gzip, hashlib, json, os, re, statistics, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from wp9 import DRIVER, ROOT, quality, sh, y4m_info  # noqa: E402,F401
@@ -97,11 +97,19 @@ def read(suite, runner=None, mode_name=None, group_name=None):
     """The suite's lines: of one group, or (group_name "all") of every group's file."""
     out = []
     for g in (GROUPS if group_name == "all" else [group_name]):
-        path = result_path(suite, runner, mode_name, g)
-        if os.path.exists(path):
-            with open(path) as f:
-                out += [json.loads(l) for l in f if l.strip()]
+        out += read_file(result_path(suite, runner, mode_name, g))
     return out
+
+
+def read_file(path):
+    """A result file's lines, from path or its gzip copy path.gz (stored results); both is an error."""
+    there = [p for p in (path, path + ".gz") if os.path.exists(p)]
+    if len(there) > 1:
+        sys.exit(f"{path}: both plain and .gz copies exist; keep one")
+    if not there:
+        return []
+    with (gzip.open(there[0], "rt") if there[0].endswith(".gz") else open(there[0])) as f:
+        return [json.loads(l) for l in f if l.strip()]
 
 
 def sha256(path):
