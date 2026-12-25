@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] Clean room: I did not consult the source of x264, FFmpeg's codecs or any other GPL/LGPL codec for this change; inputs were `docs/spec/`, the H.264 standard and permissive projects' documentation
+- [ ] Clean room: I did not consult the source of x264, FFmpeg's codecs or any other GPL/LGPL codec for this change and copied no such code; inputs were `docs/spec/`, `docs/design/` (whose macroblock pipeline and threading design drew on design notes written from a reading of x264's source, as `NOTICE` says), the H.264 standard and permissive projects' documentation
 - [ ] `cargo fmt --all -- --check` passes
 - [ ] `cargo clippy --workspace --all-targets --all-features -- -D warnings` passes
 - [ ] `cargo test --workspace --all-features` passes, including conformance (FFmpeg and OpenH264 decode bit-exactly)

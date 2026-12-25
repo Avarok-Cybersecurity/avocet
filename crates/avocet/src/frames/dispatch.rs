@@ -21,31 +21,39 @@ impl Frames {
             Arc::clone(r)
         };
         let lists: Lists = (task.l0.iter().map(find).collect(), task.l1.iter().map(find).collect());
-        let mb_rows = self.ctx.geometry().mb_height();
+        let geo = *self.ctx.geometry();
+        // Storage the spares cannot give is built on the workers, not here (design 23b step
+        // 3): only the shared reference's (zeroed, untouched) and the output picture's.
         let publisher = task.becomes.map(|meta| {
-            let shared = SharedRef::new(meta, self.ref_storage(), mb_rows);
+            let shared = SharedRef::new(meta, self.ref_storage(), geo.mb_height());
             self.refs.push(Arc::clone(&shared));
-            Publisher::new(shared, self.ref_storage())
+            (shared, self.spare_refs.pop())
         });
-        let storage = self.spare.pop().unwrap_or_else(|| self.new_storage(core));
+        let storage = self.spare.pop();
+        let recon = storage.is_none().then(|| core.picture());
         let (tx, rx) = sync_channel(1);
         let ctx = Arc::clone(&self.ctx);
         if task.l1.is_empty() {
-            let Storage {
-                recon,
-                scratch,
-                analysed,
-                settled,
-            } = storage;
+            let parts = storage.map(|s| (s.scratch, s.analysed, s.recon, s.settled));
+            let (mine, theirs) = match parts {
+                Some((scratch, analysed, recon, settled)) => (Some((scratch, analysed)), Some((recon, settled))),
+                None => (None, None),
+            };
             let (rows_tx, rows_rx) = channel();
             let (a_ctx, a_task) = (Arc::clone(&ctx), task.clone());
             // The analyser first: the finisher waits for it (workers.rs).
             self.workers.spawn(move || {
-                code::analyse(&a_ctx, &a_task, qp, &lists.0, (scratch, analysed), &rows_tx);
+                let own = mine.unwrap_or_else(|| (Picture::new(&geo), vec![blank_decision(); geo.mb_count()]));
+                code::analyse(&a_ctx, &a_task, qp, &lists.0, own, &rows_tx);
             });
             let job_task = task.clone();
             self.workers.spawn(move || {
-                let coded = code::finish(&ctx, &job_task, qp, &rows_rx, publisher, (recon, settled));
+                let (w, h) = (16 * geo.mb_width(), 16 * geo.mb_height());
+                let publisher = publisher
+                    .map(|(shared, local)| Publisher::new(shared, local.unwrap_or_else(|| RefPicture::blank(w, h))));
+                let own =
+                    theirs.unwrap_or_else(|| (recon.expect("output storage"), vec![blank_decision(); geo.mb_count()]));
+                let coded = code::finish(&ctx, &job_task, qp, &rows_rx, publisher, own);
                 let _ = tx.send(coded);
             });
         } else {
@@ -57,6 +65,7 @@ impl Frames {
             let later = Arc::clone(lists.1.first().expect("a B picture has RefPicList1"));
             later.when_complete(move || {
                 spawner.spawn(move || {
+                    let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
                     let _ = tx.send(code::code_b(&ctx, &job_task, qp, &lists, storage));
                 });
             });
@@ -66,18 +75,8 @@ impl Frames {
     }
 
     fn ref_storage(&mut self) -> RefPicture {
-        self.spare_refs
-            .pop()
-            .unwrap_or_else(|| RefPicture::new(&Picture::new(self.ctx.geometry()), 0, 0))
-    }
-
-    fn new_storage(&self, core: &mut CoreEncoder) -> Storage {
-        let n = self.ctx.geometry().mb_count();
-        Storage {
-            recon: core.picture(),
-            scratch: Picture::new(self.ctx.geometry()),
-            analysed: vec![blank_decision(); n],
-            settled: vec![blank_decision(); n],
-        }
+        let geo = self.ctx.geometry();
+        let (w, h) = (16 * geo.mb_width(), 16 * geo.mb_height());
+        self.spare_refs.pop().unwrap_or_else(|| RefPicture::blank(w, h))
     }
 }

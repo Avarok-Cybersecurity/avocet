@@ -7,11 +7,9 @@
 use crate::colorspace::{Encoding, Modifier};
 use crate::data::Data;
 use crate::error::{Error, Result};
-use crate::ext::{ConfigError, Threads};
-use crate::frames::Frames;
+use crate::ext::ConfigError;
 use crate::image::Image;
 use crate::picture::Picture;
-use crate::pool::Pool;
 use crate::ready::{Ready, ready_of};
 use crate::setup::Setup;
 use crate::times::Times;
@@ -22,6 +20,9 @@ use avocet_core::params::Resolved;
 use std::collections::VecDeque;
 
 mod reconstruction;
+mod threading;
+
+use threading::Threading;
 
 #[derive(Debug)]
 pub struct Encoder {
@@ -74,7 +75,7 @@ impl Encoder {
         };
         let core = CoreEncoder::new(resolved.params, kernels, recon).map_err(ConfigError::Core)?;
         let zero_latency = setup.settings.tune.zerolatency;
-        let threads = Threading::of(&core, thread_count(setup.threads), zero_latency);
+        let threads = Threading::of(&core, setup.threads, zero_latency);
         Ok(Encoder {
             core,
             encoding,
@@ -120,15 +121,12 @@ impl Encoder {
         let planes = image.check().map_err(|_| Error)?;
         let flip = self.encoding.has_modifier(Modifier::VerticalFlip);
         let geo = *self.core.geometry();
-        let src = SourceFrame::convert(&geo, self.layout, flip, &planes).map_err(|_| Error)?;
+        let storage = self.core.source_storage();
+        let src = SourceFrame::convert_into(storage, &geo, self.layout, flip, &planes).map_err(|_| Error)?;
         self.times.given(pts);
         let (times, ready, stats_of) = (&mut self.times, &mut self.ready, (geo, self.psnr, self.ssim));
         let mut take = |o: Output<'_>| ready.push_back(ready_of(o, times, stats_of));
-        match &mut self.threads {
-            Threading::Frames(f) => f.push(&mut self.core, src, &mut take),
-            Threading::Pool(pool) => self.core.push_with(src, pool, &mut take),
-            Threading::One => self.core.push(src, &mut take),
-        }
+        self.threads.push(&mut self.core, src, &mut take);
         Ok(self.next_out(pts))
     }
 
@@ -163,11 +161,7 @@ impl Encoder {
         let geo = *self.core.geometry();
         let (times, ready, stats_of) = (&mut self.times, &mut self.ready, (geo, self.psnr, self.ssim));
         let mut take = |o: Output<'_>| ready.push_back(ready_of(o, times, stats_of));
-        match &mut self.threads {
-            Threading::Frames(f) => f.flush(&mut self.core, &mut take),
-            Threading::Pool(pool) => self.core.flush_with(pool, &mut take),
-            Threading::One => self.core.flush(&mut take),
-        }
+        self.threads.flush(&mut self.core, &mut take);
         Flush { encoder: self }
     }
 
@@ -183,35 +177,18 @@ impl Encoder {
         self.encoding
     }
 
+    /// The row trace so far (feature `trace`, `crate::trace`): per macroblock row the
+    /// thread-CPU time of its analysis and entropy coding, per picture its deblocking and
+    /// half-sample planes, per frame its lookahead. Empty unless the encoder runs on one
+    /// thread.
+    #[cfg(all(feature = "trace", unix))]
+    pub fn row_trace(&self) -> &[crate::trace::RowSample] {
+        self.threads.row_trace()
+    }
+
     fn frame_out(&self, nals: NalBuffer) -> NalBuffer {
         if self.annexb { nals } else { nals.to_length_prefixed() }
     }
-}
-
-#[derive(Debug)]
-enum Threading {
-    One,
-    Frames(Frames),
-    Pool(Pool),
-}
-
-impl Threading {
-    /// Frame threads, unless pictures go one at a time: with a VBV, where each waits for the
-    /// one before (rate-control lag 0), and with zerolatency, where `encode` returns its own
-    /// frame (frame threads would hold frames back, as x264's do; zerolatency turns them
-    /// off there too). Then the threads work inside each picture.
-    fn of(core: &CoreEncoder, threads: usize, zero_latency: bool) -> Threading {
-        match (threads, core.rate_lag(), zero_latency) {
-            (1, _, _) => Threading::One,
-            (n, Some(0), _) | (n, _, true) => Threading::Pool(Pool::new(n)),
-            (n, _, false) => Threading::Frames(Frames::new(core, n)),
-        }
-    }
-}
-
-/// `Threads::count` on this machine (1 hardware thread if it cannot tell).
-fn thread_count(threads: Threads) -> usize {
-    threads.count(std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// Releases the encoder (x264 0.5 closes its C handle here; avocet owns only memory).
@@ -232,5 +209,11 @@ impl Flush {
             return None;
         }
         Some(Ok(self.encoder.next_out(0)))
+    }
+
+    /// The whole row trace (`Encoder::row_trace`), the flushed pictures included.
+    #[cfg(all(feature = "trace", unix))]
+    pub fn row_trace(&self) -> &[crate::trace::RowSample] {
+        self.encoder.row_trace()
     }
 }

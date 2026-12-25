@@ -82,7 +82,8 @@ impl Schedule for Pool {
         coded.into_iter().map(|(_, c)| c).collect()
     }
 
-    fn half_planes(&mut self, r: &mut RefPicture) {
+    /// Bands on threads, each with its own intermediate rows; `_scratch` is not used.
+    fn half_planes(&mut self, r: &mut RefPicture, _scratch: &mut Vec<i16>) {
         halfpel::run(r, self.threads);
     }
 

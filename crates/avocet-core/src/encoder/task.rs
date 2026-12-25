@@ -144,7 +144,9 @@ impl CoreEncoder {
                 self.next_ref_id = self.next_ref_id.wrapping_add(1);
                 let _ = self.dpb.insert(meta);
                 task.becomes = Some(meta);
-                self.last_ref_src = Some((meta.id, Arc::clone(&task.src)));
+                if let Some((_, old)) = self.last_ref_src.replace((meta.id, Arc::clone(&task.src))) {
+                    self.recycle_source(old);
+                }
             }
             if kind == FrameKind::Idr {
                 self.idr_pic_id ^= 1;

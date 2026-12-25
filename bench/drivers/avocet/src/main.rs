@@ -14,6 +14,7 @@
 
 use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
+mod trace_out;
 mod y4m;
 
 use std::fs::File;
@@ -178,9 +179,15 @@ fn main() {
     while let Some(r) = flush.next() {
         let (data, pic) = r.unwrap_or_else(|e| fail(&format!("flush: {e:?}")));
         put(data.entirety());
-        tail.push((pic.pts(), recon.as_ref().map(|_| flush.reconstruction().expect("requested").to_i420())));
+        tail.push((
+            pic.pts(),
+            recon
+                .as_ref()
+                .map(|_| flush.reconstruction().expect("requested").to_i420()),
+        ));
     }
     encode_s += t.elapsed().as_secs_f64();
+    trace_out::write_trace(&flush);
     if let Some(r) = recon.as_mut() {
         tail.into_iter().for_each(|(pts, pic)| r.add(pts, pic.expect("kept")));
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");

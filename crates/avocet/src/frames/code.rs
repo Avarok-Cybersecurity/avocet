@@ -7,8 +7,9 @@ use super::shared::{Publisher, SharedRef};
 use avocet_core::analysis::MbDecision;
 use avocet_core::analysis::weights::weighted_copy;
 use avocet_core::bitstream::NalBuffer;
-use avocet_core::encoder::{Context, FrameSummary, FrameTask, Sequential, corner_motion};
+use avocet_core::encoder::{Context, FrameSummary, FrameTask, Sequential, blank_decision, corner_motion};
 use avocet_core::frame::{Picture, RefPicture};
+use avocet_core::params::Geometry;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, RwLockReadGuard};
 
@@ -22,6 +23,19 @@ pub(crate) struct Storage {
     /// The records as analysed, and as settled (both one per macroblock).
     pub analysed: Vec<MbDecision>,
     pub settled: Vec<MbDecision>,
+}
+
+impl Storage {
+    /// New storage around the output picture `recon` (on the thread that first needs it).
+    pub fn new(geo: &Geometry, recon: Picture) -> Storage {
+        let n = geo.mb_count();
+        Storage {
+            recon,
+            scratch: Picture::new(geo),
+            analysed: vec![blank_decision(); n],
+            settled: vec![blank_decision(); n],
+        }
+    }
 }
 
 /// A coded picture and the storage it used.
