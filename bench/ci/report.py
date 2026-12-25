@@ -95,7 +95,7 @@ def runner_report(runner, problems, cells):
             out += rows[:1] + envs + rows[1:]
             if suite == "hull-1t":
                 out += t.x264_table(mode, sweep, times)
-                out += t.off_target_note(sweep)
+                out += t.bracket_note(sweep)
             if suite == "mt":
                 out += t.thread_cap_table(times)
     drv = [l for l in c.read("driver", runner, "default", "all") if l.get("kind") == "overhead"]

@@ -14,13 +14,16 @@ curve for the hull. Per clip,
 
 avocet's stream is the same at every thread count (design 20.1): each must equal the one-thread
 sweep's. x264's frame threads change its stream slightly, so a differing x264 stream is scored
-once (one libvmaf pass) and the report moves it to the target bitrate (bench/ci/quality.py).
+once (one libvmaf pass) and the report moves it to the target bitrate (bench/ci/quality.py). A
+cell whose target lies inside a rate jump is timed at both bracketing CRFs (bench/ci/timing.py).
 """
 
 import argparse, os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bracket  # noqa: E402
 import common as c  # noqa: E402
+import timing  # noqa: E402
 
 SUITE = "mt"
 THREADS = [1, 4, 16, "auto"]
@@ -36,32 +39,33 @@ def main():
         for clip in c.selected(a):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
-            ref = {cell: c.matched(sweep, cell[0], clip, cell[1]) for cell in cells}
+            target = c.TARGETS[clip]
+            ref = {cell: c.timing_points(sweep, cell[0], clip, cell[1]) for cell in cells}
             keys = [(t, cell) for t in settings for cell in cells]
             fps = {k: [] for k in keys}
             loads = {k: [] for k in keys}
-            seen = {}
+            seen, weights = {}, {}
             c.warm_up(path, ref, stream)
             for _ in range(c.rounds(a)):
                 for t, (encoder, preset) in keys:
                     k = (t, (encoder, preset))
                     loads[k].append(c.load1())
-                    fps[k].append(c.encode(encoder, path, preset, ref[(encoder, preset)]["crf"], t, stream))
-                    digest, size = c.sha256(stream), os.path.getsize(stream)
+                    done = c.encode_points(encoder, path, preset, ref[(encoder, preset)], t, stream)
+                    figures, weights[k] = timing.at_target(done, clip_fps, target, peak=(2,))
+                    fps[k].append(figures)
                     if k not in seen:
-                        seen[k] = {"sha256": digest, "bytes": size, "kbps": c.kbps_of(size, c.FRAMES, clip_fps),
-                                   "same_every_round": True}
-                        if encoder == "x264" and digest != ref[(encoder, preset)]["sha256"]:
-                            seen[k]["quality"] = c.score(stream, path, tmp)
-                    seen[k]["same_every_round"] &= digest == seen[k]["sha256"]
+                        seen[k] = timing.record(encoder, done, ref[(encoder, preset)], clip_fps, target, path, tmp)
+                    seen[k]["same_every_round"] &= timing.same(seen[k], done)
             for (t, (encoder, preset)), runs in fps.items():
                 s = seen[(t, (encoder, preset))]
+                pts = ref[(encoder, preset)]
                 line = c.emit(SUITE, {
                     "kind": "time", "cell": f"{encoder}-native-t{t}", "encoder": encoder, "runtime": "native",
                     "threads": t, "cores": os.cpu_count(), "clip": clip, "frames": c.FRAMES, "preset": preset,
-                    "crf": ref[(encoder, preset)]["crf"], **c.speeds(runs),
+                    "crf": pts[0]["crf"], **c.speeds(runs), **bracket.fields(pts, weights[(t, (encoder, preset))]),
                     "bytes": s["bytes"], "sha256": s["sha256"], "kbps": s["kbps"],
-                    "same_stream_as_sweep": s["sha256"] == ref[(encoder, preset)]["sha256"],
+                    **({"stream_kbps": s["stream_kbps"]} if "stream_kbps" in s else {}),
+                    "same_stream_as_sweep": s["same_as_sweep"],
                     "same_stream_every_round": s["same_every_round"],
                     **({"quality": s["quality"]} if "quality" in s else {}),
                     "load1": loads[(t, (encoder, preset))], "load1_after": c.load1()})
