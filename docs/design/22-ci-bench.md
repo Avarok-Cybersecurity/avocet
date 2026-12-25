@@ -1,0 +1,187 @@
+# 22. Benchmarks on GitHub-hosted runners
+
+The speed figures in chapters 16 to 20 were measured on one desktop machine (an Apple M3 Max)
+that other work shared. This chapter describes the workflow that measures the same thing on
+GitHub-hosted runners, where anyone can rerun it: `.github/workflows/bench.yml` and the
+scripts in `bench/ci/`.
+
+## 22.1 What runs
+
+| Suite | Job | What it measures |
+|---|---|---|
+| hull-1t | `hull-1t <mode> <group> (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
+| hull-wasm | `hull-wasm <node\|chromium> <group> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
+| mt | `mt <mode> <group> (<runner>)` | Native threads: 1, 4 and 16 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
+| wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
+
+Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
+`macos-15` (arm64, 3 vCPU; NEON). Each suite is one job per runner (hull-wasm one per runner and
+runtime). The quality sweep runs once per runner, in the hull-1t job; the other jobs download it.
+
+Triggers: `workflow_dispatch` (inputs: the suites and the rounds), and a push to a branch named
+`bench/**`, so the workflow can run on any commit before it is on `main`. Pull requests and
+pushes to `main` do not run it. A branch whose name contains `smoke` runs one clip
+per group (marked `smoke` in `bench/ci/clips.json`) and one round, to check the workflow itself;
+its numbers are not results.
+
+## 22.2 Method
+
+The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the report imports):
+
+- **Clips.** The 120-frame cuts of the clips in `bench/ci/clips.json` (docs/bench/clips.md:
+  sources, licences, targets, the held-out subset): spec 07's four, screen content, talking heads,
+  POV sport and one 4K clip. Each cut is the source's y4m header and the frames used, fetched with
+  HTTP range requests from media.xiph.org (`bench/ci/fetch_clips.py`, spec 07's method), checked
+  against its SHA-256 in the list and cached. Clips run in groups (spec07, wide, 4k), one set of
+  jobs per group, so no job runs long; held-out clips are reported in their own table.
+- **Sweeps on the runner.** Both encoders are swept on each runner: the runner's x264 is not the
+  one earlier chapters used. Per clip and preset, the CRF within 2 % of the clip's target bitrate
+  (bisected), then three points (CRF and CRF -/+ 3), each scored by one libvmaf pass (PSNR-Y,
+  VMAF, SSIM). avocet's matched stream must decode in FFmpeg to avocet's reconstruction.
+- **Quality at the target** is the sweep's three points interpolated linearly in log bitrate.
+- **The hull ratio** is avocet's speed over x264's speed at avocet's quality plus the tolerance
+  (0.1 dB PSNR-Y, 0.5 VMAF), interpolated along x264's preset curve; the slower of the PSNR-Y
+  and VMAF bounds applies. "<uf" marks an avocet row below x264 ultrafast's quality (an upper
+  bound, never a pass); ">" a row above x264 faster's (a lower bound).
+- **Streams.** Every timed avocet stream, native at any thread count and wasm, must equal the
+  one-thread sweep's (SHA-256); the report fails otherwise. x264's stream changes with frame
+  threads, and ffmpeg.wasm's libx264 is another x264 build than the runner's CLI: such a stream
+  is scored once and moved to the target bitrate along the CLI sweep's local slope
+  (`bench/ci/quality.py`); the report prints how far its bitrate was from the target.
+
+### Like-for-like modes
+
+Each encoder's preset defaults are not like for like: x264 ultrafast turns adaptive quantisation
+(AQ) off and the faster presets turn it on, and AQ trades PSNR for perceived quality. So every
+suite runs in three modes (`bench/ci/common.py` `MODES`; one job per mode), each with its own
+sweep, and a clip counts as **won** only if avocet is faster at equal quality in both judged modes,
+with the same preset:
+
+| Mode | x264 | avocet | Judged on |
+|---|---|---|---|
+| aq | `--aq-mode 1` (also where the preset's default is 0) | `--aq-mode 1` | VMAF and XPSNR-Y (FFmpeg's `xpsnr` filter, luma) |
+| psnr | `--tune psnr` (AQ and psy off) | `--aq-mode 0` | PSNR-Y |
+| default | preset defaults | preset defaults | PSNR-Y and VMAF; a reference, never counted alone |
+
+Turning AQ off is never banked as a speed win by itself: the psnr mode turns it off on both sides
+and judges on the metric AQ costs. wasm runs every mode the tree's harness can express
+(`bench/ci/common.py` `wasm_modes`): a wasm package with AQ options (`bench/wasm/cell.mjs`
+`aq-mode=N`) runs all three, with FFmpeg's `-aq-mode` and `-tune psnr` for ffmpeg.wasm's libx264;
+an older package runs the default mode only.
+
+### Uncertainty
+
+Short 120-frame clips leave a lot to quality noise alone. Every ratio carries a band
+(`bench/ci/quality.py` `band`): avocet's quality is taken one tolerance lower and higher (0.1 dB
+PSNR-Y or XPSNR-Y, 0.5 VMAF), which moves the x264 speed it is compared with along x264's preset
+curve (this covers the hull interpolation and per-clip quality jitter), and the cell's timing
+spread (half the interquartile range of its rounds, avocet's cell and the noisiest x264 cell) is
+applied in the unfavourable and favourable directions. A ratio whose band straddles 1.0 is not a
+win or a loss that this run can tell apart.
+
+## 22.3 Fairness
+
+- **Same runner, one job.** Within a suite, avocet and x264 run on the same machine in the same
+  job, so a slow or fast runner moves both. Ratios are comparable across runs; absolute fps are
+  only comparable within one job.
+- **Interleaved.** Each round visits every cell once, avocet and x264 alternating (avocet
+  ultrafast, x264 ultrafast, avocet superfast, ...). A noisy minute hits neighbouring cells of
+  both encoders rather than one encoder's whole column.
+- **Medians.** Five rounds by default (`rounds`); the figure is the median. Every line keeps the
+  individual runs and the load average before each.
+- **What is timed: one clock for both encoders.** Chapters 16 to 20 divided avocet's encode-loop
+  fps (its bench driver times only `Encoder::encode` over frames already in memory) by x264's
+  self-reported fps, which includes reading and parsing the y4m. Those are two different clocks,
+  and the difference favours avocet by a few percent at ultrafast, where encoding is cheapest
+  next to input. Here both native encoders are timed by the same external wall clock: the
+  benchmark script's `time.perf_counter()` from process start to exit, with the input already in
+  RAM (Linux: a copy in tmpfs, `/dev/shm`; macOS: a 2 GiB RAM disk made with `hdiutil attach
+  -nomount ram://`, recorded per line as `input`). Each process therefore pays for its own start,
+  input reading (avocet reads the whole clip into memory before its loop; x264 streams it) and
+  output writing; neither pays for storage. That wall-clock figure is the result. Each encoder's
+  own figure is kept too (`fps`: x264's self-reported, avocet's encode loop), and the report shows
+  the ratio by that old method beside the new one, so the earlier chapters' figures can be compared.
+  Before a clip's rounds each encoder runs one discarded encode, so neither pays for a cold binary
+  or a cold clip in its first timed cell (the first smoke run had one such outlier). Measured on
+  the smoke runs, a process costs avocet 0.07 to 0.18 s outside its encode loop (startup, reading
+  the whole clip into memory and copying each frame before encoding) and x264 0.01 to 0.02 s
+  outside its own timer (it streams the y4m while it encodes). At 120 frames that is most of the
+  gap between the two ratios; it is a cost of the bench driver's input handling, not of the
+  encoder library. Those figures are for the driver as it was, reading the whole clip before its
+  loop. The driver now streams its input as x264 does: one frame read into a reused buffer,
+  encoded, its NAL units written at once (`bench/drivers/avocet/src/y4m.rs`). The hull-1t job
+  builds the whole-clip driver it replaced (main at `2dc1f54`) beside it and requires
+  byte-identical streams for every preset at one and four threads, and identical reconstructions
+  at one thread (`bench/ci/driver_identity.py`). It also times both drivers' overhead outside the
+  encode loop, interleaved; the report prints that per runner (before/after in 22.7).
+- **wasm clock.** In wasm both encoders are timed in-process by `performance.now()`: avocet from
+  `createEncoder` to `flush` over frames in memory, ffmpeg.wasm around one `exec()` with the y4m
+  already in its in-memory file system (its parsing inside the span). Both inputs are in memory;
+  one warm-up encode per process or page is discarded.
+- **Builds.** avocet: release, the driver's profile (opt-level 3, fat LTO, one codegen unit, panic
+  abort; recorded per line with the target features rustc enables), no `RUSTFLAGS`
+  and no `-C target-cpu=native`; its SIMD kernels are chosen at run time (AVX2/SSE4.1 detected on
+  x86_64, NEON on aarch64). x264: the distribution's package on Ubuntu and Homebrew's on macOS,
+  both built with their assembly and run-time CPU detection (`x264 --version`'s build line is
+  recorded). Neither side is tuned to the runner.
+- **Recorded with every line:** CPU model, logical cores, ISA flags, OS and runner image, rustc,
+  avocet's commit and build, x264's version and build line, FFmpeg's version and source, Node,
+  Playwright and Chromium, and ffmpeg.wasm's version.
+
+## 22.4 What hosted runners do and do not represent
+
+- They are virtual machines on shared hosts. Neighbours on the same host can take memory
+  bandwidth and cache, and each job may land on a different CPU model: the first run's three
+  Ubuntu jobs got an AMD EPYC 9V45, an AMD EPYC 7763 and an Intel Xeon Platinum 8573C. The model
+  is recorded per line and printed per suite. Ratios are therefore read within a suite (one job,
+  one machine), never across suites or runs. That noise is why the cells are interleaved and medians taken, and why a
+  difference of a few percent between two runs is not a finding.
+- 4 vCPU (Ubuntu) and 3 vCPU (macOS) are far from a desktop's 12 to 16 cores. Thread scaling
+  stops early here, and automatic thread counts that suit a desktop can oversubscribe a runner;
+  the mt suite's scaling table is how avocet's automatic thread cap is checked on small machines.
+  The 4 and 16 threads run anyway: 16 oversubscribes both runners, 4 oversubscribes macos-15
+  (3 vCPU) and is the in-capacity multi-thread cell on ubuntu-24.04 (4 vCPU). The report marks
+  oversubscribed cells, and the before/after comparison does not count 16 threads towards the bar. Larger hosted runners were
+  probed (December 2026): the organisation has no larger Linux runners configured
+  (`ubuntu-24.04-8-core` and `ubuntu-latest-8-cores` only queue), and `macos-15-large` /
+  `macos-15-xlarge` were refused for the account's billing limit, so the standard runners are used.
+- vCPUs on x86 runners are usually hyper-threads, so N threads on N vCPUs can mean two threads per
+  physical core.
+- The numbers differ from the M3 Max figures of chapters 16 to 20: another CPU (x86_64 with AVX2
+  on Ubuntu, an older Apple core on macOS), another x264 build and version, and fewer cores. The
+  ratios at equal quality are what to compare; the absolute fps are not.
+
+## 22.5 Tools, pinned
+
+| Tool | Where it comes from |
+|---|---|
+| x264 | Ubuntu 24.04's `x264` package / Homebrew's `x264` (version recorded) |
+| FFmpeg with libvmaf and xpsnr | Linux: a static FFmpeg n9.1 build from BtbN FFmpeg-Builds (a month-end autobuild, which that project keeps; URL and SHA-256 pinned in `bench/ci/install-tools.sh`), since Ubuntu's `ffmpeg` has no libvmaf; macOS: Homebrew's `ffmpeg` (9.1 at the time of writing). Both filters are checked before anything runs; the version, source and configure line are recorded |
+| ffmpeg.wasm | `@ffmpeg/core` 0.13.0 from npm, locked with its integrity hash (`bench/ci/ffcore/package-lock.json`); run as a black box |
+| Chromium | Playwright 1.59.1's, as pinned by the wasm package |
+| Node | 22 (the version is recorded) |
+| Rust | `rust-toolchain.toml` |
+
+## 22.6 Running and reading it
+
+- Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
+- The report opens with the baseline table: per clip, avocet preset and runner, the hull ratio at
+  1, 4 and 16 threads and automatic (mt), and in Node and Chromium (hull-wasm).
+- Peak memory: every native encode runs under `/usr/bin/time` (GNU `-v` on Linux, BSD `-l` on
+  macOS), the same process the wall clock times, and records its maximum resident set size; the
+  wrapper is the same for both encoders. A cell's peak is the largest over its rounds.
+- A branch whose name ends in `-<group>` (e.g. `bench/fair-before-spec07`) runs only that clip group.
+- Before and after: `python3 bench/ci/compare.py <before dir> <after dir>` prints, per judged mode,
+  the ratios at 1, 4 and 16 threads and in wasm, both encoders' peak memory, and the per-clip
+  verdict, each "before → after".
+- Results: each job uploads `ci-<suite>-<mode>-<group>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<mode>-<group>-<runner>.jsonl`); the `report` job writes the tables to
+  the run's summary and uploads `report.md`.
+- Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run
+  `python3 bench/ci/report.py <dir>` (Python 3 standard library only).
+- Limits: each job has a timeout under GitHub's six hours (hull-1t 300 min, hull-wasm 300, mt
+  240); cargo builds are cached (`Swatinem/rust-cache`), as are wasm-bindgen and wasm-tools and
+  the clips.
+
+## 22.7 Results
+
+(filled from the first full run on `main`)

@@ -1,0 +1,8 @@
+{
+  "name": "avocet-bench-ffcore",
+  "private": true,
+  "description": "ffmpeg.wasm's single-threaded core, run as a black box by the benchmark workflow",
+  "dependencies": {
+    "@ffmpeg/core": "0.13.0"
+  }
+}
