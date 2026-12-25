@@ -20,7 +20,7 @@ import tables as t  # noqa: E402
 
 SUITES = ("hull-1t", "hull-wasm-node", "hull-wasm-chromium", "mt", "wasm-mt", "driver")
 JUDGED = ("aq", "psnr")
-BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 8), ("mt", "native", "auto"),
+BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 16), ("mt", "native", "auto"),
                  ("hull-wasm", "node", 1), ("hull-wasm", "chromium", 1)]
 
 
@@ -52,10 +52,10 @@ def baseline_table(by_runner, held):
            "XPSNR-Y) / psnr ratio (x264 --tune psnr, avocet AQ off, judged on PSNR-Y) / default ratio (each "
            "preset's defaults, reference only), each with its uncertainty band [low-high]. WON: faster in both aq "
            "and psnr. Native columns: both encoders at the same thread count (auto: each encoder's own choice, a "
-           "reference). wasm is single-threaded and default mode only (avocet's wasm package has no AQ or tune "
-           "option); multi-thread wasm is not available. * marks a thread count above the runner's vCPUs "
-           "(8 on ubuntu-24.04's 4, 4 and 8 on macos-15's 3).\n",
-           "| clip | preset | runner | native t1 | native t4 | native t8 | native auto (ref) | wasm Node | wasm Chromium |",
+           "reference). wasm is single-threaded, in every mode the wasm package offers (packages without AQ and "
+           "tune options run the default mode only); multi-thread wasm is not available. * marks a thread count "
+           "above the runner's vCPUs (16 on ubuntu-24.04's 4, 4 and 16 on macos-15's 3).\n",
+           "| clip | preset | runner | native t1 | native t4 | native t16 | native auto (ref) | wasm Node | wasm Chromium |",
            "|---|---|---|---|---|---|---|---|---|"]
     for clip in clips:
         for preset in c.AVOCET_PRESETS:

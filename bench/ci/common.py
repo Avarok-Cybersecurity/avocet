@@ -26,11 +26,22 @@ AVOCET_PRESETS = ["ultrafast", "superfast", "veryfast"]
 X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster"]
 # Like-for-like modes (design 22.2). A clip is won only if it is won in both aq and psnr; default
 # (each encoder's preset defaults) is a reference. metrics: what the hull is judged on.
+# wasm_*: the same settings in bench/wasm/cell.mjs's terms (avocet) and FFmpeg's libx264 options.
 MODES = {
-    "default": {"x264": [], "avocet": [], "metrics": ("psnr_y", "vmaf")},
-    "aq": {"x264": ["--aq-mode", "1"], "avocet": ["--aq-mode", "1"], "metrics": ("vmaf", "xpsnr_y")},
-    "psnr": {"x264": ["--tune", "psnr"], "avocet": ["--aq-mode", "0"], "metrics": ("psnr_y",)},
+    "default": {"x264": [], "avocet": [], "wasm_avocet": [], "wasm_x264": [], "metrics": ("psnr_y", "vmaf")},
+    "aq": {"x264": ["--aq-mode", "1"], "avocet": ["--aq-mode", "1"], "wasm_avocet": ["aq-mode=1"],
+           "wasm_x264": ["-aq-mode", "1"], "metrics": ("vmaf", "xpsnr_y")},
+    "psnr": {"x264": ["--tune", "psnr"], "avocet": ["--aq-mode", "0"], "wasm_avocet": ["aq-mode=0"],
+             "wasm_x264": ["-tune", "psnr"], "metrics": ("psnr_y",)},
 }
+CELL = os.path.join(ROOT, "bench/wasm/cell.mjs")
+
+
+def wasm_modes():
+    """The modes the wasm suites can run: all of them if this tree's wasm harness takes avocet's AQ
+    option (wasm packages before it have no AQ or tune option), otherwise the default mode."""
+    with open(CELL) as f:
+        return list(MODES) if "aq-mode=" in f.read() else ["default"]
 
 
 def need(name):
@@ -98,34 +109,50 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+# Peak memory of the encoder process the clock times: /usr/bin/time's maximum resident set size
+# (GNU time -v on Linux, in KiB; BSD time -l on macOS, in bytes), written to stderr after the
+# encoder's own output. The same wrapper around both encoders, so its cost is the same for both.
+PEAK = {"Linux": (["-v"], r"Maximum resident set size \(kbytes\): (\d+)", 1024),
+        "Darwin": (["-l"], r"(\d+)\s+maximum resident set size", 1)}
+
+
+def peak_mb(stderr):
+    _, pattern, unit = PEAK[os.uname().sysname]
+    m = re.search(pattern, stderr)
+    if not m:
+        sys.exit("/usr/bin/time reported no maximum resident set size")
+    return int(m.group(1)) * unit / (1 << 20)
+
+
 def timed(cmd, frames, env=None):
-    """Runs one encoder process; (its output, fps by the same external wall clock for every encoder:
-    process start to exit, the input already in memory, design 22.2)."""
+    """Runs one encoder process under /usr/bin/time; (its output, fps by the same external wall clock
+    for every encoder: process start to exit, the input already in memory (design 22.2), peak MiB)."""
+    flags, _, _ = PEAK[os.uname().sysname]
     t0 = time.perf_counter()
-    p = subprocess.run(cmd, check=True, capture_output=True, text=True, env=env)
-    return p, frames / (time.perf_counter() - t0)
+    p = subprocess.run(["/usr/bin/time", *flags, *cmd], check=True, capture_output=True, text=True, env=env)
+    return p, frames / (time.perf_counter() - t0), peak_mb(p.stderr)
 
 
 def x264(path, preset, crf, threads, stream, frames=FRAMES):
-    """(x264's self-reported fps, its y4m read included; wall-clock fps); threads: an int or "auto"."""
-    p, wall = timed(["x264", "--preset", preset, *MODES[mode()]["x264"], "--threads", str(threads),
+    """(x264's self-reported fps, its y4m read included; wall-clock fps; peak MiB); threads: int or "auto"."""
+    p, wall, mb = timed(["x264", "--preset", preset, *MODES[mode()]["x264"], "--threads", str(threads),
                      "--crf", f"{crf:.3f}", "--frames", str(frames), "-o", stream, path], frames)
-    return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall
+    return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall, mb
 
 
 def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES):
-    """(the bench driver's fps, encode loop only over preloaded frames; wall-clock fps)."""
+    """(the bench driver's fps, its encode loop only; wall-clock fps; peak MiB)."""
     env = dict(os.environ, AVOCET_THREADS=str(threads))
-    p, wall = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *MODES[mode()]["avocet"], *extra],
+    p, wall, mb = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *MODES[mode()]["avocet"], *extra],
                     frames, env)
-    return json.loads(p.stdout)["fps"], wall
+    return json.loads(p.stdout)["fps"], wall, mb
 
 
 def speeds(runs):
-    """A cell's figures from its runs of (self-reported fps, wall-clock fps)."""
-    own, wall = [r[0] for r in runs], [r[1] for r in runs]
+    """A cell's figures from its runs of (self-reported fps, wall-clock fps, peak MiB)."""
+    own, wall, mb = [r[0] for r in runs], [r[1] for r in runs], [r[2] for r in runs]
     return {"fps_runs": own, "fps": statistics.median(own), "wall_fps_runs": [round(w, 3) for w in wall],
-            "wall_fps": statistics.median(wall)}
+            "wall_fps": statistics.median(wall), "peak_mb_runs": [round(m, 1) for m in mb], "peak_mb": max(mb)}
 
 
 def encode(encoder, *args, **kw):

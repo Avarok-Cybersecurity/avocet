@@ -36,8 +36,8 @@ def suite_table(name, label, mode, sweep, times, problems, cells):
         return [f"### {name}\n", "not run\n"]
     rows = [f"### {name}\n", "| clip | context | avocet preset | kbit/s | " + " | ".join(metrics) +
             " | avocet fps | x264 fps at equal quality | binds | x264 rate drift (max over its curve) | ratio | band | "
-            "bar | ratio, self-reported fps (old) |",
-            "|---|---|---|---:|" + "---:|" * len(metrics) + "---:|---:|---|---:|---:|---|---|---:|"]
+            "bar | ratio, self-reported fps (old) | peak MiB avocet / x264 (same preset) |",
+            "|---|---|---|---:|" + "---:|" * len(metrics) + "---:|---:|---|---:|---:|---|---|---:|---:|"]
     last = {(t["encoder"], t["clip"], t["preset"], t["runtime"], t["threads"]): t for t in times}
     for clip in c.TARGETS:
         target = c.TARGETS[clip]
@@ -76,14 +76,16 @@ def suite_table(name, label, mode, sweep, times, problems, cells):
                 ctx = f"{runtime} t{threads}"
                 if isinstance(threads, int) and threads > a.get("cores", threads):
                     ctx += f" (oversubscribed: {a['cores']} vCPU)"
+                xmb = next((t.get("peak_mb") for _, t in xs if t["preset"] == preset), None)
                 cells[(clip, preset, label, runtime, threads)] = {
                     "afps": afps, "xfps": speed, "ratio": ratio, "mark": mark, "lo": lo, "hi": hi, "ok": ok,
-                    "cores": a.get("cores"), "old": old}
+                    "cores": a.get("cores"), "old": old, "amb": a.get("peak_mb"), "xmb": xmb}
+                mem = "—" if a.get("peak_mb") is None else f"{a['peak_mb']:.0f} / {xmb:.0f}"
                 kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
                 rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | " +
                             " | ".join(fmt(m, aq[m]) for m in metrics) +
                             f" | {afps:.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
-                            f"{mark}{ratio:.2f}x | {lo:.2f}-{hi:.2f} | {'yes' if ok else 'no'} | {old} |")
+                            f"{mark}{ratio:.2f}x | {lo:.2f}-{hi:.2f} | {'yes' if ok else 'no'} | {old} | {mem} |")
     return rows + [""]
 
 
