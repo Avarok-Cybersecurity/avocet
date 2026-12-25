@@ -60,8 +60,8 @@ def suite_table(name, label, sweep, times, problems, cells):
                 continue
             # Native cells carry both clocks: the same external wall clock for both encoders (the
             # result) and each encoder's own figure (the old method). wasm cells have one clock.
-            key = "wall_fps" if all("wall_fps" in t for _, t in xs) else "fps"
-            curve = [(xq, t[key]) for xq, t in xs]
+            clock = "wall_fps" if all("wall_fps" in t for _, t in xs) else "fps"
+            curve = [(xq, t[clock]) for xq, t in xs]
             old = [(xq, t["fps"]) for xq, t in xs]
             for preset in c.AVOCET_PRESETS:
                 a = last.get(("avocet", clip, preset, runtime, threads))
@@ -71,9 +71,9 @@ def suite_table(name, label, sweep, times, problems, cells):
                     problems.append(f"{name} {clip} avocet {preset} {runtime} t{threads}: stream differs")
                 aq = q.at_target(q.latest_three(sweep, "avocet", clip, preset), target)
                 speed, mark, binding = q.hull(aq, curve)
-                ratio = a.get(key, a["fps"]) / speed
+                ratio = a.get(clock, a["fps"]) / speed
                 old_speed, old_mark, _ = q.hull(aq, old)
-                old_cell = f"{old_mark}{a['fps'] / old_speed:.2f}x" if key == "wall_fps" else "same clock"
+                old_cell = f"{old_mark}{a['fps'] / old_speed:.2f}x" if clock == "wall_fps" else "same clock"
                 ok = q.passes(ratio, mark)
                 ctx = f"{runtime} t{threads}"
                 if isinstance(threads, int) and threads > a.get("cores", threads):
@@ -81,11 +81,11 @@ def suite_table(name, label, sweep, times, problems, cells):
                 key = (clip, f"{label} {ctx}")
                 best[key] = max(best.get(key, (0.0, "", False, "")), (ratio, mark, ok, preset),
                                 key=lambda b: (b[2], b[0]))
-                cells[(clip, preset, label, runtime, threads)] = (a.get(key, a["fps"]), speed, ratio, mark,
+                cells[(clip, preset, label, runtime, threads)] = (a.get(clock, a["fps"]), speed, ratio, mark,
                                                                   a.get("cores"), old_cell)
                 kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
                 rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | {aq['psnr_y']:.2f} | {aq['vmaf']:.2f} | "
-                            f"{a.get(key, a['fps']):.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
+                            f"{a.get(clock, a['fps']):.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
                             f"{mark}{ratio:.2f}x | {'yes' if ok else 'no'} | {old_cell} |")
     return rows + [""], best
 

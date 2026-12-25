@@ -100,6 +100,14 @@ def encode(encoder, *args, **kw):
     return (x264 if encoder == "x264" else avocet)(*args, **kw)
 
 
+def warm_up(path, ref, stream):
+    """One discarded encode per encoder before a clip's rounds, so neither pays for a cold binary
+    or a cold clip in its first timed cell. ref: {(encoder, preset): sweep point}."""
+    for encoder in ("avocet", "x264"):
+        preset = next(p for e, p in ref if e == encoder)
+        encode(encoder, path, preset, ref[(encoder, preset)]["crf"], 1, stream)
+
+
 def matched(sweep, encoder, clip, preset):
     """The latest sweep's matched point (the CRF on the target bitrate) for a cell."""
     pts = [p for p in sweep if p.get("kind") == "point" and p["encoder"] == encoder and p["clip"] == clip

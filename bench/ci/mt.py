@@ -41,6 +41,7 @@ def main():
             fps = {k: [] for k in keys}
             loads = {k: [] for k in keys}
             seen = {}
+            c.warm_up(path, ref, stream)
             for _ in range(c.rounds(a)):
                 for t, (encoder, preset) in keys:
                     k = (t, (encoder, preset))

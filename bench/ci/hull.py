@@ -62,6 +62,7 @@ def time_cells(a):
             fps = {cell: [] for cell in cells}
             loads = {cell: [] for cell in cells}
             same = {cell: True for cell in cells}
+            c.warm_up(path, ref, stream)
             for _ in range(c.rounds(a)):
                 for cell in cells:
                     loads[cell].append(c.load1())

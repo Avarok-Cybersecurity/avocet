@@ -67,6 +67,13 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   output writing; neither pays for storage. That wall-clock figure is the result. Each encoder's
   own figure is kept too (`fps`: x264's self-reported, avocet's encode loop), and the report shows
   the ratio by that old method beside the new one, so the earlier chapters' figures can be compared.
+  Before a clip's rounds each encoder runs one discarded encode, so neither pays for a cold binary
+  or a cold clip in its first timed cell (the first smoke run had one such outlier). Measured on
+  the smoke runs, a process costs avocet 0.07 to 0.18 s outside its encode loop (startup, reading
+  the whole clip into memory and copying each frame before encoding) and x264 0.01 to 0.02 s
+  outside its own timer (it streams the y4m while it encodes). At 120 frames that is most of the
+  gap between the two ratios; it is a cost of the bench driver's input handling, not of the
+  encoder library.
 - **wasm clock.** In wasm both encoders are timed in-process by `performance.now()`: avocet from
   `createEncoder` to `flush` over frames in memory, ffmpeg.wasm around one `exec()` with the y4m
   already in its in-memory file system (its parsing inside the span). Both inputs are in memory;
