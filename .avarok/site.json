@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "c9a80e2bc113bc5139f55a6bfa708cf89005dd3d",
+  "generated_from": "451ec1a5a2b1498150ee7b3deb94562cc8be5cb7",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -88,6 +88,20 @@
       "name": "hueline",
       "site": "https://hueline.avarok.net",
       "tagline": "ANSI to HTML"
+    },
+    {
+      "headline": "13.7× faster than portion 2.6.4 on 2,000 incremental unions, with identical results",
+      "id": "spanwise",
+      "name": "spanwise",
+      "site": "https://spanwise.avarok.net",
+      "tagline": "intervals for Python"
+    },
+    {
+      "headline": "70.0× faster than pyte 0.8.2 on a 1 MB terminal recording, ending in the same screen",
+      "id": "vtgrid",
+      "name": "vtgrid",
+      "site": "https://vtgrid.avarok.net",
+      "tagline": "terminal screen for Python"
     },
     {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",
