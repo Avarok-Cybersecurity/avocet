@@ -10,68 +10,18 @@
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
 //! and written in output order (by pts) at the end.
 
+mod y4m;
+
 use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
-use std::io::{BufRead, Read, Write};
+use std::io::Write;
 use std::num::NonZeroU16;
 use std::time::Instant;
+use y4m::read_y4m;
 
 fn fail(msg: &str) -> ! {
     eprintln!("avocet-bench-driver: {msg}");
     std::process::exit(2)
-}
-
-struct Clip {
-    width: usize,
-    height: usize,
-    fps: (u32, u32),
-    frames: Vec<Vec<u8>>,
-}
-
-/// Reads the header and the first `want` frames only (not the rest of the clip, whose read
-/// would add page faults, and their noise, to the instruction counts of bench/instr.py).
-fn read_y4m(path: &str, want: usize) -> Clip {
-    let file = std::fs::File::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let mut r = std::io::BufReader::new(file);
-    let mut line = Vec::new();
-    r.read_until(b'\n', &mut line).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let header_bytes = line.strip_suffix(b"\n").unwrap_or_else(|| fail("no y4m header"));
-    let header = std::str::from_utf8(header_bytes).unwrap_or_else(|_| fail("header not utf-8"));
-    let field = |tag: char| {
-        header
-            .split(' ')
-            .find_map(|t| t.strip_prefix(tag))
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or_else(|| fail(&format!("y4m header lacks {tag}")))
-    };
-    let (width, height) = (field('W'), field('H'));
-    let fps = header
-        .split(' ')
-        .find_map(|t| t.strip_prefix('F'))
-        .and_then(|v| v.split_once(':'))
-        .and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?)))
-        .unwrap_or_else(|| fail("y4m header lacks F"));
-    if header.split(' ').any(|t| t.starts_with('C') && !t.starts_with("C420")) {
-        fail("only 4:2:0 clips are supported");
-    }
-    let size = width * height + 2 * (width / 2) * (height / 2);
-    let mut frames = Vec::with_capacity(want);
-    while frames.len() < want {
-        line.clear();
-        if r.read_until(b'\n', &mut line).unwrap_or_else(|e| fail(&format!("{path}: {e}"))) == 0 {
-            break;
-        }
-        if !line.starts_with(b"FRAME") {
-            fail("truncated FRAME");
-        }
-        let mut frame = vec![0; size];
-        r.read_exact(&mut frame).unwrap_or_else(|_| fail("truncated frame"));
-        frames.push(frame);
-    }
-    if frames.len() < want {
-        fail(&format!("clip has {} frames, {want} asked", frames.len()));
-    }
-    Clip { width, height, fps, frames }
 }
 
 /// `AVOCET_TRACE=<file.tsv>`: the row trace (design 23a.2), one line per sample: index,
@@ -79,7 +29,9 @@ fn read_y4m(path: &str, want: usize) -> Clip {
 /// feature (`cargo build --release --features trace`); one thread only.
 #[cfg(feature = "trace")]
 fn write_trace(flush: &avocet::Flush) {
-    let Ok(path) = std::env::var("AVOCET_TRACE") else { return };
+    let Ok(path) = std::env::var("AVOCET_TRACE") else {
+        return;
+    };
     let mut tsv = String::from("index\trow\tstage\tcpu_ns\n");
     for s in flush.row_trace() {
         let row = s.row.map_or(String::new(), |r| r.to_string());
@@ -120,7 +72,13 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
-            "--pbratio" => s.pbratio = Some(it.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("--pbratio"))),
+            "--pbratio" => {
+                s.pbratio = Some(
+                    it.next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or_else(|| fail("--pbratio")),
+                )
+            }
             "--partitions" => {
                 let v = it.next().unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
                 let (i, p) = v.split_once(',').unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
@@ -149,13 +107,19 @@ struct Recon {
 impl Recon {
     fn new(path: &str) -> Recon {
         let file = std::fs::File::create(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        Recon { file, next: 0, waiting: std::collections::BTreeMap::new() }
+        Recon {
+            file,
+            next: 0,
+            waiting: std::collections::BTreeMap::new(),
+        }
     }
 
     fn add(&mut self, pts: i64, pic: Vec<u8>) {
         self.waiting.insert(pts, pic);
         while let Some(pic) = self.waiting.remove(&self.next) {
-            self.file.write_all(&pic).unwrap_or_else(|e| fail(&format!("recon: {e}")));
+            self.file
+                .write_all(&pic)
+                .unwrap_or_else(|e| fail(&format!("recon: {e}")));
             self.next += 1;
         }
     }
@@ -196,13 +160,24 @@ fn main() {
         let (y, rest) = frame.split_at(w * h);
         let (u, v) = rest.split_at((w / 2) * (h / 2));
         let planes = [
-            Plane { stride: w as i32, data: y },
-            Plane { stride: (w / 2) as i32, data: u },
-            Plane { stride: (w / 2) as i32, data: v },
+            Plane {
+                stride: w as i32,
+                data: y,
+            },
+            Plane {
+                stride: (w / 2) as i32,
+                data: u,
+            },
+            Plane {
+                stride: (w / 2) as i32,
+                data: v,
+            },
         ];
         let image = Image::new(Colorspace::I420, w as i32, h as i32, &planes);
         let t = Instant::now();
-        let (data, pic) = encoder.encode(i as i64, image).unwrap_or_else(|e| fail(&format!("encode {i}: {e:?}")));
+        let (data, pic) = encoder
+            .encode(i as i64, image)
+            .unwrap_or_else(|e| fail(&format!("encode {i}: {e:?}")));
         encode_s += t.elapsed().as_secs_f64();
         out.extend_from_slice(data.entirety());
         if let Some(r) = recon.as_mut().filter(|_| data.len() > 0) {
@@ -215,7 +190,12 @@ fn main() {
     while let Some(r) = flush.next() {
         let (data, pic) = r.unwrap_or_else(|e| fail(&format!("flush: {e:?}")));
         out.extend_from_slice(data.entirety());
-        tail.push((pic.pts(), recon.as_ref().map(|_| flush.reconstruction().expect("requested").to_i420())));
+        tail.push((
+            pic.pts(),
+            recon
+                .as_ref()
+                .map(|_| flush.reconstruction().expect("requested").to_i420()),
+        ));
     }
     encode_s += t.elapsed().as_secs_f64();
     if let Some(r) = recon.as_mut() {

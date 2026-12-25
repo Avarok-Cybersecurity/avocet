@@ -59,6 +59,8 @@ All notable changes to this project are documented here. The format follows
   bands with kept intermediate rows instead of a 2.1 MB plane per reference at 720p, and
   every reference is built in spare or zeroed padded storage (`RefPicture::blank`); the
   frame-thread driver builds its storage on its workers. Streams unchanged.
+- Record of these three steps (gates, negative controls, instructions per macroblock, peak
+  resident set): `docs/design/25-batch-a-record.md`. One-thread 720p peak RSS 44.4 → 32.2 MB.
 - `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was
