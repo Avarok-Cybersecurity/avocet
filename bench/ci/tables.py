@@ -81,8 +81,7 @@ def suite_table(name, label, mode, sweep, times, problems, cells):
                     "afps": afps, "xfps": speed, "ratio": ratio, "mark": mark, "lo": lo, "hi": hi, "ok": ok,
                     "cores": a.get("cores"), "old": old, "amb": a.get("peak_mb"), "xmb": xmb}
                 mem = "—" if a.get("peak_mb") is None else f"{a['peak_mb']:.0f} / {xmb:.0f}"
-                kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
-                rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | " +
+                rows.append(f"| {clip} | {ctx} | {preset} | {rate(sweep, 'avocet', clip, preset)[1]} | " +
                             " | ".join(fmt(m, aq[m]) for m in metrics) +
                             f" | {afps:.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
                             f"{mark}{ratio:.2f}x | {lo:.2f}-{hi:.2f} | {'yes' if ok else 'no'} | {old} | {mem} |")
@@ -101,9 +100,9 @@ def x264_table(mode, sweep, times):
                 xq = q.at_target(q.latest_three(sweep, "x264", clip, preset), c.TARGETS[clip])
             except ValueError:
                 continue
-            m = c.matched(sweep, "x264", clip, preset)
+            crf, kbps = rate(sweep, "x264", clip, preset)
             f = fps.get((clip, preset))
-            rows.append(f"| {clip} | {preset} | {m['crf']:.3f} | {m['kbps']:.0f} | " +
+            rows.append(f"| {clip} | {preset} | {crf} | {kbps} | " +
                         " | ".join(fmt(k, xq[k]) for k in metrics) + f" | {'—' if f is None else f'{f:.1f}'} |")
     return rows + [""]
 
@@ -127,10 +126,23 @@ def thread_cap_table(times):
     return rows + [""]
 
 
-def off_target_note(sweep):
-    """Matched points more than 2 % off the target rate: the encoder's rate jumps across it."""
-    off = {(p["encoder"], p["clip"], p["preset"]): p["kbps"] / p["target_kbps"] - 1 for p in sweep
-           if p.get("kind") == "point" and p["matched"]}
-    rows = [f"{e} {clip} {preset} {d * 100:+.1f} %" for (e, clip, preset), d in off.items() if abs(d) > 0.02]
-    return ["Timed more than 2 % off the target bitrate (the encoder's rate jumps across it; quality is still "
-            "interpolated at the target): " + ("; ".join(rows) or "none") + "\n"]
+def rate(sweep, encoder, clip, preset):
+    """A cell's CRF and kbit/s as timed: the matched point's, or both bracketing CRFs and the target."""
+    pts = c.timing_points(sweep, encoder, clip, preset)
+    if len(pts) == 1:
+        return f"{pts[0]['crf']:.3f}", f"{pts[0]['kbps']:.0f}"
+    return " / ".join(f"{p['crf']:.3f}" for p in pts), f"{pts[0]['target_kbps']:.0f} b"
+
+
+def bracket_note(sweep):
+    """Every cell timed at a target inside a rate jump (bench/ci/bracket.py), with both points."""
+    cells = {}
+    for p in sweep:
+        if p.get("kind") == "point" and p.get("bracket"):
+            cells.setdefault((p["encoder"], p["clip"], p["preset"]), {})[p["bracket"]] = p
+    rows = [f"{e} {clip} {preset}: CRF {b['below']['crf']:.4f} at {b['below']['kbps']:.0f} and CRF "
+            f"{b['above']['crf']:.4f} at {b['above']['kbps']:.0f} kbit/s around {b['below']['target_kbps']}"
+            for (e, clip, preset), b in cells.items()]
+    return ["b: no CRF within 2 % of the target bitrate; fps, quality and every timed figure are interpolated "
+            "in log rate to the target between the two CRFs whose rates bracket it: " + ("; ".join(rows) or "none")
+            + "\n"]
