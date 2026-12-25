@@ -5,46 +5,27 @@
 //! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
 //! `--pbratio <x>`.
 //!
-//! Reads `frames` 4:2:0 frames of the clip into memory, then times only the calls to
-//! `Encoder::encode` and the draining of `Flush` (design 5.3, crate drivers). Prints one
+//! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
+//! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
+//! only the calls to `Encoder::encode` and the draining of `Flush` (design 5.3, crate drivers);
+//! a benchmark that times the whole process sees the input and output handling too. Prints one
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
-//! and written in output order (by pts) at the end.
-
-mod y4m;
+//! and written in output order (by pts) as frames complete.
 
 use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
-use std::io::Write;
+mod trace_out;
+mod y4m;
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
 use std::num::NonZeroU16;
 use std::time::Instant;
-use y4m::read_y4m;
+use y4m::Y4m;
 
 fn fail(msg: &str) -> ! {
     eprintln!("avocet-bench-driver: {msg}");
     std::process::exit(2)
-}
-
-/// `AVOCET_TRACE=<file.tsv>`: the row trace (design 23a.2), one line per sample: index,
-/// row (empty for whole-picture stages), stage, thread-CPU nanoseconds. Needs the `trace`
-/// feature (`cargo build --release --features trace`); one thread only.
-#[cfg(feature = "trace")]
-fn write_trace(flush: &avocet::Flush) {
-    let Ok(path) = std::env::var("AVOCET_TRACE") else {
-        return;
-    };
-    let mut tsv = String::from("index\trow\tstage\tcpu_ns\n");
-    for s in flush.row_trace() {
-        let row = s.row.map_or(String::new(), |r| r.to_string());
-        tsv += &format!("{}\t{row}\t{}\t{}\n", s.index, s.stage.name(), s.cpu_ns);
-    }
-    std::fs::write(&path, tsv).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-}
-
-#[cfg(not(feature = "trace"))]
-fn write_trace(_: &avocet::Flush) {
-    if std::env::var_os("AVOCET_TRACE").is_some() {
-        fail("AVOCET_TRACE needs a driver built with --features trace");
-    }
 }
 
 fn preset(name: &str) -> Preset {
@@ -132,7 +113,7 @@ fn main() {
     }
     let frames: usize = args[2].parse().unwrap_or_else(|_| fail("frames"));
 
-    let clip = read_y4m(&args[1], frames);
+    let mut clip = Y4m::open(&args[1]);
     let (w, h) = (clip.width, clip.height);
     // `AVOCET_THREADS=<n>` or `auto` (the multi-thread rows); one thread otherwise.
     let one = match std::env::var("AVOCET_THREADS").as_deref() {
@@ -153,10 +134,18 @@ fn main() {
         .reconstruction(recon_path.is_some())
         .build(Colorspace::I420, w as i32, h as i32)
         .unwrap_or_else(|e| fail(&format!("build: {e:?}")));
-    let mut out = Vec::new();
+    let file = File::create(&args[5]).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
+    let mut out = BufWriter::with_capacity(1 << 20, file);
+    let mut bytes = 0usize;
+    let mut put = |data: &[u8]| {
+        out.write_all(data).unwrap_or_else(|e| fail(&format!("write: {e}")));
+        bytes += data.len();
+    };
     let mut recon = recon_path.map(|p| Recon::new(&p));
     let mut encode_s = 0.0f64;
-    for (i, frame) in clip.frames.iter().enumerate() {
+    let mut frame = vec![0u8; clip.frame_size()];
+    for i in 0..frames {
+        clip.read_frame(i, &mut frame);
         let (y, rest) = frame.split_at(w * h);
         let (u, v) = rest.split_at((w / 2) * (h / 2));
         let planes = [
@@ -179,7 +168,7 @@ fn main() {
             .encode(i as i64, image)
             .unwrap_or_else(|e| fail(&format!("encode {i}: {e:?}")));
         encode_s += t.elapsed().as_secs_f64();
-        out.extend_from_slice(data.entirety());
+        put(data.entirety());
         if let Some(r) = recon.as_mut().filter(|_| data.len() > 0) {
             r.add(pic.pts(), encoder.reconstruction().expect("requested").to_i420());
         }
@@ -189,7 +178,7 @@ fn main() {
     let mut tail = Vec::new();
     while let Some(r) = flush.next() {
         let (data, pic) = r.unwrap_or_else(|e| fail(&format!("flush: {e:?}")));
-        out.extend_from_slice(data.entirety());
+        put(data.entirety());
         tail.push((
             pic.pts(),
             recon
@@ -198,16 +187,17 @@ fn main() {
         ));
     }
     encode_s += t.elapsed().as_secs_f64();
+    trace_out::write_trace(&flush);
     if let Some(r) = recon.as_mut() {
         tail.into_iter().for_each(|(pts, pic)| r.add(pts, pic.expect("kept")));
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");
     }
-    write_trace(&flush);
-    std::fs::write(&args[5], &out).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
+    drop(put);
+    out.flush().unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
     println!(
         "{{\"frames\":{frames},\"width\":{w},\"height\":{h},\"encode_s\":{encode_s:.6},\"fps\":{:.3},\"bytes\":{},\"clip_fps\":{:.6}}}",
         frames as f64 / encode_s,
-        out.len(),
+        bytes,
         f64::from(clip.fps.0) / f64::from(clip.fps.1)
     );
 }
