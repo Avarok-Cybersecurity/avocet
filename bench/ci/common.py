@@ -140,10 +140,11 @@ def x264(path, preset, crf, threads, stream, frames=FRAMES):
     return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall, mb
 
 
-def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES):
-    """(the bench driver's fps, its encode loop only; wall-clock fps; peak MiB)."""
+def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES, driver=DRIVER):
+    """(the bench driver's fps, its encode loop only; wall-clock fps; peak MiB). driver: this
+    tree's (bench/wp9.py's DRIVER), or another build of avocet (bench/ci/ab.py)."""
     env = dict(os.environ, AVOCET_THREADS=str(threads))
-    p, wall, mb = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *MODES[mode()]["avocet"], *extra],
+    p, wall, mb = timed([driver, path, str(frames), preset, f"crf{crf:.3f}", stream, *MODES[mode()]["avocet"], *extra],
                     frames, env)
     return json.loads(p.stdout)["fps"], wall, mb
 
@@ -156,7 +157,12 @@ def speeds(runs):
 
 
 def encode(encoder, *args, **kw):
-    return (x264 if encoder == "x264" else avocet)(*args, **kw)
+    """encoder: x264, avocet (this tree's driver) or avocet-after (AB_AFTER_DRIVER, bench/ci/ab.py)."""
+    if encoder == "x264":
+        return x264(*args, **kw)
+    if encoder == "avocet-after":
+        return avocet(*args, driver=need("AB_AFTER_DRIVER"), **kw)
+    return avocet(*args, **kw)
 
 
 def search(encoder, path, preset, target, stream, clip_fps):

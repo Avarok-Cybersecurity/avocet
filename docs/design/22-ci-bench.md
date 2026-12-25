@@ -199,3 +199,15 @@ win or a loss that this run can tell apart.
 ## 22.7 Results
 
 (filled from the first full run on `main`)
+
+## 22.8 Same-job A/B of two avocet builds
+
+Separate runs land on separate VMs, and x264, unchanged, moved by up to 0.6-1.3x between two
+such jobs on the same CPU model. A change to avocet is therefore measured in ONE job
+(`.github/workflows/bench-ab.yml`, `bench/ci/ab.py`): this tree's driver is "before", and the same
+driver source built on the "after" encoder (`AFTER`) is the other build. One sweep per runner and
+mode gives both the same CRFs. Every round visits avocet-before, avocet-after and x264 at each
+preset, at threads 1 and 4, for 7 rounds. Per cell the report (`bench/ci/ab_report.py`) gives:
+- after/before as the median of the per-round ratios, with their interquartile range;
+- whether the two builds' streams were byte-identical in every round (a difference fails the job);
+- each build against the same job's x264 at equal quality.
