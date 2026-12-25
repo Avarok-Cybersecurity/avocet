@@ -7,7 +7,7 @@ use avocet_core::input::Layout;
 use avocet_core::params::Fps;
 use avocet_wasm::avcc;
 use avocet_wasm::failure::{CODES, Failure};
-use avocet_wasm::options::{self, Keyint, Options, Rate};
+use avocet_wasm::options::{self, Keyint, Options, Rate, Tuning};
 use avocet_wasm::session::Session;
 use std::num::NonZeroU32;
 
@@ -24,6 +24,7 @@ fn opts_with(preset: &str, input: Layout, annexb: bool) -> Options {
         rate: Rate::Qp(28),
         keyint: Keyint::Frames(1),
         annexb,
+        tuning: Tuning::PRESET,
     }
 }
 

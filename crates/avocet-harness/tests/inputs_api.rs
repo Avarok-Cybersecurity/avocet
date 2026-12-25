@@ -16,6 +16,7 @@ fn setup(qp: u8) -> Setup {
     Setup::preset(Preset::Ultrafast, Tune::None, false, true)
         .max_keyframe_interval(1)
         .qp(qp)
+        .reconstruction(true)
 }
 
 fn check(name: &str, enc: &avocet_harness::run::Encoded, w: usize, h: usize) {

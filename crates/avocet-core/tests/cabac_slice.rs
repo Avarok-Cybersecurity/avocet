@@ -48,6 +48,7 @@ fn slice_data_starts_after_cabac_alignment_one_bits() {
     let mut enc = CoreEncoder::new(
         params.clone(),
         avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+        avocet_core::encoder::Recon::Every,
     )
     .expect("CABAC parameters");
     let geo = *enc.geometry();

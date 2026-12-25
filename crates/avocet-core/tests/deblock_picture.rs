@@ -6,6 +6,7 @@ use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
 use avocet_core::deblock::{SliceFilter, deblock_mb, deblock_picture};
 use avocet_core::frame::Picture;
 use avocet_core::inter::{Mv, Partition};
+use avocet_core::kernels::{Isa, Kernels};
 use avocet_core::params::{Deblock, Geometry};
 use proptest::prelude::*;
 
@@ -91,11 +92,41 @@ proptest! {
             SliceFilter::new(second, filter(idc[1]), &refs),
         ];
         let (mut whole, mut each) = (picture(&geo, &seed), picture(&geo, &seed));
-        deblock_picture(&mut whole, &geo, &ds, &slices, 0);
+        deblock_picture(&mut whole, &geo, &ds, &slices, 0, &Kernels::portable());
         for addr in 0..W * H {
-            deblock_mb(&mut each, 16 * (addr / W), &geo, &ds, &slices, 0, addr);
+            deblock_mb(&mut each, 16 * (addr / W), &geo, &ds, &slices, 0, addr, &Kernels::portable());
         }
         prop_assert_eq!(whole, each);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(200))]
+
+    /// The kernels of every ISA filter a picture exactly as the portable ones (intra
+    /// macroblocks give bS 4 and 3, coded blocks 2, motion 1 and 0, one or two slices).
+    #[test]
+    fn every_isa_filters_the_picture_as_portable(
+        ds in decisions(),
+        seed in prop::collection::vec(any::<u8>(), 97),
+        smooth in any::<bool>(),
+        second in prop_oneof![Just(W), Just(2 * W), Just(W + 1)],
+    ) {
+        let geo = Geometry::new(16 * W as u32, 16 * H as u32).expect("size");
+        let refs = [7u32, 9];
+        let slices = [
+            SliceFilter::new(0, filter(0), &refs),
+            SliceFilter::new(second, Deblock::On { alpha: 6, beta: 6 }, &refs),
+        ];
+        // Smooth content, so that most edges filter; or the seed's texture.
+        let seed: Vec<u8> = if smooth { seed.iter().map(|v| 120 + v % 6).collect() } else { seed };
+        let mut want = picture(&geo, &seed);
+        deblock_picture(&mut want, &geo, &ds, &slices, 0, &Kernels::portable());
+        for isa in Isa::available() {
+            let mut got = picture(&geo, &seed);
+            deblock_picture(&mut got, &geo, &ds, &slices, 0, &Kernels::new(isa));
+            prop_assert_eq!(&got, &want, "{}", isa.name());
+        }
     }
 }
 
@@ -112,7 +143,7 @@ fn low_qp_macroblock_filters_edges_with_a_high_qp_neighbour() {
         *v = if x < 16 && y < 16 { 100 } else { 103 };
     }
     let before = pic.clone();
-    deblock_picture(&mut pic, &geo, &ds, &slices, 0);
+    deblock_picture(&mut pic, &geo, &ds, &slices, 0, &Kernels::portable());
     let changed = |x: usize, y: usize| pic.y.data()[32 * y + x] != before.y.data()[32 * y + x];
     assert!(
         changed(15, 3) && changed(16, 3),

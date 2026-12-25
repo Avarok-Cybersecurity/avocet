@@ -82,7 +82,7 @@ fn r34_rgb_converted() {
     let stream = data.entirety().to_vec();
     #[cfg(feature = "avocet")]
     {
-        let rec = enc.reconstruction();
+        let rec = enc.reconstruction().expect("requested");
         let want = (16.0f64 + 219.0 * 128.0 / 255.0).round() as u8;
         assert!(
             rec.planes[0].0[..W as usize].iter().all(|&v| v.abs_diff(want) <= 1),

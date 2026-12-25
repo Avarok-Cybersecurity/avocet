@@ -7,7 +7,7 @@ use crate::names;
 use crate::plan::{CliError, CliPlan, Demuxer, LogLevel};
 use avocet::ext::{DeblockSetting, KeyintSetting};
 use avocet_core::params::ProfileCap;
-use avocet_core::params::{ColourDescription, Level, Preset, Tune};
+use avocet_core::params::{ColourDescription, Level, Preset, parse_tunes};
 
 fn invalid(name: &str, v: &str) -> CliError {
     CliError::Error(format!("invalid argument: {name} = {v}"))
@@ -45,17 +45,19 @@ fn colour(plan: &mut CliPlan, set: impl FnOnce(&mut ColourDescription)) {
 }
 
 fn tune(plan: &mut CliPlan, v: &str) -> Result<(), CliError> {
-    for t in v.split([',', '.', '/', '-', '+']).filter(|t| !t.is_empty()) {
-        let tune = Tune::from_name(t).ok_or_else(|| CliError::Error(format!("invalid tune '{t}'")))?;
-        let set = &mut plan.settings.tune;
-        match tune {
-            Tune::FastDecode => set.fastdecode = true,
-            Tune::ZeroLatency => set.zerolatency = true,
-            psy if set.psy.is_none() => set.psy = Some(psy),
-            _ => plan
-                .warnings
-                .push(format!("only 1 psy tuning can be used: ignoring tune {t}")),
-        }
+    let (set, ignored) = parse_tunes(v).map_err(|t| CliError::Error(format!("invalid tune '{t}'")))?;
+    let tunes = &mut plan.settings.tune;
+    tunes.fastdecode |= set.fastdecode;
+    tunes.zerolatency |= set.zerolatency;
+    let mut extra = ignored;
+    match (tunes.psy, set.psy) {
+        (None, psy) => tunes.psy = psy,
+        (Some(_), Some(psy)) => extra.insert(0, psy.name()),
+        (Some(_), None) => {}
+    }
+    for t in extra {
+        plan.warnings
+            .push(format!("only 1 psy tuning can be used: ignoring tune {t}"));
     }
     Ok(())
 }

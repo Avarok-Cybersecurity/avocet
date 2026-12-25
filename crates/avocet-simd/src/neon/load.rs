@@ -111,6 +111,40 @@ impl<'a> BlockMut<'a> {
         unsafe { self.p.as_mut_ptr().add(r * self.stride) }
     }
 
+    /// The 16 bytes starting row `r`.
+    #[inline(always)]
+    pub fn get_q(&mut self, r: usize) -> uint8x16_t {
+        let at = self.row(r, 16);
+        // SAFETY: `row` returned a pointer valid for 16 bytes; vld1q_u8 needs no alignment.
+        unsafe { vld1q_u8(at) }
+    }
+
+    /// The 8 bytes starting row `r`.
+    #[inline(always)]
+    pub fn get_d(&mut self, r: usize) -> uint8x8_t {
+        let at = self.row(r, 8);
+        // SAFETY: `row` returned a pointer valid for 8 bytes; vld1_u8 needs no alignment.
+        unsafe { vld1_u8(at) }
+    }
+
+    /// The 4 bytes starting row `r`.
+    #[inline(always)]
+    pub fn get4(&mut self, r: usize) -> [u8; 4] {
+        let at = self.row(r, 4);
+        let mut w = [0u8; 4];
+        // SAFETY: `row` returned a pointer valid for 4 bytes, and `w` holds 4.
+        unsafe { core::ptr::copy_nonoverlapping(at, w.as_mut_ptr(), 4) };
+        w
+    }
+
+    /// Stores 4 bytes at row `r`.
+    #[inline(always)]
+    pub fn put4(&mut self, r: usize, w: [u8; 4]) {
+        let at = self.row(r, 4);
+        // SAFETY: `row` returned a pointer valid for 4 writes, and `w` holds 4.
+        unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), at, 4) };
+    }
+
     /// Stores 16 bytes at row `r`.
     #[inline(always)]
     pub fn put_q(&mut self, r: usize, v: uint8x16_t) {

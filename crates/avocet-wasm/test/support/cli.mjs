@@ -31,14 +31,23 @@ function rateArgs(rate) {
   return ["--bitrate", String(rate.bitrateKbps)];
 }
 
+/** The CLI options of createEncoder's optional tunings. */
+function tuningArgs({ tune, aqMode, aqStrength }) {
+  const args = [];
+  if (tune !== undefined) args.push("--tune", tune);
+  if (aqMode !== undefined) args.push("--aq-mode", String(aqMode));
+  if (aqStrength !== undefined) args.push("--aq-strength", String(aqStrength));
+  return args;
+}
+
 /** The CLI's Annex B stream for raw `frames` of `csp` (an x264 --input-csp name). */
-export function cliStream({ width, height, fps, csp, preset, rate, keyint, frames }) {
+export function cliStream({ width, height, fps, csp, preset, rate, keyint, tuning, frames }) {
   const { dir, remove } = tempDir();
   try {
     const input = join(dir, "in.raw");
     const output = join(dir, "out.264");
     writeFileSync(input, Buffer.concat(frames.map((f) => Buffer.from(f.buffer, f.byteOffset, f.byteLength))));
-    const args = ["--preset", preset, ...rateArgs(rate), "--keyint", String(keyint)];
+    const args = ["--preset", preset, ...rateArgs(rate), "--keyint", String(keyint), ...tuningArgs(tuning)];
     args.push("--input-res", `${width}x${height}`, "--fps", `${fps[0]}/${fps[1]}`, "--input-csp", csp);
     args.push("--demuxer", "raw", "--quiet", "-o", output, input);
     execFileSync(cliPath(), args, { stdio: ["ignore", "ignore", "pipe"] });

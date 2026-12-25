@@ -149,13 +149,18 @@ pub struct Settings {
     pub aud: bool,
     pub psnr: bool,
     pub ssim: bool,
+    /// The caller reads the reconstruction of every frame (x264's `--dump-yuv`): pictures no
+    /// other picture predicts from are deblocked too. Without it, and without PSNR or SSIM,
+    /// they are not, which changes no bit of the stream.
+    pub reconstruction: bool,
     /// Accepted for x264 compatibility; one-pass encoding has nothing to speed up.
     pub fastfirstpass: bool,
 }
 
 impl Settings {
     /// A preset and tunes with nothing else set: every knob from the tables, no VUI signal
-    /// fields, no AUD, no quality statistics.
+    /// fields, no AUD, no quality statistics, no
+    /// reconstruction read.
     pub fn new(preset: Preset, tune: TuneSet, fps: Fps, annexb: bool) -> Settings {
         Settings {
             preset,
@@ -199,6 +204,7 @@ impl Settings {
             aud: false,
             psnr: false,
             ssim: false,
+            reconstruction: false,
             fastfirstpass: false,
         }
     }

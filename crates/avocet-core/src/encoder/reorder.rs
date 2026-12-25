@@ -21,8 +21,9 @@ pub struct Output<'a> {
     /// The frame's index in output (input) order, from 0.
     pub display: u64,
     pub src: &'a SourceFrame,
-    /// Its constructed picture after deblocking (what a decoder outputs). The caller owns
-    /// it; `recycle` lends the storage back for a later picture.
+    /// Its constructed picture after deblocking (what a decoder outputs), except for a
+    /// picture no other predicts from under `Recon::References`, which is left unfiltered.
+    /// The caller owns it; `recycle` lends the storage back for a later picture.
     pub recon: Picture,
 }
 

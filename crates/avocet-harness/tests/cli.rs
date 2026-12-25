@@ -102,3 +102,31 @@ fn cli_raw_stream_decodes_bit_exactly() {
         "fastdecode turns deblocking off"
     );
 }
+
+/// `--tune psnr` is AQ off (spec 03 §4): the stream of `--aq-mode 0`, not the preset's;
+/// `--tune ssim` turns AQ on, so on ultrafast (AQ off) it changes the stream. Both decode.
+#[test]
+fn cli_psy_tunes_set_aq() {
+    let (w, h) = (64, 48);
+    let raw: Vec<u8> = frames(w, h, 6).concat();
+    let stream = |opts: &str| {
+        let line = format!("{opts} --crf 23 --aud --input-res {w}x{h} -o o.264 in.yuv --dump-yuv rec.yuv");
+        let enc = encode(&line, raw.clone());
+        check(&enc, w, h);
+        enc.stream
+    };
+    let preset = stream("--preset superfast");
+    let psnr = stream("--preset superfast --tune psnr");
+    assert_eq!(psnr, stream("--preset superfast --aq-mode 0"), "tune psnr is aq-mode 0");
+    assert_ne!(psnr, preset, "tune psnr changes superfast's stream");
+    assert_eq!(
+        stream("--preset superfast --tune ssim"),
+        preset,
+        "superfast already has AQ on"
+    );
+    assert_ne!(
+        stream("--preset ultrafast --tune ssim"),
+        stream("--preset ultrafast"),
+        "ssim turns AQ on"
+    );
+}

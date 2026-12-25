@@ -47,6 +47,27 @@ pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
 /// conforming stream can scale to (|d| < 2^25, so that no stage overflows).
 pub type IdctAddFn = fn(&mut [u8], usize, &[u8], usize, &[i32; 16]);
 
+/// One edge's filter (8.7.2.3, 8.7.2.4, bit depth 8): alpha and beta (8-456..8-459), and per
+/// segment of the edge (4 luma sample sets, or 2 of each chroma plane) its bS (0..=4) and
+/// tC0 (Table 8-17 at indexA for that bS; read only where bS is 1..=3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EdgeFilter {
+    pub alpha: u8,
+    pub beta: u8,
+    pub bs: [u8; 4],
+    pub tc0: [u8; 4],
+}
+
+/// Filters one luma edge of 16 sample sets in place: `(pix, stride, filter)`. Horizontal
+/// edge: `pix` starts at p3 of set 0, 8 rows (p3..q3) of 16 samples. Vertical edge: `pix`
+/// starts at p3 of set 0 (four samples left of the edge), 16 rows of 8 samples.
+pub type DeblockLumaFn = fn(&mut [u8], usize, &EdgeFilter);
+/// Filters the same edge of both chroma planes, 8 sample sets each, in place: `(cb, cr,
+/// stride, filter)`, set k of either plane in segment k / 2. Horizontal edge: each plane
+/// starts at p1 of set 0, 4 rows (p1..q1) of 8 samples. Vertical edge: each starts at p1 of
+/// set 0 (two samples left of the edge), 8 rows of 4 samples.
+pub type DeblockChromaFn = fn(&mut [u8], &mut [u8], usize, &EdgeFilter);
+
 /// Every kernel slot; see the type aliases for their contracts.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Table {
@@ -60,6 +81,10 @@ pub struct Table {
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
     pub idct4x4_add: Option<IdctAddFn>,
+    pub deblock_luma_h: Option<DeblockLumaFn>,
+    pub deblock_luma_v: Option<DeblockLumaFn>,
+    pub deblock_chroma_h: Option<DeblockChromaFn>,
+    pub deblock_chroma_v: Option<DeblockChromaFn>,
 }
 
 impl Isa {

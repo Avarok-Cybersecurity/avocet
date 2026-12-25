@@ -4,7 +4,8 @@
 //
 //   cell.mjs <node|chromium> <avocet|x264> <clip.y4m> <frames> <runs> -- <encoder args>
 //
-// avocet args: <preset> <qpN|crfX> <keyint>        (keyint a number or "infinite")
+// avocet args: <preset> <qpN|crfX> <keyint> [tune=<x264 tunes>] [aq-mode=<n>] [aq-strength=<f>]
+//              (keyint a number or "infinite"; the rest as x264's --tune, --aq-mode, --aq-strength)
 // x264 args:   ffmpeg arguments with @IN and @OUT (e.g. -i @IN -c:v libx264 -preset ultrafast
 //              -crf 27 -threads 1 -f h264 @OUT)
 //
@@ -66,8 +67,16 @@ async function measure(ctx) {
   let stream = null;
   if (ctx.encoder === "avocet") {
     await ctx.avocet.init("simd128");
-    const [preset, rate, keyint] = ctx.args;
+    const [preset, rate, keyint, ...tunings] = ctx.args;
+    const tuning = {};
+    for (const t of tunings) {
+      const [name, value] = t.split("=");
+      const key = { tune: "tune", "aq-mode": "aqMode", "aq-strength": "aqStrength" }[name];
+      if (key === undefined || value === undefined) throw new Error(`unknown avocet argument ${t}`);
+      tuning[key] = key === "tune" ? value : Number(value);
+    }
     const opts = {
+      ...tuning,
       width: ctx.width, height: ctx.height, fps: ctx.fps, input: "i420", preset, annexb: true,
       rate: rate.startsWith("crf") ? { crf: Number(rate.slice(3)) } : { qp: Number(rate.slice(2)) },
       keyint: keyint === "infinite" ? "infinite" : Number(keyint),

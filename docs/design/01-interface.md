@@ -194,7 +194,9 @@ enc.free();                                        // releases wasm memory
 ```
 
 Every option is required (no hidden defaults; `presetDefaults(name)` returns the table row
-for callers who want one). Errors throw `AvocetError` (`code`, `message`), e.g.
+for callers who want one). Amended (record 24.6): x264's tunings `tune` (its `--tune` value),
+`aqMode` and `aqStrength` are optional; omitted, the preset's values apply, as they do for an
+x264 caller who does not give those options, and the stream is the one without them. Errors throw `AvocetError` (`code`, `message`), e.g.
 `code: "odd-dimension"`. `encode` copies the output out of wasm memory, so the returned
 array stays valid after the next call. `rgba` input comes straight from
 `CanvasRenderingContext2D.getImageData` or `VideoFrame.copyTo`; conversion to 4:2:0 runs in

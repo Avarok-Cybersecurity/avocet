@@ -1,6 +1,7 @@
 //! Filtering of the sample sets across one edge (8.7.2, 8.7.2.2-8.7.2.4), 8-bit.
 
 use super::tables::{ALPHA_BETA, TC0};
+use avocet_simd::EdgeFilter;
 
 /// The thresholds of one edge: indexA, alpha and beta (8-453..8-459, bit depth 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,14 +24,52 @@ impl Thresholds {
     }
 }
 
+impl Thresholds {
+    /// The kernel parameters of an edge with these thresholds and per-segment bS, or `None`
+    /// when no sample of it can change: every bS 0, or alpha or beta 0 (filterSamplesFlag
+    /// needs |p0 - q0| < alpha and |p1 - p0| < beta, 8-460).
+    pub fn edge(&self, bs: [u8; 4]) -> Option<EdgeFilter> {
+        if bs == [0; 4] || self.alpha == 0 || self.beta == 0 {
+            return None;
+        }
+        let tc0 = core::array::from_fn(|k| match bs[k] {
+            b @ 1..=3 => TC0[self.index_a][usize::from(b) - 1],
+            _ => 0,
+        });
+        Some(EdgeFilter {
+            alpha: self.alpha as u8,
+            beta: self.beta as u8,
+            bs,
+            tc0,
+        })
+    }
+}
+
 /// Filters `N` sample sets across one edge (8.7.2.3, 8.7.2.4), written without branches so
 /// that it runs lane-wise:
 /// `s[n][k]` is sample n (p3 first) of set k, and set k uses `bs[k]`.
 pub fn filter_lanes<const N: usize>(s: &mut [[u8; N]; 8], bs: &[u8; N], chroma: bool, t: &Thresholds) {
-    let (alpha, beta) = (t.alpha as i16, t.beta as i16);
     let tc0s = &TC0[t.index_a];
+    let tc0: [u8; N] = core::array::from_fn(|k| match bs[k] {
+        1..=3 => tc0s[usize::from(bs[k]) - 1],
+        _ => 0,
+    });
+    filter_lanes_tc(s, bs, &tc0, chroma, t.alpha as u8, t.beta as u8);
+}
+
+/// `filter_lanes` given each set's tC0 (Table 8-17 for its bS; ignored unless bS is 1..=3)
+/// and alpha and beta instead of the indices: the form the edge kernels share.
+pub fn filter_lanes_tc<const N: usize>(
+    s: &mut [[u8; N]; 8],
+    bs: &[u8; N],
+    tc0: &[u8; N],
+    chroma: bool,
+    alpha: u8,
+    beta: u8,
+) {
+    let (alpha, beta) = (i16::from(alpha), i16::from(beta));
     let tc0: [i16; N] = core::array::from_fn(|k| match bs[k] {
-        1..=3 => i16::from(tc0s[usize::from(bs[k]) - 1]),
+        1..=3 => i16::from(tc0[k]),
         _ => 0,
     });
     let luma = i16::from(!chroma);

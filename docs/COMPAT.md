@@ -54,7 +54,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | R39 | `Colorspace` (15, values 2–16) | all encode | same values; I420 YV12 NV12 NV21 RGB BGR BGRA encode, others `Err` at build | differs: scope | `api::r39_colorspace_values` |
 | R40 | `Modifier` | HighDepth 0x2000, VerticalFlip 0x1000 | same values; VerticalFlip works, HighDepth `Err` | differs: no high depth | `api::r40_modifier` |
 | R41 | `Preset` (10) | order ultrafast…placebo | same order and discriminants | same | `api::r41_preset_order` |
-| R42 | `Tune` (7) | x264 tune effects | same variants; avocet's effects (deblock offsets, AQ) | differs: values | `api::r42_tune_variants` |
+| R42 | `Tune` (7) | x264 tune effects | same variants; deblock offsets, and AQ as x264 sets it (psnr off; ssim on, its aq-mode 2 coded as variance AQ; strengths 0.6 animation, 0.5 grain, 1.2 stillimage), explicit `aq_mode`/`aq_strength` winning; no psy-rd, deadzone or ratio changes | differs: values | `api::r42_tune_variants`, `tune_aq::tunes_set_aq_on_the_preset`, `cli::cli_psy_tunes_set_aq` |
 | R43 | `Priority` (0–3) | repr(i32) values | same | same | `api::r43_priority_values` |
 
 ## CLI (`x264` 0.165 → `avocet`)
@@ -187,5 +187,6 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | Q40 | auto traits | `!Send`, `!Sync` | `Send` (some `Sync`) | differs: superset | `api::auto_traits` |
 | Q41 | library logging | `[info]`/`[error]` to stderr | silent library | differs: no output | `api::library_is_silent` |
 | Q42 | lossless reference/entropy settings | follow the preset (refs, CABAC) | same rule from avocet rows | same | `conformance::lossless_source_exact` |
+| Q43 | reconstruction of non-reference pictures | x264 deblocks every picture | deblocked only when read (`--dump-yuv`, `--psnr`, `--ssim`; in the library `ext` `Setup::reconstruction(true)` or the stats), otherwise not filtered; `Encoder::reconstruction()` (an `avocet` addition, not in the x264 crate) is an error without the request; the stream is the same either way | differs: work skipped | `deblock_unread::unread_pictures_keep_the_stream_and_read_ones_decode` |
 
-Totals: 164 rows (43 API, 79 CLI, 42 behaviour); 56 differ (15 API, 30 CLI, 11 behaviour), 108 are the same.
+Totals: 165 rows (43 API, 79 CLI, 43 behaviour); 57 differ (15 API, 30 CLI, 12 behaviour), 108 are the same.

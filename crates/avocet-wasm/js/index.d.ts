@@ -5,6 +5,7 @@ export type AvocetErrorCode =
   | "invalid-option"
   | "load"
   | "unknown-preset"
+  | "unknown-tune"
   | "unknown-input"
   | "frame-size"
   | "freed"
@@ -42,9 +43,24 @@ export type PresetName =
 /** Frame layouts: planar I420, NV12, or packed 8-bit RGBA / BGRA (canvas, VideoFrame). */
 export type InputLayout = "i420" | "nv12" | "rgba" | "bgra";
 
+/** x264's tunes: at most one of film .. ssim (the psy tunes), plus fastdecode and zerolatency. */
+export type TuneName =
+  | "film"
+  | "animation"
+  | "grain"
+  | "stillimage"
+  | "psnr"
+  | "ssim"
+  | "fastdecode"
+  | "zerolatency";
+
 export type Rate = { crf: number } | { qp: number } | { bitrateKbps: number; vbvKbit?: number };
 
-/** Every option is required: there are no hidden defaults. */
+/**
+ * The first eight options are required: there are no hidden defaults. `tune`, `aqMode` and
+ * `aqStrength` are x264's optional tunings: omitted, the preset's values apply, as with x264
+ * (`presetDefaults` shows them).
+ */
 export interface EncoderOptions {
   /** Even, > 0. */
   width: number;
@@ -58,6 +74,12 @@ export interface EncoderOptions {
   keyint: number | "infinite";
   /** false: each NAL unit is prefixed by its size, 4 bytes big-endian (MP4). */
   annexb: boolean;
+  /** x264's --tune: one name or several joined by "," (e.g. "film,fastdecode"). */
+  tune?: TuneName | `${TuneName},${string}`;
+  /** x264's --aq-mode: 0 off, 1 variance; 2 and 3 are accepted and code as 1. */
+  aqMode?: 0 | 1 | 2 | 3;
+  /** x264's --aq-strength, >= 0: the strength while AQ is on (it does not turn AQ on). */
+  aqStrength?: number;
 }
 
 export interface NalInfo {

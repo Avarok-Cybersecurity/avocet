@@ -130,6 +130,7 @@ fn main() {
     let (settings, recon_path) = options(base.settings().clone(), &args[6..]);
     let mut encoder = Setup::from_settings(settings)
         .threads(one)
+        .reconstruction(recon_path.is_some())
         .build(Colorspace::I420, w as i32, h as i32)
         .unwrap_or_else(|e| fail(&format!("build: {e:?}")));
     let file = File::create(&args[5]).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
@@ -168,7 +169,7 @@ fn main() {
         encode_s += t.elapsed().as_secs_f64();
         put(data.entirety());
         if let Some(r) = recon.as_mut().filter(|_| data.len() > 0) {
-            r.add(pic.pts(), encoder.reconstruction().to_i420());
+            r.add(pic.pts(), encoder.reconstruction().expect("requested").to_i420());
         }
     }
     let t = Instant::now();
@@ -177,7 +178,7 @@ fn main() {
     while let Some(r) = flush.next() {
         let (data, pic) = r.unwrap_or_else(|e| fail(&format!("flush: {e:?}")));
         put(data.entirety());
-        tail.push((pic.pts(), recon.as_ref().map(|_| flush.reconstruction().to_i420())));
+        tail.push((pic.pts(), recon.as_ref().map(|_| flush.reconstruction().expect("requested").to_i420())));
     }
     encode_s += t.elapsed().as_secs_f64();
     if let Some(r) = recon.as_mut() {

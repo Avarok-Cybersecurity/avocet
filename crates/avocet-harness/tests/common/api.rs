@@ -4,6 +4,9 @@
 use avocet::{Encoder, Image, Plane};
 use avocet_harness::run::Encoded;
 
+/// What an encoder handed to `encode` must have been built with.
+const REQUESTED: &str = "the encoder was built with Setup::reconstruction(true)";
+
 /// Frames in a caller layout: each plane's bytes and stride.
 pub type Frame = Vec<(Vec<u8>, usize)>;
 
@@ -35,14 +38,14 @@ pub fn encode(mut enc: Encoder, frames: &[Frame]) -> Encoded {
             .expect("encode");
         let bytes = data.entirety().to_vec();
         if !bytes.is_empty() {
-            keep(&mut out, &bytes, pic.pts(), enc.reconstruction());
+            keep(&mut out, &bytes, pic.pts(), enc.reconstruction().expect(REQUESTED));
         }
     }
     let mut flush = enc.flush();
     while let Some(r) = flush.next() {
         let (data, pic) = r.expect("flush");
         let bytes = data.entirety().to_vec();
-        keep(&mut out, &bytes, pic.pts(), flush.reconstruction());
+        keep(&mut out, &bytes, pic.pts(), flush.reconstruction().expect(REQUESTED));
     }
     recon.sort_by_key(|(pts, _)| *pts);
     out.recon = recon.into_iter().flat_map(|(_, r)| r).collect();

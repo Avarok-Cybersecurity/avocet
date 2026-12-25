@@ -150,3 +150,17 @@ test("qp 0 is lossless: High 4:4:4 Predictive in the SPS", async () => {
   // Annex B: a 4-byte start code, the NAL header, then profile_idc.
   assert.equal(out[sps.offset + 5], 244);
 });
+
+test("the optional tunings, omitted or undefined, code the preset's stream", async () => {
+  const opts = { ...OPTS, preset: "medium", rate: { crf: 30 }, keyint: 4 };
+  const stream = async (o) => {
+    const enc = await avocet.createEncoder(o);
+    const parts = [0, 1, 2, 3, 4, 5].map((i) => enc.encode(syntheticI420(64, 48, i)));
+    parts.push(enc.flush());
+    enc.free();
+    return Buffer.concat(parts);
+  };
+  const plain = await stream(opts);
+  assert.deepEqual(await stream({ ...opts, tune: undefined, aqMode: undefined, aqStrength: undefined }), plain);
+  assert.notDeepEqual(await stream({ ...opts, aqMode: 0 }), plain, "aqMode 0 reaches the encoder");
+});

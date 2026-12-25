@@ -6,6 +6,7 @@
 //! reference pictures only.
 
 use super::job::PictureJob;
+use super::recon::Recon;
 use super::schedule::Schedule;
 use super::slice::{self, CodedSlice, SliceSpan};
 use super::stats::FrameSummary;
@@ -39,10 +40,11 @@ pub struct Context {
     pub(super) slices: Vec<SliceSpan>,
     /// The AQ strength the rate mode applies (CRF and ABR only).
     pub(super) aq_strength_x100: Option<u16>,
+    pub(super) recon: Recon,
 }
 
 impl Context {
-    pub(super) fn new(params: Params, kernels: Kernels) -> Result<Context, ConfigError> {
+    pub(super) fn new(params: Params, kernels: Kernels, recon: Recon) -> Result<Context, ConfigError> {
         let geo = params.validate()?;
         let level = level_of(&params, &geo)?;
         let sps = SeqParams::derive(&params, &geo, level);
@@ -63,6 +65,7 @@ impl Context {
             limits: MvLimits::for_level(level.max_vmvr),
             slices: slice::layout(&geo, usize::from(params.slices.get())),
             aq_strength_x100: RateController::new(&params).aq_strength_x100(),
+            recon,
             params,
             geo,
             sps,
@@ -148,6 +151,7 @@ impl Context {
             offsets,
             slices: &self.slices,
             deblock: self.params.deblock,
+            filtered: task.becomes.is_some() || self.recon == Recon::Every,
             chroma_qp_offset: self.params.chroma_qp_offset,
             ref_ids: task.l0.iter().map(|r| r.id).collect(),
             ref_ids1: task.l1.iter().map(|r| r.id).collect(),

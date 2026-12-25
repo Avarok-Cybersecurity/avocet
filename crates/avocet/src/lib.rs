@@ -9,6 +9,15 @@
 //!
 //! Additions live in [`ext`] (and as methods on the x264 types). Behaviour per item, and
 //! where it differs from x264: `docs/COMPAT.md`. The library never prints.
+//!
+//! Cargo applies the profile of the crate being built, not this one's, so a project that
+//! wants the speed avocet's own binaries have sets, in its `Cargo.toml`:
+//!
+//! ```toml
+//! [profile.release]
+//! lto = "fat"
+//! codegen-units = 1
+//! ```
 
 mod colorspace;
 mod data;

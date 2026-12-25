@@ -7,7 +7,7 @@
 use crate::colorspace::{Encoding, Modifier};
 use crate::data::Data;
 use crate::error::{Error, Result};
-use crate::ext::{ConfigError, Frame, Threads};
+use crate::ext::{ConfigError, Threads};
 use crate::frames::Frames;
 use crate::image::Image;
 use crate::picture::Picture;
@@ -16,10 +16,12 @@ use crate::ready::{Ready, ready_of};
 use crate::setup::Setup;
 use crate::times::Times;
 use avocet_core::bitstream::NalBuffer;
-use avocet_core::encoder::{CoreEncoder, Output};
+use avocet_core::encoder::{CoreEncoder, Output, Recon};
 use avocet_core::input::{Layout, SourceFrame};
 use avocet_core::params::Resolved;
 use std::collections::VecDeque;
+
+mod reconstruction;
 
 #[derive(Debug)]
 pub struct Encoder {
@@ -31,6 +33,9 @@ pub struct Encoder {
     annexb: bool,
     psnr: bool,
     ssim: bool,
+    /// Whether every frame is deblocked, so that `reconstruction()` may be read
+    /// (`Setup::reconstruction`, PSNR or SSIM).
+    reconstruction: bool,
     /// The threads: several pictures at once (`Frames`), or a picture's parts at once
     /// (`Pool`) where pictures go one at a time; neither for one thread. The bitstream never
     /// depends on them (decision D2).
@@ -60,7 +65,14 @@ impl Encoder {
         // otherwise. Chosen once; the stream is the same whichever runs.
         let isa = avocet_simd::Isa::from_env().map_err(ConfigError::Simd)?;
         let kernels = avocet_core::kernels::Kernels::new(isa);
-        let core = CoreEncoder::new(resolved.params, kernels).map_err(ConfigError::Core)?;
+        let s = &setup.settings;
+        let reconstruction = s.reconstruction || s.psnr || s.ssim;
+        let recon = if reconstruction {
+            Recon::Every
+        } else {
+            Recon::References
+        };
+        let core = CoreEncoder::new(resolved.params, kernels, recon).map_err(ConfigError::Core)?;
         let zero_latency = setup.settings.tune.zerolatency;
         let threads = Threading::of(&core, thread_count(setup.threads), zero_latency);
         Ok(Encoder {
@@ -72,6 +84,7 @@ impl Encoder {
             annexb: setup.settings.annexb,
             psnr: setup.settings.psnr,
             ssim: setup.settings.ssim,
+            reconstruction,
             threads,
             out: NalBuffer::new(),
             ready: VecDeque::new(),
@@ -170,23 +183,6 @@ impl Encoder {
         self.encoding
     }
 
-    /// The reconstructed picture (what a decoder outputs) of the frame returned last, for
-    /// bit-exact testing.
-    ///
-    /// # Panics
-    /// Before a frame has been returned.
-    pub fn reconstruction(&self) -> Frame<'_> {
-        let pic = self.recon.as_ref().expect("a frame has been returned");
-        fn plane(p: &avocet_core::frame::Plane) -> (&[u8], usize) {
-            (p.data(), p.width())
-        }
-        Frame {
-            width: self.width as usize,
-            height: self.height as usize,
-            planes: [plane(&pic.y), plane(&pic.cb), plane(&pic.cr)],
-        }
-    }
-
     fn frame_out(&self, nals: NalBuffer) -> NalBuffer {
         if self.annexb { nals } else { nals.to_length_prefixed() }
     }
@@ -236,10 +232,5 @@ impl Flush {
             return None;
         }
         Some(Ok(self.encoder.next_out(0)))
-    }
-
-    /// The reconstructed picture of the frame `next` returned last.
-    pub fn reconstruction(&self) -> Frame<'_> {
-        self.encoder.reconstruction()
     }
 }

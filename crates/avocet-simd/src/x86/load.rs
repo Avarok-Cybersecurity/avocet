@@ -105,6 +105,33 @@ impl<'a> BlockMut<'a> {
         unsafe { self.p.as_mut_ptr().add(r * self.stride) }
     }
 
+    /// The 16 bytes starting row `r`.
+    #[inline(always)]
+    pub fn get16(&mut self, r: usize) -> __m128i {
+        let at = self.row(r, 16);
+        // SAFETY: `row` returned a pointer valid for 16 bytes; loadu needs no alignment
+        // (SSE2, part of the x86_64 baseline).
+        unsafe { _mm_loadu_si128(at.cast_const().cast()) }
+    }
+
+    /// The 8 bytes starting row `r`, in the low half.
+    #[inline(always)]
+    pub fn get8(&mut self, r: usize) -> __m128i {
+        let at = self.row(r, 8);
+        // SAFETY: `row` returned a pointer valid for 8 bytes; loadl reads exactly 8.
+        unsafe { _mm_loadl_epi64(at.cast_const().cast()) }
+    }
+
+    /// The 4 bytes starting row `r`.
+    #[inline(always)]
+    pub fn get4(&mut self, r: usize) -> [u8; 4] {
+        let at = self.row(r, 4);
+        let mut w = [0u8; 4];
+        // SAFETY: `row` returned a pointer valid for 4 bytes, and `w` holds 4.
+        unsafe { core::ptr::copy_nonoverlapping(at.cast_const(), w.as_mut_ptr(), 4) };
+        w
+    }
+
     /// Stores the low `n` bytes (16, 8 or 4) of `v` at row `r`.
     #[inline(always)]
     pub fn put(&mut self, r: usize, n: usize, v: __m128i) {

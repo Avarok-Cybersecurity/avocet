@@ -22,7 +22,7 @@ pub const H: i32 = 32;
 pub fn setup() -> Setup {
     let s = Setup::preset(Preset::Ultrafast, Tune::None, false, true).max_keyframe_interval(1);
     #[cfg(feature = "avocet")]
-    let s = s.qp(26);
+    let s = s.qp(26).reconstruction(true);
     s
 }
 

@@ -29,6 +29,7 @@ fn every_plane_reconstructs_its_own_source() {
         let mut enc = CoreEncoder::new(
             p,
             avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+            avocet_core::encoder::Recon::Every,
         )
         .expect("valid");
         let geo = *enc.geometry();

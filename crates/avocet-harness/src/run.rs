@@ -1,7 +1,7 @@
 //! Encoding a sequence of I420 frames: the stream, the access-unit boundaries, and the
 //! encoder's reconstruction (cropped I420, one frame after another in output order).
 
-use avocet_core::encoder::{CoreEncoder, FrameKind, Output};
+use avocet_core::encoder::{CoreEncoder, FrameKind, Output, Recon};
 use avocet_core::input::{PlaneRef, SourceFrame};
 use avocet_core::params::{ConfigError, Geometry, Params};
 use std::fmt;
@@ -44,7 +44,7 @@ impl std::error::Error for RunError {}
 pub fn encode(params: Params, frames: &[Vec<u8>]) -> Result<Encoded, RunError> {
     let isa = avocet_simd::Isa::from_env().map_err(RunError::Simd)?;
     let kernels = avocet_core::kernels::Kernels::new(isa);
-    let mut enc = CoreEncoder::new(params, kernels).map_err(RunError::Config)?;
+    let mut enc = CoreEncoder::new(params, kernels, Recon::Every).map_err(RunError::Config)?;
     let geo = *enc.geometry();
     let (w, h) = (geo.width(), geo.height());
     let mut out = Encoded::default();

@@ -7,6 +7,7 @@ use super::presets::{AQ_STRENGTH_X100, X264_DEFAULT_CRF};
 use super::rate::{Aq, Crf, RateControl, RcKnobs, Vbv, VbvInit};
 use super::resolve::{finite, range};
 use super::settings::Settings;
+use super::tunes::{self, TuneAq};
 use super::validate::ConfigError;
 use super::warnings::Warning;
 use alloc::vec::Vec;
@@ -70,15 +71,25 @@ pub fn knobs(s: &Settings, row: RcKnobs) -> RcKnobs {
         Some(v) if v <= 1.0 => VbvInit::Permille((v * 1000.0 + 0.5) as u16),
         Some(v) => VbvInit::Kbit((v.min(u32::MAX as f32) + 0.5) as u32),
     };
-    let strength = |base: u16| s.aq_strength.map_or(base, |v| hundredths(v, 600.0));
-    let aq = match (s.aq_mode, row.aq) {
-        (Some(0), _) | (None, Aq::Off) => Aq::Off,
-        (_, Aq::Variance { strength_x100 }) => Aq::Variance {
-            strength_x100: strength(strength_x100),
-        },
-        (Some(_), Aq::Off) => Aq::Variance {
-            strength_x100: strength(AQ_STRENGTH_X100),
-        },
+    // The row, then the psy tune, then --aq-mode and --aq-strength (x264's layering).
+    let (mut on, mut strength) = match row.aq {
+        Aq::Off => (false, AQ_STRENGTH_X100),
+        Aq::Variance { strength_x100 } => (true, strength_x100),
+    };
+    match s.tune.psy.map_or(TuneAq::Keep, |t| tunes::lookup(t).aq) {
+        TuneAq::Keep => {}
+        TuneAq::Off => on = false,
+        TuneAq::On => on = true,
+        TuneAq::Strength(x100) => strength = x100,
+    }
+    on = s.aq_mode.map_or(on, |m| m != 0);
+    strength = s.aq_strength.map_or(strength, |v| hundredths(v, 600.0));
+    let aq = if on {
+        Aq::Variance {
+            strength_x100: strength,
+        }
+    } else {
+        Aq::Off
     };
     RcKnobs {
         qp_min: s.qpmin.map_or(row.qp_min, |v| v.clamp(0, 51) as u8),

@@ -23,6 +23,7 @@ fn settings(f: impl FnOnce(&mut Settings)) -> Setup {
     );
     s.keyint = Some(KeyintSetting::Frames(1));
     s.qp = Some(28);
+    s.reconstruction = true;
     f(&mut s);
     Setup::from_settings(s)
 }
@@ -138,9 +139,7 @@ fn aud_primary_pic_type() {
     ));
     assert_eq!(field(&t, "primary_pic_type"), [0, 1], "Table 7-5: I, then I and P");
     let plain = trace_and_decode(&i420_stream(
-        Setup::preset(Preset::Ultrafast, Tune::None, false, true)
-            .max_keyframe_interval(1)
-            .qp(28)
+        settings(|_| {})
             .build(Colorspace::I420, W as i32, H as i32)
             .expect("builds"),
     ));
@@ -153,6 +152,7 @@ fn aud_primary_pic_type() {
 fn slice_layout_matches() {
     let (w, h) = (1920, 1080);
     let enc = Setup::preset(Preset::Ultrafast, Tune::None, false, true)
+        .reconstruction(true)
         .max_keyframe_interval(1)
         .qp(40)
         .slices(std::num::NonZeroU16::new(4).expect("4"))

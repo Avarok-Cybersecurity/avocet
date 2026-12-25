@@ -27,5 +27,23 @@ All notable changes to this project are documented here. The format follows
   It is the only crate with `unsafe` code.
 - Conformance tests: streams decode bit-exactly to avocet's own reconstruction in FFmpeg's and
   OpenH264's decoders.
+- wasm package: optional `tune`, `aqMode` and `aqStrength` options, checked as the CLI checks
+  `--tune`, `--aq-mode` and `--aq-strength` (a second psy tune is an error, code
+  `unknown-tune` for an unknown name); omitted, the stream is unchanged.
+
+### Changed
+
+- Pictures no other picture predicts from (B pictures; every picture at keyint 1) are deblocked
+  only when the reconstruction is read: `ext` `Setup::reconstruction(true)`, PSNR or SSIM, or
+  the CLI's `--dump-yuv`. The stream is unchanged. `Encoder::reconstruction()` and
+  `Flush::reconstruction()` now return `Result<Frame, ReconstructionNotRequested>`.
+- The release profile uses fat LTO and one codegen unit (streams unchanged); the `avocet`
+  crate documentation shows the same settings for projects that depend on it.
+- The psy tunes set adaptive quantisation as x264 does (spec 03 §4): `psnr` turns it off,
+  `ssim` on, and `animation`, `grain` and `stillimage` set its strength (0.6, 0.5, 1.2);
+  explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
+- Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
+  strengths of a macroblock computed together; output unchanged.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
+
