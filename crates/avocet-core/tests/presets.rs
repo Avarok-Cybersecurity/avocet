@@ -119,6 +119,9 @@ fn table_total_and_monotone() {
             "{:?}: sub-sample ring (WP9 round 2)",
             r.preset
         );
+        // 32 samples around the search's start in every row: 1.5 % lower BD-rate than 16 on
+        // average over five clips at ultrafast to veryfast, for no more instructions.
+        assert_eq!(r.motion.range, 32, "{:?}: search range", r.preset);
         // ultrafast: no deblocking, measured (14-wp9-record, round 2): at x264 ultrafast's
         // bitrate it keeps every clip at or above x264 ultrafast (whose row has none either)
         // and VMAF rises on all four.

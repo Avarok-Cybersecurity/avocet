@@ -44,6 +44,13 @@ All notable changes to this project are documented here. The format follows
   explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
+- Motion search: the integer search starts from the best of its candidates (the predicted
+  vector, the skip or direct vector, zero, and the left, top, top-right and top-left
+  neighbours' vectors) wherever it lies within the stream's limits, and descends within the
+  range around that start instead of around the predicted vector; the range is 32 samples in
+  every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
+  lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
+  footage, at no more instructions per macroblock. Streams change.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 
