@@ -32,6 +32,34 @@ pub type Quant8x8Out = ([[i32; 16]; 4], [i32; 4]);
 /// blocks of an 8x8 region: `(src, stride_src, pred, stride_pred, quantiser)`.
 pub type SubQuant8x8Fn = fn(&[u8], usize, &[u8], usize, &Quant4) -> Quant8x8Out;
 
+/// The 16-bit quantiser of a macroblock's 4x4 blocks: a level is `((|W| x MF + f) >> 16) >>
+/// shift` with W's sign. `mf` holds the multipliers of rows 0 and 1 of a raster block, which
+/// rows 2 and 3 repeat. |W| x MF + f stays below 2^32 for every |W| of an 8-bit residual
+/// (at most 9180), the low 16 bits of `f` are not zero, and `shift` is below 16.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quant16 {
+    pub mf: [u16; 8],
+    pub f: u32,
+    pub shift: u32,
+}
+
+/// What the levels of a macroblock's 4x4 blocks are, one bit per block: which blocks have a
+/// level, and which have one of magnitude 2 or more.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BlockMask {
+    pub nonzero: u16,
+    pub beyond_one: u16,
+}
+
+/// Residual (`src - pred`), forward 4x4 core transform and quantisation of a macroblock's
+/// luma, in 16 bits: `(coef, src, pred, quantiser, keep_dc)`. `coef` is by luma4x4BlkIdx,
+/// each block in raster order. With `keep_dc` entry 0 of every block is left the unquantised
+/// W00 and does not count in the mask.
+pub type QuantLumaFn = fn(&mut [[i16; 16]; 16], &[u8; 256], &[u8; 256], &Quant16, bool) -> BlockMask;
+/// The same of both chroma components, always keeping W00: `(coef, [cb, cr], [cb, cr],
+/// quantiser)`, `coef` and the mask Cb's four blocks (chroma4x4BlkIdx) and then Cr's.
+pub type QuantChromaFn = fn(&mut [[i16; 16]; 8], [&[u8; 64]; 2], [&[u8; 64]; 2], &Quant16) -> BlockMask;
+
 /// The rounded-up average `(a + b + 1) >> 1` of two blocks into a third:
 /// `(dst, stride_dst, a, stride_a, b, stride_b, w, h)`, `w` 16, 8 or 4.
 pub type Avg2Fn = fn(&mut [u8], usize, &[u8], usize, &[u8], usize, usize, usize);
@@ -78,6 +106,8 @@ pub struct Table {
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
+    pub quant_luma: Option<QuantLumaFn>,
+    pub quant_chroma: Option<QuantChromaFn>,
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
     pub idct4x4_add: Option<IdctAddFn>,

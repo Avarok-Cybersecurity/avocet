@@ -11,5 +11,5 @@ pub mod satd;
 pub mod simd128;
 mod table;
 
-pub use avocet_simd::Isa;
+pub use avocet_simd::{BlockMask, Isa};
 pub use table::Kernels;

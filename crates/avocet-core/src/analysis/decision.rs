@@ -1,6 +1,8 @@
 //! The decision record of one macroblock: everything the macroblock syntax (7.3.5) needs.
-//! Coded-block patterns and coefficient counts are derived from the levels, never stored.
+//! The coefficient counts are carried with the levels, and the coded-block patterns derived
+//! from them; nothing scans the levels again.
 
+use super::counts::LevelCounts;
 use crate::inter::{BiMotion, BlockMotion, Mv, Partition};
 
 /// The list-0 prediction of an inter macroblock: per partition (mbPartIdx) the reference
@@ -64,7 +66,8 @@ pub enum LumaMode {
 /// holds each block's 16 levels in zig-zag order; for Intra_16x16 entry 0 of each block is
 /// zero (the DC travels in `luma_dc`). Chroma AC lists likewise keep entry 0 zero. With the
 /// 8x8 transform, `luma[4 * b8 + k][i]` is entry `4 * i + k` of 8x8 block b8's 64 levels: the
-/// four interleaved 4x4 lists of 7.3.5.3.1 that CAVLC codes (see `luma8x8`).
+/// four interleaved 4x4 lists of 7.3.5.3.1 that CAVLC codes (see `luma8x8`). `counts` is
+/// always `LevelCounts::of` the levels; whoever changes a level recounts (`recounted`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MbDecision {
     pub luma_mode: LumaMode,
@@ -74,9 +77,16 @@ pub struct MbDecision {
     pub luma: [[i32; 16]; 16],
     pub chroma_dc: [[i32; 4]; 2],
     pub chroma_ac: [[[i32; 16]; 4]; 2],
+    pub counts: LevelCounts,
 }
 
 impl MbDecision {
+    /// The decision with `counts` taken from its levels.
+    pub fn recounted(mut self) -> MbDecision {
+        self.counts = LevelCounts::of(&self.luma_dc, &self.luma, &self.chroma_dc, &self.chroma_ac);
+        self
+    }
+
     pub fn is_i16x16(&self) -> bool {
         matches!(self.luma_mode, LumaMode::I16x16 { .. })
     }
@@ -136,21 +146,18 @@ impl MbDecision {
 
     /// TotalCoeff of luma block `blk` (AC only for Intra_16x16; 0 when not coded).
     pub fn luma_total_coeff(&self, blk: usize) -> u8 {
-        nonzero(&self.luma[blk])
+        self.counts.luma[blk]
     }
 
     /// TotalCoeff of the AC levels of chroma block `blk` (0..4) of component `c` (0 Cb, 1 Cr).
     pub fn chroma_total_coeff(&self, c: usize, blk: usize) -> u8 {
-        nonzero(&self.chroma_ac[c][blk])
+        self.counts.chroma[c][blk]
     }
 
     /// CodedBlockPatternLuma: bit b8 set when an 8x8 quadrant has a non-zero level. An
     /// Intra_16x16 macroblock codes all AC blocks or none, so its value is 0 or 15.
     pub fn cbp_luma(&self) -> u8 {
-        // An OR over the quadrant's 64 levels (no early exit, so it stays in vector lanes).
-        let quad = |b8: usize| self.luma[4 * b8..4 * b8 + 4].iter().flatten().fold(0, |a, &v| a | v) != 0;
-        let bits = (0..4).filter(|&b8| quad(b8)).fold(0u8, |acc, b8| acc | 1 << b8);
-        if self.is_i16x16() && bits != 0 { 15 } else { bits }
+        Self::cbp_luma_of(self.is_i16x16(), &self.counts.luma)
     }
 
     /// `cbp_luma` from the blocks' TotalCoeff (by luma4x4BlkIdx: quadrant b8 is blocks
@@ -174,8 +181,7 @@ impl MbDecision {
 
     /// CodedBlockPatternChroma: 2 with AC levels, 1 with DC levels only, else 0.
     pub fn cbp_chroma(&self) -> u8 {
-        let counts = core::array::from_fn(|c| core::array::from_fn(|blk| self.chroma_total_coeff(c, blk)));
-        Self::cbp_chroma_of(&counts, self.chroma_dc.map(|dc| dc.iter().any(|&v| v != 0)))
+        Self::cbp_chroma_of(&self.counts.chroma, self.counts.chroma_dc)
     }
 
     /// `cbp_chroma` from the AC blocks' TotalCoeff and whether each DC block has a level.
@@ -183,11 +189,6 @@ impl MbDecision {
         let ac = ac_counts.iter().flatten().any(|&n| n > 0);
         if ac { 2 } else { u8::from(dc_coded[0] || dc_coded[1]) }
     }
-}
-
-/// The number of non-zero levels of a block (a lane-wise compare and sum).
-fn nonzero(levels: &[i32; 16]) -> u8 {
-    levels.iter().map(|&v| u8::from(v != 0)).sum()
 }
 
 /// Constructed samples of one macroblock, prior to deblocking.

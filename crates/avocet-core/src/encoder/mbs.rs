@@ -2,7 +2,7 @@
 //! constructed macroblock, settling the QPs of macroblocks without mb_qp_delta, the records
 //! storage is sized with, and what a co-located macroblock leaves for spatial direct.
 
-use crate::analysis::{LumaMode, MbCtx, MbDecision, MbPixels};
+use crate::analysis::{LevelCounts, LumaMode, MbCtx, MbDecision, MbPixels};
 use crate::frame::{Picture, Plane};
 use crate::inter::{BlockMotion, Mv};
 
@@ -22,6 +22,7 @@ pub fn blank_decision() -> MbDecision {
         luma: [[0; 16]; 16],
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
 }
 

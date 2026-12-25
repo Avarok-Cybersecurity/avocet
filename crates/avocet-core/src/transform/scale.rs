@@ -121,18 +121,41 @@ pub fn chroma_qp(qp_y: u8, offset: i8) -> u8 {
     CHROMA_QP[qpi as usize]
 }
 
+/// The factor of 8.5.12.1 per QP and raster position. LevelScale4x4 is 16 v, so both forms
+/// of the scaling, `(c LS) << (qP/6 - 4)` and `(c LS + 2^(3 - qP/6)) >> (4 - qP/6)`, are
+/// exactly `(c v) << (qP/6)`: the division leaves no remainder to round.
+static SCALE4X4: [[i32; 16]; 52] = {
+    let mut out = [[0; 16]; 52];
+    let mut qp = 0;
+    while qp < 52 {
+        let mut pos = 0;
+        while pos < 16 {
+            out[qp][pos] = NORM_ADJUST[qp % 6][norm_class(pos)] << (qp / 6);
+            pos += 1;
+        }
+        qp += 1;
+    }
+    out
+};
+
 /// 8.5.12.1. With `dc_separate` (Intra_16x16 luma, chroma) c00 is already the scaled DC.
 pub fn scale4x4(c: &[i32; 16], qp: u8, dc_separate: bool) -> [i32; 16] {
-    let (m, e) = (usize::from(qp % 6), i32::from(qp / 6));
-    core::array::from_fn(|pos| {
-        if pos == 0 && dc_separate {
-            c[0]
-        } else if e >= 4 {
-            (c[pos] * level_scale(m, pos)) << (e - 4)
-        } else {
-            (c[pos] * level_scale(m, pos) + (1 << (3 - e))) >> (4 - e)
-        }
-    })
+    let f = &SCALE4X4[usize::from(qp)];
+    let mut d = core::array::from_fn(|pos| c[pos] * f[pos]);
+    if dc_separate {
+        d[0] = c[0];
+    }
+    d
+}
+
+/// `scale4x4` of a 16-bit block; `dc` is the scaled c00 where the DC has its own transform.
+pub fn scale16(c: &[i16; 16], qp: u8, dc: Option<i32>) -> [i32; 16] {
+    let f = &SCALE4X4[usize::from(qp)];
+    let mut d = core::array::from_fn(|pos| i32::from(c[pos]) * f[pos]);
+    if let Some(dc) = dc {
+        d[0] = dc;
+    }
+    d
 }
 
 /// 8-321 and 8-322: scaling of the inverse-transformed Intra_16x16 DC values f.

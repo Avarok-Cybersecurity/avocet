@@ -8,6 +8,7 @@ pub mod bmb;
 mod bpred;
 pub mod chroma;
 pub mod cost;
+pub mod counts;
 pub mod ctx;
 pub mod decide;
 pub mod decision;
@@ -24,6 +25,7 @@ pub mod weights;
 pub mod window;
 
 pub use bmb::{BParams, analyse_b_mb};
+pub use counts::LevelCounts;
 pub use ctx::{Avail, MbCtx};
 pub use decide::{AnalysisParams, analyse_mb, search_limit};
 pub use decision::{BPred, InterPred, LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};

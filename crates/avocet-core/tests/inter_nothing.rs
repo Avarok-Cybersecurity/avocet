@@ -5,7 +5,7 @@
 use avocet_core::analysis::decision::MbPixels;
 use avocet_core::analysis::{AnalysisParams, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
-use avocet_core::kernels::{Isa, Kernels};
+use avocet_core::kernels::{BlockMask, Isa, Kernels};
 use avocet_core::transform::scan::scan;
 use proptest::prelude::*;
 
@@ -57,24 +57,66 @@ proptest! {
     }
 }
 
-/// A chroma component's AC levels are noise when the coefficient costs of its four blocks
-/// (zig-zag order without the DC, `block_cost`) sum below 4.
-fn noise_by_definition(ac: &[[i32; 16]; 4]) -> bool {
-    let total: u32 = ac.iter().map(|b| inter_code::block_cost(&scan(b)[1..])).sum();
-    total < 4
+/// The coefficient cost of levels in coding order: a ±1 costs by the zeros before it, and
+/// any larger level more than every limit.
+fn block_cost(levels: &[i32]) -> u32 {
+    const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if levels.iter().any(|l| l.abs() > 1) {
+        return 1 << 16;
+    }
+    let at: Vec<usize> = (0..levels.len()).filter(|&i| levels[i] != 0).collect();
+    let runs = at.iter().scan(0, |next, &i| Some(i - core::mem::replace(next, i + 1)));
+    runs.map(|run| RUN_COST[run]).sum()
+}
+
+/// Blocks with the given levels, and their mask with the entries before `from` left out.
+fn blocks<const N: usize>(levels: &[(usize, i16)], from: usize) -> ([[i16; 16]; N], BlockMask) {
+    let mut coef = [[0i16; 16]; N];
+    for &(at, l) in levels {
+        coef[at / 16 % N][at % 16] = l;
+    }
+    let bits = |least: i16| {
+        let has = |b: &[i16; 16]| b[from..].iter().any(|l| l.abs() >= least);
+        coef.iter().enumerate().fold(0, |m, (i, b)| m | u16::from(has(b)) << i)
+    };
+    let mask = BlockMask {
+        nonzero: bits(1),
+        beyond_one: bits(2),
+    };
+    (coef, mask)
+}
+
+fn few_levels() -> impl Strategy<Value = Vec<(usize, i16)>> {
+    let level = prop_oneof![8 => Just(1i16), 8 => Just(-1), 1 => -3i16..=3];
+    proptest::collection::vec((0usize..256, level), 0..10)
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4096))]
 
+    /// A component's AC levels are kept when the costs of its four blocks (zig-zag order
+    /// without the DC, which the kernel leaves in entry 0) sum to 4 or more.
     #[test]
-    fn chroma_noise_is_the_cost_sum(levels in proptest::collection::vec((0usize..64, -2i32..=2), 0..6)) {
-        let mut ac = [[0i32; 16]; 4];
-        for (at, l) in levels {
-            if at % 16 != 0 {
-                ac[at / 16][at % 16] = l;
-            }
+    fn chroma_ac_is_kept_by_the_cost_sum(levels in few_levels()) {
+        let (coef, mask) = blocks::<8>(&levels, 1);
+        for c in 0..2 {
+            let part = 4 * c..4 * c + 4;
+            let cost: u32 = coef[part.clone()].iter().map(|b| block_cost(&scan(&b.map(i32::from))[1..])).sum();
+            let coded = part.fold(0, |m, b| m | u16::from(coef[b][1..] != [0; 15]) << b);
+            prop_assert_eq!(inter_code::chroma_ac_kept(&coef, mask, c), if cost < 4 { 0 } else { coded }, "{:?}", coef);
         }
-        prop_assert_eq!(inter_code::chroma_ac_is_noise(&ac), noise_by_definition(&ac), "{:?}", ac);
+    }
+
+    /// A luma quadrant is kept when it costs 4 or more and all four cost 6 or more.
+    #[test]
+    fn luma_is_kept_by_the_cost_sums(levels in few_levels()) {
+        let (coef, mask) = blocks::<16>(&levels, 0);
+        let cost: Vec<u32> = coef
+            .chunks(4)
+            .map(|q| q.iter().map(|b| block_cost(&scan(&b.map(i32::from)))).sum())
+            .collect();
+        let kept = |b: usize| coef[b] != [0; 16] && cost[b / 4] >= 4 && cost.iter().sum::<u32>() >= 6;
+        let want = (0..16).fold(0, |m, b| m | u16::from(kept(b)) << b);
+        prop_assert_eq!(inter_code::luma_kept(&coef, mask), want, "{:?}", coef);
     }
 }

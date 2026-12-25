@@ -98,6 +98,31 @@ pub fn reconstruct_into(
     k.idct4x4_add(dst, ds, pred, ps, &scale::scale4x4(levels, qp, dc_separate));
 }
 
+/// Reconstruction of a block of a 16-bit macroblock residual (`quant16`) into `dst`, the
+/// prediction read from `pred`, both `n` wide. `dc` is the scaled DC coefficient where the
+/// DC has its own transform.
+pub fn reconstruct16(
+    k: &crate::kernels::Kernels,
+    dst: &mut [u8],
+    pred: &[u8],
+    n: usize,
+    levels: &[i16; 16],
+    qp: u8,
+    dc: Option<i32>,
+) {
+    k.idct4x4_add(dst, n, pred, n, &scale::scale16(levels, qp, dc));
+}
+
+/// `reconstruct16` of a block with nothing but the scaled DC coefficient `dc`: the inverse
+/// transform spreads it evenly, so every residual is (dc + 32) >> 6.
+pub fn reconstruct_dc(dst: &mut [u8], pred: &[u8], n: usize, dc: i32) {
+    let r = (dc + 32) >> 6;
+    for (d, p) in dst.chunks_mut(n).zip(pred.chunks(n)).take(4) {
+        let (d, p) = (d.first_chunk_mut::<4>(), p.first_chunk::<4>());
+        *d.expect("4 samples") = p.expect("4 samples").map(|p| clip1(i32::from(p) + r));
+    }
+}
+
 /// Raster levels to the coded zig-zag list.
 pub fn to_scan(levels: &[i32; 16]) -> [i32; 16] {
     scan::scan(levels)

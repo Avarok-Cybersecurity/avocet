@@ -7,7 +7,7 @@ mod common;
 
 use avocet_core::inter::weight::PredWeights;
 
-use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbDecision};
+use avocet_core::analysis::{InterPred, LevelCounts, LumaMode, MbCtx, MbDecision};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::encoder::CoreEncoder;
 use avocet_core::entropy::cabac::ctxinc;
@@ -129,7 +129,9 @@ fn mb(luma_mode: LumaMode, cbp_luma_block: Option<usize>) -> MbDecision {
         luma,
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
+    .recounted()
 }
 
 fn mv(x: i16, y: i16) -> Mv {

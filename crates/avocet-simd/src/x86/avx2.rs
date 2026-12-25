@@ -65,7 +65,7 @@ pub fn sad16_x4(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32
 /// Each 4x4 block of `v` (lane groups of 4 i16 in four vectors) transposed.
 #[target_feature(enable = "avx2")]
 #[inline]
-fn transpose(v: [__m256i; 4]) -> [__m256i; 4] {
+pub fn transpose(v: [__m256i; 4]) -> [__m256i; 4] {
     let (t0, t1) = (_mm256_unpacklo_epi16(v[0], v[1]), _mm256_unpacklo_epi16(v[2], v[3]));
     let (t2, t3) = (_mm256_unpackhi_epi16(v[0], v[1]), _mm256_unpackhi_epi16(v[2], v[3]));
     let (u0, u1) = (_mm256_unpacklo_epi32(t0, t1), _mm256_unpackhi_epi32(t0, t1));

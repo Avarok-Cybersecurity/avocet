@@ -8,6 +8,7 @@ mod idct;
 mod load;
 mod mc;
 mod quant;
+mod quant16;
 mod sad;
 mod satd;
 
@@ -22,6 +23,8 @@ pub fn table() -> Table {
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
         sub_quant8x8: Some(quant::sub_quant8x8),
+        quant_luma: Some(quant16::quant_luma),
+        quant_chroma: Some(quant16::quant_chroma),
         avg2: Some(mc::avg2),
         chroma_mc: Some(mc::chroma_mc),
         idct4x4_add: Some(idct::idct4x4_add),

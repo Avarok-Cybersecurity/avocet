@@ -11,6 +11,7 @@ mod simd_kernels {
     mod idct;
     mod mc;
     mod quant;
+    mod quant_mb;
     mod sad;
     mod satd;
 }
