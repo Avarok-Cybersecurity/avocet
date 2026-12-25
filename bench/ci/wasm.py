@@ -2,7 +2,7 @@
 """Suite hull-wasm: the hull-1t sweep's matched cells in Node or Chromium, single-threaded:
 avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (@ffmpeg/core, one thread).
 
-  bench/ci/wasm.py <node|chromium> --rounds 5 [--clips a,b]   (lines: ci-hull-wasm-<runtime>-<runner>.jsonl)
+  bench/ci/wasm.py <node|chromium> --rounds 5 --clips a,b   (lines: ci-hull-wasm-<runtime>-<runner>.jsonl)
 
 Per clip, `rounds` rounds visit the seven cells in turn, avocet and x264 alternating. A cell is
 one process or page (bench/wasm/cell.mjs): one discarded warm-up encode, then one timed encode;

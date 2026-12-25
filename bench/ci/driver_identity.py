@@ -32,7 +32,8 @@ def main():
     p.add_argument("old")
     p.add_argument("new")
     p.add_argument("--clip", required=True)
-    a = c.args_with_clips(p).parse_args()
+    p.add_argument("--rounds", type=int, required=True)
+    a = p.parse_args()
     path = c.clip_path(a.clip)
     differ = []
     with tempfile.TemporaryDirectory() as tmp:

@@ -84,11 +84,17 @@ runs:
         (cd bench/ci/ffcore && npm ci --ignore-scripts)
         echo "FFMPEG_CORE_DIR=$GITHUB_WORKSPACE/bench/ci/ffcore/node_modules/@ffmpeg/core/dist/umd" >> "$GITHUB_ENV"
 
+    # A cache key may not contain commas.
+    - name: Cache key for this job's clips
+      id: clipkey
+      shell: bash
+      run: echo "clips=${CLIPS//,/+}" >> "$GITHUB_OUTPUT"
+
     - name: Cache the clips
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: clips
-        key: clips-120-${{ inputs.group }}-${{ hashFiles('bench/ci/clips.json') }}-${{ env.CLIPS }}
+        key: clips-120-${{ inputs.group }}-${{ hashFiles('bench/ci/clips.json') }}-${{ steps.clipkey.outputs.clips }}
 
     - name: Fetch and check the clips
       shell: bash
