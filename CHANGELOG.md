@@ -27,6 +27,9 @@ All notable changes to this project are documented here. The format follows
   It is the only crate with `unsafe` code.
 - Conformance tests: streams decode bit-exactly to avocet's own reconstruction in FFmpeg's and
   OpenH264's decoders.
+- wasm package: optional `tune`, `aqMode` and `aqStrength` options, checked as the CLI checks
+  `--tune`, `--aq-mode` and `--aq-strength` (a second psy tune is an error, code
+  `unknown-tune` for an unknown name); omitted, the stream is unchanged.
 
 ### Changed
 

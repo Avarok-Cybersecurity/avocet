@@ -5,7 +5,9 @@ write from `git show HEAD:<path>`, and confirm `git diff --exit-code` on it.
 
 Kinds: "core" runs an avocet-core test; "x86" the same on x86_64 (natively there, through
 the x86_64-apple-darwin target elsewhere: SSE4.1 kernels); "harness" an avocet-harness test
-(with the clips of spec 07 when AVOCET_MEDIA_DIR names them); "compat" the x264-api tests.
+(with the clips of spec 07 when AVOCET_MEDIA_DIR names them); "compat" the x264-api tests;
+"wasm" an avocet-wasm test; "node" builds the package and runs one of its Node test files
+(the CLI they compare with must be built, as `npm test` does).
 A test name may carry a filter after a space.
 
   bench/controls/batch-st-controls.py [id ...]
@@ -54,6 +56,12 @@ CONTROLS = [
     ("U3", "crates/avocet-core/src/encoder/context.rs", "filtered: task.becomes.is_some() || self.recon == Recon::Every,", "filtered: self.recon == Recon::Every,", "harness", "deblock_unread"),
     ("U4", "crates/avocet/src/encoder.rs", "let reconstruction = s.reconstruction || s.psnr || s.ssim;", "let reconstruction = s.reconstruction;", "harness", "deblock_unread"),
     ("U5", "crates/avocet/src/encoder/reconstruction.rs", "        if !self.reconstruction {\n            return Err(ReconstructionNotRequested);\n        }\n", "", "harness", "deblock_unread"),
+    # The wasm package's tunings (24.6).
+    ("W1", "crates/avocet-wasm/src/options.rs", "Settings::new(self.preset, self.tuning.tune, self.fps, self.annexb)", "Settings::new(self.preset, TuneSet::NONE, self.fps, self.annexb)", "wasm", "tuning"),
+    ("W2", "crates/avocet-wasm/src/options.rs", "        (s.aq_mode, s.aq_strength) = (self.tuning.aq_mode, self.tuning.aq_strength);\n", "        s.aq_strength = self.tuning.aq_strength;\n", "wasm", "tuning"),
+    ("W3", "crates/avocet-wasm/src/options.rs", "    match ignored.first() {", "    match None::<&&str> {", "wasm", "tuning"),
+    ("W4", "crates/avocet-wasm/js/errors.js", "    tune,\n    aqMode,\n", "    undefined,\n    aqMode,\n", "node", "parity-simd128"),
+    ("W5", "crates/avocet-wasm/test/support/cli.mjs", "  if (aqMode !== undefined) args.push(\"--aq-mode\", String(aqMode));\n", "", "node", "parity-simd128"),
     # The psy tunes' AQ (24.5).
     ("T1", "crates/avocet-core/src/params/resolve_rate.rs", "        TuneAq::Off => on = false,\n", "        TuneAq::Off => {}\n", "core", "tune_aq"),
     ("T2", "crates/avocet-core/src/params/resolve_rate.rs", "    on = s.aq_mode.map_or(on, |m| m != 0);\n", "", "core", "tune_aq"),
@@ -71,7 +79,15 @@ def test(kind, name):
     if kind == "x86" and platform.machine() not in ("x86_64", "AMD64"):
         extra = ["--target", "x86_64-apple-darwin"]
         env["CARGO_TARGET_DIR"] = os.path.join(ROOT, "target", "x86")
-    if kind == "compat":
+    if kind == "wasm":
+        cmd = ["cargo", "test", "-q", "-p", "avocet-wasm", "--test", target, "--"]
+    elif kind == "node":
+        wasm = os.path.join(ROOT, "crates", "avocet-wasm")
+        built = subprocess.run(["npm", "run", "build"], cwd=wasm, capture_output=True, text=True, env=env)
+        if built.returncode != 0:
+            return built
+        return subprocess.run(["node", "--test", f"test/node/{target}.test.mjs"], cwd=wasm, capture_output=True, text=True, env=env)
+    elif kind == "compat":
         cmd = ["cargo", "test", "-q", "-p", "x264-api-compat", "--test", "api", "--", filt or target]
     else:
         crate = "avocet-harness" if kind == "harness" else "avocet-core"

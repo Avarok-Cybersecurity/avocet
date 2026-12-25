@@ -11,6 +11,7 @@ export class AvocetError extends Error {
 }
 
 const OPTIONS = ["width", "height", "fps", "input", "preset", "rate", "keyint", "annexb"];
+const TUNINGS = ["tune", "aqMode", "aqStrength"];
 const RATES = ["crf", "qp", "bitrateKbps"];
 
 function invalid(what, why) {
@@ -41,7 +42,7 @@ function onlyKeys(obj, allowed, what) {
 /** The raw constructor's arguments for `opts`, or an AvocetError. */
 export function encoderArgs(opts) {
   if (!isPlainObject(opts)) throw invalid("options", "expected an object");
-  onlyKeys(opts, OPTIONS, "");
+  onlyKeys(opts, [...OPTIONS, ...TUNINGS], "");
   for (const key of OPTIONS) {
     if (!own(opts, key) || opts[key] === undefined) throw invalid(key, "required");
   }
@@ -54,6 +55,10 @@ export function encoderArgs(opts) {
   const kind = kinds[0];
   const vbv = own(rate, "vbvKbit") ? expect(rate.vbvKbit, "number", "rate.vbvKbit") : undefined;
   if (keyint !== "infinite") expect(keyint, "number", "keyint");
+  // Optional: absent or undefined keeps the preset's value.
+  const [tune, aqMode, aqStrength] = TUNINGS.map((key, i) =>
+    opts[key] === undefined ? undefined : expect(opts[key], i === 0 ? "string" : "number", key),
+  );
   return [
     expect(opts.width, "number", "width"),
     expect(opts.height, "number", "height"),
@@ -66,6 +71,9 @@ export function encoderArgs(opts) {
     vbv,
     keyint === "infinite" ? undefined : keyint,
     expect(opts.annexb, "boolean", "annexb"),
+    tune,
+    aqMode,
+    aqStrength,
   ];
 }
 

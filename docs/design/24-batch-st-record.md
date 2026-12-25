@@ -143,3 +143,31 @@ identity cells use none).
 `tune_aq` (core) pins every tune on medium and ultrafast and the explicit overrides; it
 failed before the change. Control T1 (psnr's `Off` read as `Keep`) and T2 (the explicit
 mode applied before the tune) in `bench/controls/batch-st-controls.py`.
+
+## 24.6 The wasm package's tunings
+
+`createEncoder` takes x264's tunings as optional options under its names: `tune` (the
+`--tune` value, one name or several joined as x264 joins them), `aqMode` and `aqStrength`.
+Omitted (or `undefined`) they keep the preset's values, so every existing caller's stream is
+unchanged; design 1.4's "every option is required" is amended for these three, which x264
+itself treats as optional on top of a preset. One tune parser serves the CLI and the package
+(`params::parse_tunes`); ranges are the core's (`resolve`), so both bindings refuse the same
+values with the same codes. The package has no warnings, so a second psy tune, which x264 and
+the CLI ignore with a warning, is an `invalid-option` error, and an unknown name is the new
+code `unknown-tune`. `aqMode` 2 and 3 are accepted and coded as 1, as for `--aq-mode`.
+`bench/wasm/cell.mjs` passes `tune=`, `aq-mode=` and `aq-strength=` through, for the
+benchmark's two wasm modes (AQ on; `--tune psnr`, AQ off).
+
+**Tests.** `tuning` (Rust): tuned sessions equal the Rust API with the same settings on
+ultrafast, veryfast and medium, each tuning that changes the parameters changes the stream,
+tune psnr equals aq-mode 0, and the checks and codes. Node: eight parity cases with tunings
+byte-identical to the CLI given `--tune`, `--aq-mode` and `--aq-strength` (both builds, and in
+Chromium and WebKit through the same cases), the error codes, and omitted or `undefined`
+tunings giving the preset's stream. The `.d.ts` was compiled under `tsc --strict` against a
+use with valid and invalid tunings. The bench cell's `tune=psnr` stream equals the CLI's
+`--tune psnr` and its own `aq-mode=0`.
+
+Controls W1-W5 in `bench/controls/batch-st-controls.py`: the tune or the AQ mode not reaching
+the settings, a second psy tune accepted (Rust `tuning`), the JavaScript dropping `tune`, and
+the oracle's `--aq-mode` dropped (Node parity).
+

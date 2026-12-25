@@ -56,6 +56,15 @@ const OPTION_CASES = [
   ["zero-fps", "zero fps denominator", { ...GOOD, fps: [25, 0] }],
   ["out-of-range", "negative qp", { ...GOOD, rate: { qp: -1 } }],
   ["no-level-fits", "a picture beyond every level", { ...GOOD, width: 16384, height: 16384 }],
+  ["invalid-option", "tune not a string", { ...GOOD, tune: 1 }],
+  ["unknown-tune", "an unknown tune", { ...GOOD, tune: "cinema" }],
+  ["unknown-tune", "a capitalised tune", { ...GOOD, tune: "PSNR" }],
+  ["invalid-option", "two psy tunes", { ...GOOD, tune: "film,grain" }],
+  ["invalid-option", "aqMode a string", { ...GOOD, aqMode: "1" }],
+  ["invalid-option", "aqMode not an integer", { ...GOOD, aqMode: 1.5 }],
+  ["out-of-range", "aqMode 4", { ...GOOD, aqMode: 4 }],
+  ["invalid-option", "aqStrength not finite", { ...GOOD, aqStrength: NaN }],
+  ["out-of-range", "aqStrength negative", { ...GOOD, aqStrength: -0.5 }],
 ];
 
 for (const [code, what, opts] of OPTION_CASES) {

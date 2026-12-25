@@ -4,7 +4,7 @@
 
 use crate::failure::Failure;
 use avocet_core::input::Layout;
-use avocet_core::params::{Fps, KeyintSetting, PRESETS, Preset, Settings, TuneSet};
+use avocet_core::params::{Fps, KeyintSetting, PRESETS, Preset, Settings, TuneSet, parse_tunes};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rate {
@@ -34,6 +34,52 @@ pub struct Options {
     pub rate: Rate,
     pub keyint: Keyint,
     pub annexb: bool,
+    pub tuning: Tuning,
+}
+
+/// The optional x264 tunings: `tune` and the AQ overrides. Omitted, each is the preset's
+/// (with the tune applied), as with x264's options.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    pub tune: TuneSet,
+    /// x264's --aq-mode: 0 off, 1 variance; 2 and 3 code as 1 (spec 05).
+    pub aq_mode: Option<i32>,
+    pub aq_strength: Option<f32>,
+}
+
+impl Tuning {
+    /// None of them: the preset alone.
+    pub const PRESET: Tuning = Tuning {
+        tune: TuneSet::NONE,
+        aq_mode: None,
+        aq_strength: None,
+    };
+}
+
+/// x264's --tune value (`"psnr"`, `"film,fastdecode"`). A second psy tune, which x264 ignores
+/// with a warning, is an error here: the binding has no warnings.
+pub fn tune(list: &str) -> Result<TuneSet, Failure> {
+    let (set, ignored) =
+        parse_tunes(list).map_err(|t| Failure::new("unknown-tune", format_args!("tune {t:?} is not an x264 tune")))?;
+    match ignored.first() {
+        Some(t) => Err(Failure::invalid(
+            "tune",
+            format_args!("{t:?}: only one psy tune can be used"),
+        )),
+        None => Ok(set),
+    }
+}
+
+/// x264's --aq-mode and --aq-strength; their ranges are the core's (`resolve`), as for the CLI.
+pub fn aq(mode: Option<f64>, strength: Option<f64>) -> Result<(Option<i32>, Option<f32>), Failure> {
+    let mode = mode
+        .map(|v| integer("aqMode", v, i64::from(i32::MIN), i64::from(i32::MAX)))
+        .transpose()?;
+    let strength = match strength {
+        Some(v) if !v.is_finite() => return Err(Failure::invalid("aqStrength", format_args!("{v} is not finite"))),
+        s => s.map(|v| v as f32),
+    };
+    Ok((mode.map(|m| m as i32), strength))
 }
 
 /// The input layouts of design 1.4, by their JavaScript names.
@@ -99,10 +145,11 @@ pub fn rate(kind: &str, value: f64, vbv_kbit: Option<f64>) -> Result<Rate, Failu
 }
 
 impl Options {
-    /// The settings an x264 caller would make with the same values: the preset, no tune,
-    /// the rate, the keyframe interval and the framing.
+    /// The settings an x264 caller would make with the same values: the preset and tune,
+    /// the rate, the keyframe interval, the framing and the AQ overrides.
     pub fn settings(&self) -> Settings {
-        let mut s = Settings::new(self.preset, TuneSet::NONE, self.fps, self.annexb);
+        let mut s = Settings::new(self.preset, self.tuning.tune, self.fps, self.annexb);
+        (s.aq_mode, s.aq_strength) = (self.tuning.aq_mode, self.tuning.aq_strength);
         match self.rate {
             Rate::Crf(crf) => s.crf = Some(crf),
             Rate::Qp(qp) => s.qp = Some(qp),

@@ -13,10 +13,11 @@ pub struct Failure {
 
 /// Every `code`, in the order of the `.d.ts` union `AvocetErrorCode`. "load" and "freed"
 /// are raised by the JavaScript loader only.
-pub const CODES: [&str; 18] = [
+pub const CODES: [&str; 19] = [
     "invalid-option",
     "load",
     "unknown-preset",
+    "unknown-tune",
     "unknown-input",
     "frame-size",
     "freed",

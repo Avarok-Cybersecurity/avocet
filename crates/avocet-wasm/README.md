@@ -22,7 +22,9 @@ const avcC = enc.decoderConfig(); // for MP4 muxers
 enc.free();
 ```
 
-Every option is required. Errors are thrown as `AvocetError`, whose `code` is listed in
+Those options are required. x264's tunings are optional, under its option names, and
+omitted they keep the preset's values: `tune` (`"psnr"`, `"film,fastdecode"`, ...),
+`aqMode` (0 to 3) and `aqStrength`. Errors are thrown as `AvocetError`, whose `code` is listed in
 `index.d.ts`. A setting the encoder cannot do yet fails with `code: "unsupported"` and
 names the missing piece.
 

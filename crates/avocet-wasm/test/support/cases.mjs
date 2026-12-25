@@ -23,6 +23,11 @@ export function parityCases() {
     cases.push({ name: "clip i420 P-frames qp 26", ...ipp });
     cases.push({ name: "clip i420 P-frames CRF 23", ...ipp, rate: { crf: 23 } });
     cases.push({ name: "clip i420 P-frames CRF 23 superfast (CABAC)", ...ipp, preset: "superfast", rate: { crf: 23 } });
+    const tuned = { ...ipp, preset: "superfast", rate: { crf: 23 } };
+    cases.push({ name: "clip CRF 23 superfast tune psnr", ...tuned, tuning: { tune: "psnr" } });
+    cases.push({ name: "clip CRF 23 superfast aqMode 0", ...tuned, tuning: { aqMode: 0 } });
+    cases.push({ name: "clip CRF 23 superfast aqStrength 1.5", ...tuned, tuning: { aqStrength: 1.5 } });
+    cases.push({ name: "clip CRF 23 superfast tune film,fastdecode", ...tuned, tuning: { tune: "film,fastdecode" } });
   }
   const odd = synthetic(syntheticI420, 18, 34, 2);
   cases.push({ name: "18x34 i420 qp 30", width: 18, height: 34, fps: [25, 1], preset: "ultrafast", qp: 30, input: "i420", annexb: true, frames: odd, cliCsp: "i420", cliFrames: odd });
@@ -36,6 +41,11 @@ export function parityCases() {
   const gop = { width: 64, height: 48, fps: [25, 1], input: "i420", annexb: true, frames: moving, cliCsp: "i420", cliFrames: moving, keyint: 4 };
   cases.push({ name: "64x48 keyint 4 ABR 300", ...gop, preset: "ultrafast", rate: { bitrateKbps: 300 } });
   cases.push({ name: "64x48 keyint 4 CRF 30 medium (CABAC)", ...gop, preset: "medium", rate: { crf: 30 } });
+  // The optional tunings, against the CLI's --tune, --aq-mode and --aq-strength.
+  cases.push({ name: "64x48 keyint 4 CRF 30 medium tune psnr", ...gop, preset: "medium", rate: { crf: 30 }, tuning: { tune: "psnr" } });
+  cases.push({ name: "64x48 keyint 4 CRF 30 medium aqMode 0", ...gop, preset: "medium", rate: { crf: 30 }, tuning: { aqMode: 0 } });
+  cases.push({ name: "64x48 keyint 4 CRF 30 medium aqMode 1 aqStrength 1.6", ...gop, preset: "medium", rate: { crf: 30 }, tuning: { aqMode: 1, aqStrength: 1.6 } });
+  cases.push({ name: "64x48 keyint 4 CRF 30 ultrafast tune ssim (AQ on)", ...gop, preset: "ultrafast", rate: { crf: 30 }, tuning: { tune: "ssim" } });
   const rgba = synthetic(syntheticRgba, 176, 144, 2);
   const bgra = rgba.map(rgbaToBgra);
   const rgb = { width: 176, height: 144, fps: [25, 1], preset: "ultrafast", qp: 26, annexb: true, cliCsp: "bgra", cliFrames: bgra };
@@ -63,7 +73,13 @@ export function optionsOf(k) {
     rate: rateOf(k),
     keyint: keyintOf(k),
     annexb: k.annexb,
+    ...k.tuning,
   };
+}
+
+/** The native CLI's parameters for a case (support/cli.mjs, cliStream). */
+export function cliOf(k) {
+  return { width: k.width, height: k.height, fps: k.fps, csp: k.cliCsp, preset: k.preset, rate: rateOf(k), keyint: keyintOf(k), tuning: k.tuning ?? {}, frames: k.cliFrames };
 }
 
 /** Every frame through one encoder: the concatenated stream and each frame's lastFrame(). */

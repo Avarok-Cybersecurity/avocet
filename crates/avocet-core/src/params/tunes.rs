@@ -3,6 +3,8 @@
 //! The psy tunes' AQ is the `aq` column.
 
 use super::params::Deblock;
+use super::settings::TuneSet;
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tune {
@@ -33,6 +35,22 @@ impl Tune {
     pub fn from_name(name: &str) -> Option<Tune> {
         TUNES.iter().find(|t| t.name == name).map(|t| t.tune)
     }
+}
+
+/// x264's `--tune` value: names joined by any of `, . / - +`. Returns the set and the psy tunes
+/// after the first (x264 ignores those with a warning), or the first unknown name.
+pub fn parse_tunes(list: &str) -> Result<(TuneSet, Vec<&str>), &str> {
+    let mut set = TuneSet::NONE;
+    let mut ignored = Vec::new();
+    for name in list.split([',', '.', '/', '-', '+']).filter(|t| !t.is_empty()) {
+        match Tune::from_name(name).ok_or(name)? {
+            Tune::FastDecode => set.fastdecode = true,
+            Tune::ZeroLatency => set.zerolatency = true,
+            psy if set.psy.is_none() => set.psy = Some(psy),
+            _ => ignored.push(name),
+        }
+    }
+    Ok((set, ignored))
 }
 
 /// One tune's changes; `None` keeps the preset row's value.

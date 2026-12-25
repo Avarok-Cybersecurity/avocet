@@ -10,9 +10,9 @@ pub mod options;
 pub mod session;
 
 use avocet_core::params::presets::lookup as preset_row;
-use avocet_core::params::{Aq, Deblock, Entropy, Fps, Keyint as CoreKeyint};
+use avocet_core::params::{Aq, Deblock, Entropy, Fps, Keyint as CoreKeyint, TuneSet};
 use failure::Failure;
-use options::{Keyint, Options};
+use options::{Keyint, Options, Tuning};
 use session::Session;
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -64,7 +64,8 @@ fn u32_of(what: &str, v: f64) -> Result<u32, Failure> {
 
 #[wasm_bindgen]
 impl RawEncoder {
-    /// `rate_kind` is "crf", "qp" or "bitrate"; `keyint` `None` is "infinite".
+    /// `rate_kind` is "crf", "qp" or "bitrate"; `keyint` `None` is "infinite"; `tune`,
+    /// `aq_mode` and `aq_strength` `None` keep the preset's.
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -79,7 +80,11 @@ impl RawEncoder {
         vbv_kbit: Option<f64>,
         keyint: Option<f64>,
         annexb: bool,
+        tune: Option<String>,
+        aq_mode: Option<f64>,
+        aq_strength: Option<f64>,
     ) -> Result<RawEncoder, RawFailure> {
+        let (aq_mode, aq_strength) = options::aq(aq_mode, aq_strength)?;
         let opts = Options {
             width: u32_of("width", width)?,
             height: u32_of("height", height)?,
@@ -95,6 +100,11 @@ impl RawEncoder {
                 None => Keyint::Infinite,
             },
             annexb,
+            tuning: Tuning {
+                tune: tune.as_deref().map(options::tune).transpose()?.unwrap_or(TuneSet::NONE),
+                aq_mode,
+                aq_strength,
+            },
         };
         Ok(RawEncoder {
             session: Session::open(&opts)?,

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEncoder, init, loadedBuild, presetDefaults } from "../../dist/node.js";
-import { encodeAll, keyintOf, nalTableError, optionsOf, parityCases, rateOf, typeOf } from "./cases.mjs";
+import { cliOf, encodeAll, keyintOf, nalTableError, optionsOf, parityCases, rateOf, typeOf } from "./cases.mjs";
 import { cliStream, firstDifference, toLengthPrefixed } from "./cli.mjs";
 
 export function parity(build) {
@@ -24,7 +24,7 @@ export function parity(build) {
       const all = new Uint8Array(stream.length + rest.length);
       all.set(stream);
       all.set(rest, stream.length);
-      const cli = cliStream({ width: k.width, height: k.height, fps: k.fps, csp: k.cliCsp, preset: k.preset, rate: rateOf(k), keyint: keyintOf(k), frames: k.cliFrames });
+      const cli = cliStream(cliOf(k));
       const expected = k.annexb ? cli : toLengthPrefixed(cli);
       const at = firstDifference(all, expected);
       assert.equal(at, -1, `streams differ at byte ${at} (module ${all.length} bytes, CLI ${expected.length})`);
