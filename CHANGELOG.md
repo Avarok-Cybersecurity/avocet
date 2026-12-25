@@ -77,6 +77,12 @@ All notable changes to this project are documented here. The format follows
   every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
   lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
   footage, at no more instructions per macroblock. Streams change.
+- Chroma of inter macroblocks: a component whose residual energy is below 12/16 of the luma
+  lambda squared codes nothing, both when deciding a skip and when coding the residual
+  (`inter_code::chroma_limit`). It matters at high QP, where chroma levels cost more bits
+  than they return: slightly lower bitrate at equal quality (luma and chroma) and fewer
+  instructions per macroblock, since a component under the limit is not transformed. Streams
+  change at high QP.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

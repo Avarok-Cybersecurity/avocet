@@ -23,8 +23,9 @@ const MB_LIMIT: u32 = 6;
 /// A chroma component of an inter macroblock whose residual energy (sum of squared
 /// differences) is below this many sixteenths of the luma lambda squared codes nothing: at
 /// high QP, where the chroma QP saturates (39 at QP 51), chroma levels otherwise cost more
-/// bits than the luma lambda pays for them.
-pub const CHROMA_ENERGY_LAMBDA2_X16: u32 = 16;
+/// bits than the luma lambda pays for them. Measured on five clips at ultrafast to veryfast:
+/// 8 changes nothing measurable, 16 costs chroma quality (PSNR-U/V) more than it saves.
+pub const CHROMA_ENERGY_LAMBDA2_X16: u32 = 12;
 
 /// `CHROMA_ENERGY_LAMBDA2_X16` at luma QP `qp`.
 pub fn chroma_limit(qp: u8) -> u32 {
