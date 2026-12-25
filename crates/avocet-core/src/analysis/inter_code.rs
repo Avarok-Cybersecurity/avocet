@@ -20,6 +20,18 @@ const KEEP: u32 = 1 << 16;
 const QUAD_LIMIT: u32 = 4;
 const MB_LIMIT: u32 = 6;
 
+/// A chroma component of an inter macroblock whose residual energy (sum of squared
+/// differences) is below this many sixteenths of the luma lambda squared codes nothing: at
+/// high QP, where the chroma QP saturates (39 at QP 51), chroma levels otherwise cost more
+/// bits than the luma lambda pays for them.
+pub const CHROMA_ENERGY_LAMBDA2_X16: u32 = 16;
+
+/// `CHROMA_ENERGY_LAMBDA2_X16` at luma QP `qp`.
+pub fn chroma_limit(qp: u8) -> u32 {
+    let l = super::cost::lambda(qp);
+    CHROMA_ENERGY_LAMBDA2_X16 * l * l / 16
+}
+
 /// The coefficient cost of a block of levels in coding order.
 pub fn block_cost(levels: &[i32]) -> u32 {
     let mut run = 0;
@@ -150,7 +162,7 @@ pub fn codes_nothing(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &Anal
             &[pred.cb, pred.cr],
             qpc,
             max_level,
-            DeadZone::Inter,
+            (DeadZone::Inter, chroma_limit(qp)),
             &ap.kernels,
         )
 }
@@ -175,7 +187,7 @@ pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParam
         &[pred.cb, pred.cr],
         qpc,
         max_level,
-        DeadZone::Inter,
+        (DeadZone::Inter, chroma_limit(qp)),
         &ap.kernels,
     );
     InterCoded {
