@@ -65,6 +65,13 @@ All notable changes to this project are documented here. The format follows
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was
   copied, and the licence is unchanged.
+- Motion search: the integer search starts from the best of its candidates (the predicted
+  vector, the skip or direct vector, zero, and the left, top, top-right and top-left
+  neighbours' vectors) wherever it lies within the stream's limits, and descends within the
+  range around that start instead of around the predicted vector; the range is 32 samples in
+  every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
+  lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
+  footage, at no more instructions per macroblock. Streams change.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

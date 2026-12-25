@@ -1,6 +1,6 @@
 //! Motion search for the partitions of one macroblock: per partition the predicted vector
-//! (8.4.1.3), an integer search seeded with it and the neighbours' vectors, then sub-sample
-//! refinement. Costs are SATD plus lambda times the bits of mvd_l0 and ref_idx_l0.
+//! (8.4.1.3), an integer search seeded with it and the neighbours' vectors (the descent
+//! centred on the best of them), then sub-sample refinement. Costs are SATD plus lambda times the bits of mvd_l0 and ref_idx_l0.
 
 use super::decision::InterPred;
 use crate::frame::RefPicture;
@@ -77,28 +77,33 @@ impl MbSearch<'_> {
             },
         };
         let m = &self.ip.motion;
-        let s = Search {
+        let bounds = Window::bounds(pic, &block, &self.ip.limits);
+        let mut s = Search {
             r: pic,
             block,
             mvp,
             lambda: self.lambda,
-            window: Window::new(pic, &block, mvp, m.range, &self.ip.limits),
+            window: bounds,
             k: self.k,
         };
         let mut cands = [Mv::ZERO; 8];
         let mut n = 0;
-        let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right];
+        let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right, self.nb.top_left];
         for mv in seeds
             .iter()
             .copied()
             .chain(nbs.into_iter().flatten().filter(|b| b.ref_idx >= 0).map(|b| b.mv))
         {
-            if n < cands.len() {
+            if n < cands.len() && mv != mvp && !cands[..n].contains(&mv) {
                 cands[n] = mv;
                 n += 1;
             }
         }
-        let (int_mv, _) = s.integer(&cands[..n], m.method);
+        // Candidates anywhere in the bounds (large motion leaves the median behind); the
+        // descent and the refinement stay within the range around the best of them.
+        let start = s.start(&cands[..n]);
+        s.window = Window::around(bounds, start.0, m.range);
+        let (int_mv, _) = s.descend_from(start, m.method);
         let (mv, cost) = s.refine(int_mv, m.subpel, m.subpel_ring);
         let rate = self.lambda * ref_bits(ref_idx, self.ip.refs.len());
         (mv, mvp, cost + rate)
