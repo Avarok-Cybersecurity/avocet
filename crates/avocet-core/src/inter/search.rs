@@ -22,25 +22,46 @@ pub struct Window {
 }
 
 impl Window {
-    /// `range` samples around `mvp`, inside the stream's limits and inside the reference's
-    /// border; the range is dropped when it does not meet the border.
-    pub fn new(r: &RefPicture, b: &Block, mvp: Mv, range: u16, limits: &MvLimits) -> Window {
+    /// Every vector the block may use: inside the stream's limits and inside the reference's
+    /// border.
+    pub fn bounds(r: &RefPicture, b: &Block, limits: &MvLimits) -> Window {
         let pad = r.luma.pad() as isize;
         let edge =
             |pos: isize, n: usize, len: usize| (4 * (-pad - pos), 4 * (len as isize + pad - n as isize - 1 - pos));
         let ex = edge(b.area.x, b.area.w, r.luma.width());
         let ey = edge(b.area.y, b.area.h, r.luma.height());
         let meet = |(a, b): (isize, isize), (c, d): (i16, i16)| (a.max(isize::from(c)), b.min(isize::from(d)));
-        let (bx, by) = (meet(ex, limits.x), meet(ey, limits.y));
-        let q = 4 * range as isize;
-        let near = |(a, b): (isize, isize), m: i16| (a.max(isize::from(m) - q), b.min(isize::from(m) + q));
-        let (nx, ny) = (near(bx, mvp.x), near(by, mvp.y));
-        let pick = |n: (isize, isize), b: (isize, isize)| if n.0 <= n.1 { n } else { b };
-        let ((x0, x1), (y0, y1)) = (pick(nx, bx), pick(ny, by));
+        let ((x0, x1), (y0, y1)) = (meet(ex, limits.x), meet(ey, limits.y));
         Window {
             lo: Mv::new(x0 as i16, y0 as i16),
             hi: Mv::new(x1 as i16, y1 as i16),
         }
+    }
+
+    /// `range` samples around `centre`, inside `bounds` (`Window::bounds`); the range is
+    /// dropped when it does not meet them.
+    pub fn around(bounds: Window, centre: Mv, range: u16) -> Window {
+        let q = 4 * range as isize;
+        let near = |lo: i16, hi: i16, m: i16| {
+            let (a, b) = (
+                isize::from(lo).max(isize::from(m) - q),
+                isize::from(hi).min(isize::from(m) + q),
+            );
+            if a <= b { (a as i16, b as i16) } else { (lo, hi) }
+        };
+        let ((x0, x1), (y0, y1)) = (
+            near(bounds.lo.x, bounds.hi.x, centre.x),
+            near(bounds.lo.y, bounds.hi.y, centre.y),
+        );
+        Window {
+            lo: Mv::new(x0, y0),
+            hi: Mv::new(x1, y1),
+        }
+    }
+
+    /// `range` samples around `mvp` (`Window::around` of `Window::bounds`).
+    pub fn new(r: &RefPicture, b: &Block, mvp: Mv, range: u16, limits: &MvLimits) -> Window {
+        Window::around(Window::bounds(r, b, limits), mvp, range)
     }
 
     pub fn clamp(&self, mv: Mv) -> Mv {
@@ -102,6 +123,12 @@ impl Search<'_> {
 
     /// The best whole-sample vector reachable from `candidates` and its cost.
     pub fn integer(&self, candidates: &[Mv], method: SearchPattern) -> (Mv, u32) {
+        self.descend_from(self.start(candidates), method)
+    }
+
+    /// The cheapest of the predicted vector and `candidates`, each rounded to the nearest
+    /// whole-sample vector in the window, and its cost.
+    pub fn start(&self, candidates: &[Mv]) -> (Mv, u32) {
         let mut best = (self.window.clamp_integer(self.mvp), u32::MAX);
         best.1 = self.sad_cost(best.0);
         for &c in candidates {
@@ -113,6 +140,11 @@ impl Search<'_> {
                 }
             }
         }
+        best
+    }
+
+    /// The pattern descent from `best` (a whole-sample vector in the window and its cost).
+    pub fn descend_from(&self, mut best: (Mv, u32), method: SearchPattern) -> (Mv, u32) {
         const DIAMOND: [(i16, i16); 4] = [(0, -4), (0, 4), (-4, 0), (4, 0)];
         const HEXAGON: [(i16, i16); 6] = [(-8, 0), (8, 0), (-4, -8), (4, -8), (-4, 8), (4, 8)];
         if method == SearchPattern::Hexagon {
