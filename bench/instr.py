@@ -12,7 +12,9 @@ is the same in every step. macOS's count includes some kernel work (page faults)
 moves by up to about 0.4 % between runs of one binary and only upwards, so each cell runs
 --runs times and keeps the minimum. Instruction counts do not move with load, so this gate
 runs on a busy machine; nothing here is timed. --max-load waits, before every run, until the
-1-minute load is below L (a machine shared with other work).
+1-minute load is below L (a machine shared with other work). The driver must be the binary itself (or
+exec it): macOS counts the process `time` starts, not its children, so a wrapper script
+reports its own few instructions.
 
 Each cell appends one JSON line (step, cell, instructions, per macroblock, stream MD5) to
 --out. With --baseline, every cell is compared with that step's line for the same cell,

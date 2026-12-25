@@ -1,8 +1,8 @@
 # 25. Record: batch A of the macroblock pipeline (steps 1-3 of 23b.3)
 
 Design: [23](23-mb-pipeline.md), budgets [23a](23a-mb-budget.md), steps [23b](23b-mb-steps.md).
-All three steps leave every stream byte-identical. Measured on an M3 Max (macOS) under heavy
-load from other work (1-minute load 40-120), which moves no figure here: instruction counts
+All three steps leave every stream byte-identical. Measured on an Apple-silicon Mac (macOS)
+shared with other work, every encode started below a 1-minute load of 40: instruction counts
 and peak resident sets only, nothing timed.
 
 ## 25.1 Step 1: reference pruning per task
@@ -25,9 +25,7 @@ each thread count. The 24 cells at 1, 2, 4, 8 and 16 threads (NEON) and at one t
 `AVOCET_SIMD=off` are identical to the parent's (merge `00907c4`), every thread count gives
 the one-thread stream and NEON equals off. The core suite passes (254 tests).
 
-Memory (CLI, FourPeople 720p, ultrafast, one thread, 120 frames, median of 5 runs of
-`/usr/bin/time -l` on macOS): 45.8 MB before (7 runs, 44.0-48.9), 42.5 MB after (40.2-43.2).
-macOS's figure moves by a few MB from run to run; the gate itself is GNU time on ubuntu.
+Memory: 25.5 (44.4 MB before, 41.7 MB after).
 
 Negative controls (each restored by rewriting the file, mtime bumped, `git diff` checked):
 
@@ -106,3 +104,34 @@ against its parent, the 24 cells at 1, 2, 4, 8 and 16 threads (NEON) and at one 
 `AVOCET_SIMD=off`, identical; every thread count gives the one-thread stream; NEON equals
 off. Step 2 with the trace on gives the trace-off streams. The workspace suite with all
 features passes after step 3: 477 tests (470 before, 3 ignored).
+
+## 25.5 Instructions per macroblock and peak resident set
+
+`bench/instr.py`, 120 frames, one thread, NEON, minimum of 3 runs, every run started below a
+1-minute load of 40 (`bench/results/instr.jsonl`). All three drivers read only the frames they
+encode (the step-2 reader built into the parent's and step 1's code). Every step is within the
+1 % gate; the streams' MD5s equal the base's.
+
+| clip | preset | base | step 1 | step 2 | step 3 |
+|---|---|---:|---:|---:|---:|
+| fourpeople | ultrafast | 19981 | 20073 (+0.46 %) | 19994 (+0.07 %) | 20078 (+0.49 %) |
+| fourpeople | superfast | 26135 | 26217 (+0.31 %) | 26169 (+0.13 %) | 26208 (+0.28 %) |
+| parkrun | ultrafast | 43020 | 43048 (+0.07 %) | 43075 (+0.13 %) | 43148 (+0.30 %) |
+| parkrun | superfast | 74338 | 74305 (-0.04 %) | 74387 (+0.07 %) | 74426 (+0.12 %) |
+| pedestrian | ultrafast | 35537 | 35597 (+0.17 %) | 35545 (+0.02 %) | 35602 (+0.18 %) |
+| pedestrian | superfast | 53664 | 53687 (+0.04 %) | 53780 (+0.22 %) | 53752 (+0.16 %) |
+| sintel | ultrafast | 28186 | 28228 (+0.15 %) | 28182 (-0.02 %) | 28272 (+0.30 %) |
+| sintel | superfast | 41666 | 41776 (+0.26 %) | 41735 (+0.17 %) | 41816 (+0.36 %) |
+
+Peak resident set (`bench/memory_gate.py`, CLI, FourPeople 720p, ultrafast, one thread, 120
+frames, median of 5, started below load 40; gate 45 MB): base 44.4 MB (43.7-49.2), step 1
+41.7 MB (39.9-42.4), step 2 41.6 MB (38.6-41.9), step 3 32.2 MB (32.1-32.3). The
+one-thread 720p gate of 23a.4 passes from step 1 on.
+
+Gate negative controls: G1 the base driver with `AVOCET_SIMD=off` against the NEON baseline
+(same streams): every cell fails, instructions up 58-66 %. G2 a wrapper script that encodes
+twice and appends a byte: every cell fails on its stream; its count was the script's own
+(macOS counts the process `time` starts), so `instr.py` now says the driver must be the binary
+or exec it. G3 `memory_gate.py` on the base CLI with a 40 MB limit: fails (median 46.2 MB).
+An earlier set of counts taken under load from other work (up to +2 % on a cell) was
+discarded: the kernel's share of retired instructions grows with contention.
