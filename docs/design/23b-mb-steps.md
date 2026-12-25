@@ -12,26 +12,38 @@ at superfast on parkrun the finisher took 29.5 ms per P picture, 22.9 ms of it e
 and selects contexts (cheap) and appends bins to a stream (23b.2); an entropy job runs the
 engine. It costs the write and the read of the stream.
 
-**Simulated** on the trace-driven model of the frame driver (per-row thread-CPU costs from traces
-of avocet at `8af1e5d`; the model reproduced the quiet 16-thread figures within 1.2-2.4 %),
-with the design's driver (row tasks in one pool, B pictures by rows, storage on workers, no
-hand-over copies), 120 frames. Split assumed to keep 15 % of the entropy cost in the row task and
-to add 10 % of it on each side for the stream. Speed of split over one pass, pictures in flight
-equal to the workers / 1.5 times the workers:
+**Simulated** on the trace-driven model of the frame driver in `bench/sim/` (per-row thread-CPU
+costs from traces of avocet at `8af1e5d`; it gives the quiet 16-thread figures of that driver
+within 1.2 % and 2.4 %), 120 frames, with the design's driver: one task per row, B pictures by
+rows, no hand-over copies, storage allocation left out. Only reference pictures are split, as in
+the rule below. Split is assumed to keep 15 % of the entropy cost in the row task and to add
+10 % of it on each side for the stream. Speed of split over one pass, pictures in flight equal
+to the workers / 1.5 times the workers:
 
 | cores (workers) | parkrun superfast (CABAC) | fourpeople superfast (CABAC) | ultrafast, 3 clips (CAVLC) |
 |---|---|---|---|
-| 4, two slow (hosted runner) | 0.97 / 0.98 | 1.03 / 1.04 | 1.00-1.01 / 1.03-1.05 |
-| 4 | 1.20 / 0.96 | 1.12 / 1.01 | 1.07-1.08 / 0.99-1.00 |
-| 8 | 1.27 / 1.07 | 1.13 / 1.07 | 1.09-1.13 / 1.00-1.02 |
-| 16 (M3 Max, 12 + 4) | 1.58 / 1.59 | 1.16 / 1.19 | 1.05-1.16 / 1.01-1.16 |
+| 4, two slow (hosted runner) | 0.97 / 0.96 | 1.03 / 1.06 | 0.98-1.00 / 1.02-1.07 |
+| 4 | 1.16 / 0.96 | 1.11 / 1.01 | 1.06-1.07 / 0.98-1.00 |
+| 8 | 1.27 / 1.07 | 1.13 / 1.07 | 1.06-1.12 / 0.99-1.03 |
+| 16 (M3 Max, 12 + 4) | 1.55 / 1.58 | 1.18 / 1.19 | 1.07-1.17 / 1.04-1.14 |
 | 32 | 1.98 / 1.98 | 1.21 / 1.21 | 1.11-1.27 / 1.11-1.27 |
-| same, entropy at its target cost (half of today) | 1.02-1.57 | 1.01-1.11 | 0.99-1.13 |
+| all of the above, entropy at half of today's cost | 0.98-1.56 | 1.01-1.11 | 0.99-1.13 |
 
 The pattern is utilisation. Grouped by the share of cores one pass keeps busy: below 80 %, split
-gained 1.06-1.98 (CABAC, mean 1.38) and 1.05-1.27 (CAVLC); 80-90 %, 1.03-1.27 and 1.00-1.16;
-90-95 %, 1.01-1.12 and 1.01-1.13; 95 % and above, 0.96-1.01 and 0.99-1.09 (*simulated*). Split
-never lost below 95 %, and lost at most 4 % above it.
+gained 1.08-1.98 (CABAC, mean 1.37) and 1.05-1.27 (CAVLC); 80-90 %, 1.03-1.27 and 1.00-1.17;
+90-95 %, 1.01-1.11 and 1.01-1.12; 95 % and above, 0.96-1.01 and 0.98-1.07 (*simulated*). Split
+never lost below 95 %, and lost at most 4 % above it. The two placements were simulated for whole
+runs; switching between them per picture was not, so step 15 measures the rule itself.
+
+To reproduce (Python 3 standard library only, no build, the same result on any machine):
+
+```
+python3 bench/sim/onepass.py --check     # today's driver against the quiet 16-thread figures
+python3 bench/sim/onepass.py out.json    # every cell: gain_refs is the table, one_busy / cores
+                                         # the utilisation; gain_all splits B pictures too
+```
+
+`bench/sim/traces/` holds the five traces, reduced to the per-row costs the model reads.
 
 **The rule.** CABAC streams: at the start of each reference picture the pool looks at its idle
 worker time over the last completed picture; if idle time was at least 5 % of worker time, the
@@ -40,7 +52,7 @@ inline. Non-reference pictures always code inline (nothing waits on them). In a 
 a picture (mode b), rows other than the oldest always emit bins. The choice changes where and
 when the same bins are coded, never the bytes (23.4), so a timing-dependent rule keeps D2; the
 stream is the same at every thread count and the invariance suite checks it at both settings,
-forced. CAVLC streams: always one pass. After the CAVLC cut (step 6) split is worth at most 1.07
+forced. CAVLC streams: always one pass. After the CAVLC cut (step 6) split is worth at most 1.09
 at 16 cores and 1.13 at 32 (*simulated*), the same idle cores the idle-only wavefront (step 16)
 fills; revisit with the row trace after step 16.
 
