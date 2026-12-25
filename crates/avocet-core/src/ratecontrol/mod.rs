@@ -8,6 +8,7 @@
 pub mod abr;
 pub mod controller;
 pub mod keyframe;
+mod lag;
 pub mod lowres;
 pub mod math;
 pub mod model;
@@ -17,5 +18,6 @@ pub mod vbv;
 
 pub use controller::{MIN_LOSSY_QP, RateController};
 pub use keyframe::{KeyframePlanner, is_scene_cut};
+pub use lag::ABR_LAG;
 pub use lowres::{BlockCost, LowRes, block_cost, frame_cost};
 pub use types::{FrameCost, FrameType, Verdict};

@@ -1,6 +1,7 @@
 //! The weights of a P picture's explicit weighted prediction (`inter::weight`), decided once
-//! per picture against RefPicList0[0], and the weighted copy of that reference the motion
-//! search reads. Not normative: the decoder reads only the weights.
+//! per picture from its source and the source of RefPicList0[0] (known when the picture is
+//! planned, before the reference is constructed), and the weighted copy of that reference
+//! the motion search reads. Not normative: the decoder reads only the weights.
 //!
 //! A brightness change that the whole picture shares (a fade to or from black, a light
 //! change) scales the samples about their mean. Per component the weight is the ratio of
@@ -28,16 +29,10 @@ struct Stats {
     rr: u64,
 }
 
-/// The reference plane's row `y` (inside its border).
-fn ref_row(r: &PaddedPlane, y: usize) -> &[u8] {
-    let at = r.offset(0, y as isize);
-    &r.data()[at..at + r.width()]
-}
-
-fn stats(src: &Plane, r: &PaddedPlane) -> Stats {
+fn stats(src: &Plane, r: &Plane) -> Stats {
     let mut st = Stats::default();
     for y in 0..src.height() {
-        let (a, b) = (src.row(y), ref_row(r, y));
+        let (a, b) = (src.row(y), r.row(y));
         let (mut s, mut rs, mut ss, mut rr) = (0u64, 0u64, 0u64, 0u64);
         for (&x, &p) in a.iter().zip(b) {
             let (x, p) = (u64::from(x), u64::from(p));
@@ -75,11 +70,11 @@ fn fit(st: Stats) -> Option<Weight> {
 }
 
 /// Co-located absolute differences over every `ROW_STEP`-th row: unweighted, then weighted.
-fn differences(src: &Plane, r: &PaddedPlane, wt: Weight) -> (u64, u64) {
+fn differences(src: &Plane, r: &Plane, wt: Weight) -> (u64, u64) {
     let (mut plain, mut weighted) = (0u64, 0u64);
     let mut row = [0u8; 4096];
     for y in (0..src.height()).step_by(ROW_STEP) {
-        let (a, b) = (src.row(y), ref_row(r, y));
+        let (a, b) = (src.row(y), r.row(y));
         for (chunk_a, chunk_b) in a.chunks(row.len()).zip(b.chunks(row.len())) {
             let wrow = &mut row[..chunk_b.len()];
             wrow.copy_from_slice(chunk_b);
@@ -102,10 +97,11 @@ fn worth(plain: u64, weighted: u64) -> bool {
     16 * weighted < 15 * plain
 }
 
-/// The weights of a P picture with source `src` predicted from `r` (RefPicList0[0]).
-pub fn estimate(src: &Picture, r: &RefPicture) -> PredWeights {
-    let luma = fit(stats(&src.y, &r.luma)).filter(|&w| w != IDENTITY).filter(|&w| {
-        let (plain, weighted) = differences(&src.y, &r.luma, w);
+/// The weights of a P picture with source `src` predicted from the reference whose source
+/// is `r` (RefPicList0[0]).
+pub fn estimate(src: &Picture, r: &Picture) -> PredWeights {
+    let luma = fit(stats(&src.y, &r.y)).filter(|&w| w != IDENTITY).filter(|&w| {
+        let (plain, weighted) = differences(&src.y, &r.y, w);
         worth(plain, weighted)
     });
     let fits = [(&src.cb, &r.cb), (&src.cr, &r.cr)].map(|(s, p)| fit(stats(s, p)));
@@ -155,4 +151,14 @@ pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<
     weigh_plane(&mut c.cr, &r.cr, w.chroma_log2_denom, cw.map(|c| c[1]));
     (c.frame_num, c.id, c.poc) = (r.frame_num, r.id, r.poc);
     c
+}
+
+/// The weighted copy of `l0[0]` (RefPicList0[0]) a slice weighted by `w` searches, in
+/// `store`; `None` when `w` weights nothing.
+pub fn search_copy<'s>(
+    w: &PredWeights,
+    l0: &[&RefPicture],
+    store: &'s mut Option<RefPicture>,
+) -> Option<&'s RefPicture> {
+    (!w.is_none()).then(|| weighted_copy(l0[0], w, store))
 }

@@ -143,8 +143,9 @@ fn main() {
 
     let clip = read_y4m(&args[1], frames);
     let (w, h) = (clip.width, clip.height);
-    // `AVOCET_THREADS=<n>` (WP9 round 3's multi-thread rows); one thread otherwise.
-    let one = match std::env::var("AVOCET_THREADS") {
+    // `AVOCET_THREADS=<n>` or `auto` (the multi-thread rows); one thread otherwise.
+    let one = match std::env::var("AVOCET_THREADS").as_deref() {
+        Ok("auto") => Threads::Auto,
         Ok(n) => Threads::Fixed(n.parse::<NonZeroU16>().unwrap_or_else(|_| fail("AVOCET_THREADS"))),
         Err(_) => Threads::Fixed(NonZeroU16::MIN),
     };

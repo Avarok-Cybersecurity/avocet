@@ -1,16 +1,18 @@
-//! The per-frame driver: the half-resolution costs, the keyframe planner's decision, the
-//! AQ offsets, and the rate-control loop that codes the frame, hands the bits to the
-//! controller and codes it again at a higher QP if the VBV cannot take them. Only the
-//! accepted attempt becomes a reference picture.
+//! The sequential driver: the lookahead costs of each frame, then each planned task in coding
+//! order through the rate-control loop (code the picture, hand the bits to the controller,
+//! code it again at a higher QP if the VBV cannot take them), and the accepted picture into
+//! the store of references. Drivers that code several pictures at once (the `avocet`
+//! crate's frame threads) run the same steps: the same tasks, planned and committed in the
+//! same order, so the stream is the same (decision D2, design 20).
 
-use super::core::{CoreEncoder, EncodedFrame, FrameKind};
-use super::frame::PictureSpec;
+use super::core::{CoreEncoder, EncodedFrame};
 use super::schedule::{Schedule, Sequential};
-use crate::analysis::aq;
+use super::task::FrameTask;
+use crate::frame::{RefMeta, RefPicture};
 use crate::input::SourceFrame;
-use crate::params::Keyint;
-use crate::ratecontrol::{FrameCost, FrameType, LowRes, Verdict};
-use core::num::NonZeroU32;
+use crate::ratecontrol::{FrameCost, LowRes, Verdict};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 impl CoreEncoder {
     /// Codes the next frame: an IDR picture first and every keyint frames, at a scene cut
@@ -25,77 +27,138 @@ impl CoreEncoder {
     /// # Panics
     /// With B pictures, which delay frames: those streams are coded with `push`.
     pub fn encode_frame_with<S: Schedule>(&mut self, src: &SourceFrame, sched: &mut S) -> EncodedFrame {
-        assert_eq!(self.params.bframes, 0, "a stream with B pictures is coded with push");
-        let (kind, cost, lowres) = self.plan_frame(src, sched);
-        let coded = self.code_frame(src, kind, &cost, 0, sched);
-        self.keyframes.commit(kind);
+        assert_eq!(
+            self.ctx.params.bframes, 0,
+            "a stream with B pictures is coded with push"
+        );
+        let src = Arc::new(src.clone());
+        let cost = self.lookahead(&src, sched);
+        let mut tasks = Vec::new();
+        self.admit(src, cost, &mut tasks);
+        let task = tasks.pop().expect("without B pictures every frame is coded at once");
+        let frame = self.run(&task, sched);
+        self.prune();
+        frame
+    }
+
+    /// Whether planning reads the frames' costs: the rate controller (all but CQP) or the
+    /// keyframe planner (scene cuts). Without, `admit` takes `FrameCost::UNREAD`.
+    pub fn reads_costs(&self) -> bool {
+        self.rc.reads_costs() || self.keyframes.detects_cuts()
+    }
+
+    /// Whether a driver may plan `task` now: every commit its QP depends on has arrived
+    /// (`RateController::can_plan`).
+    pub fn may_plan(&self, task: &FrameTask) -> bool {
+        self.rc.can_plan(task.seq)
+    }
+
+    /// The slice QP of `task`, the next in coding order (`RateController::plan_frame`).
+    pub fn plan(&mut self, task: &FrameTask) -> u8 {
+        self.rc.plan_frame(task.seq, task.frame_type(), &task.cost)
+    }
+
+    /// Hands the bits `task`, coded at `qp`, produced to the rate controller, in coding
+    /// order (`RateController::commit`).
+    pub fn commit(&mut self, task: &FrameTask, qp: u8, bits: u64) -> Verdict {
+        self.rc.commit(task.seq, task.frame_type(), &task.cost, qp, bits)
+    }
+
+    /// The frames between a frame and the last one whose bits its QP depends on
+    /// (`RateController::lag`): `Some(0)` with a VBV, which codes frames one at a time.
+    pub fn rate_lag(&self) -> Option<u64> {
+        self.rc.lag()
+    }
+
+    /// The costs of `src` (after the previous frame's), its half-resolution picture kept for
+    /// the next frame's.
+    pub(super) fn lookahead<S: Schedule>(&mut self, src: &SourceFrame, sched: &mut S) -> FrameCost {
+        let lowres: Option<LowRes> = self.reads_costs().then(|| self.ctx.lowres(src));
+        let cost = lowres.as_ref().map_or(FrameCost::UNREAD, |l| {
+            sched.frame_cost(
+                l,
+                self.ctx.cost_prev(self.prev_lowres.as_ref()),
+                &self.ctx.analysis.kernels,
+            )
+        });
         self.prev_lowres = lowres;
-        coded
+        cost
     }
 
-    /// The costs of `src` and the kind the keyframe planner gives it (in output order).
-    pub(super) fn plan_frame<S: Schedule>(
-        &mut self,
-        src: &SourceFrame,
-        sched: &mut S,
-    ) -> (FrameKind, FrameCost, Option<LowRes>) {
-        // Under CQP without a VBV and without scene cuts nothing reads the costs.
-        let reads = self.rc.reads_costs() || self.keyframes.detects_cuts();
-        let lowres = reads.then(|| LowRes::new(&src.picture().y));
-        let cost = lowres.as_ref().map_or(FrameCost::UNREAD, |l| self.cost_of(l, sched));
-        (self.keyframes.decide(&cost), cost, lowres)
-    }
-
-    /// Codes `src` as a `kind` picture with PicOrderCnt `poc`: the AQ offsets, the
-    /// rate-control loop, and the reference buffer update.
-    pub(super) fn code_frame<S: Schedule>(
-        &mut self,
-        src: &SourceFrame,
-        kind: FrameKind,
-        cost: &FrameCost,
-        poc: i32,
-        sched: &mut S,
-    ) -> EncodedFrame {
-        let ty = match kind {
-            FrameKind::Idr | FrameKind::I => FrameType::I,
-            FrameKind::P => FrameType::P,
-            FrameKind::B => FrameType::B,
-        };
-        let offsets = self
-            .rc
-            .aq_strength_x100()
-            .map(|s| aq::offsets(&src.picture().y, &self.geo, s));
-        let mut qp = self.rc.plan(ty, cost);
+    /// Codes `task` (the next in coding order): its QP from the rate controller, the
+    /// rate-control loop, and the picture into the store if it becomes a reference.
+    pub(super) fn run<S: Schedule>(&mut self, task: &FrameTask, sched: &mut S) -> EncodedFrame {
+        let ty = task.frame_type();
+        let offsets = self.ctx.aq_offsets(&task.src);
+        let mut qp = self.rc.plan_frame(task.seq, ty, &task.cost);
         let (nals, summary) = loop {
-            let spec = PictureSpec {
-                kind,
-                qp,
-                offsets: offsets.as_deref(),
-                poc,
+            let resolve = |list: &[RefMeta]| -> Vec<&RefPicture> {
+                list.iter()
+                    .map(|m| {
+                        self.store
+                            .iter()
+                            .find(|r| r.id == m.id)
+                            .expect("a listed reference is stored")
+                    })
+                    .collect()
             };
-            let (nals, summary) = self.code_picture(src, &spec, sched);
-            match self.rc.commit(ty, cost, qp, 8 * nals.bytes().len() as u64) {
+            let (l0, l1) = (resolve(&task.l0), resolve(&task.l1));
+            let (nals, summary) = self.ctx.code(
+                task,
+                qp,
+                offsets.as_deref(),
+                (&l0, &l1),
+                sched,
+                &mut self.recon,
+                &mut self.decisions,
+                &mut self.weighted,
+            );
+            match self
+                .rc
+                .commit(task.seq, ty, &task.cost, qp, 8 * nals.bytes().len() as u64)
+            {
                 Verdict::Accept => break (nals, summary),
                 Verdict::Retry { qp: again } => qp = again,
             }
         };
-        self.accept(kind, poc, sched);
+        if let Some(meta) = task.becomes {
+            self.store_reference(meta, sched);
+        }
         EncodedFrame {
             nals,
-            kind,
+            kind: task.kind,
             qp,
             summary,
         }
     }
 
-    /// The costs of the frame; the inter cost only when P frames or scene cuts can follow
-    /// (every frame of a keyint-1 stream is an IDR picture).
-    fn cost_of<S: Schedule>(&self, lowres: &LowRes, sched: &mut S) -> FrameCost {
-        let all_idr = self.params.keyint == Keyint::Frames(NonZeroU32::MIN);
-        sched.frame_cost(
-            lowres,
-            self.prev_lowres.as_ref().filter(|_| !all_idr),
-            &self.analysis.kernels,
-        )
+    /// Makes the deblocked picture the reference `meta`. A new picture's half-sample planes
+    /// are computed on the spot, a reused one's as `sched` runs them. With B pictures it also
+    /// keeps the co-located motion they read.
+    fn store_reference<S: Schedule>(&mut self, meta: RefMeta, sched: &mut S) {
+        let mut pic = match self.spare.pop() {
+            Some(mut r) => {
+                r.refill_samples(&self.recon, meta.frame_num, meta.id);
+                sched.half_planes(&mut r);
+                r
+            }
+            None => RefPicture::new(&self.recon, meta.frame_num, meta.id),
+        };
+        pic.poc = meta.poc;
+        if self.ctx.params.bframes > 0 {
+            pic.col.clear();
+            pic.col.extend(self.decisions.iter().map(super::mbs::corner_motion));
+        }
+        self.store.push(pic);
+    }
+
+    /// Moves the stored references planning no longer holds to the spare storage.
+    pub(super) fn prune(&mut self) {
+        let live: Vec<u32> = self.live_refs().collect();
+        let (keep, gone): (Vec<RefPicture>, Vec<RefPicture>) = core::mem::take(&mut self.store)
+            .into_iter()
+            .partition(|r| live.contains(&r.id));
+        self.store = keep;
+        self.spare.extend(gone);
     }
 }

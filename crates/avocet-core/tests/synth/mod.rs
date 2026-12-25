@@ -74,7 +74,8 @@ pub fn params(rate: RateControl, fps: u32) -> Params {
 }
 
 /// Runs the controller over the frames (types from `ty`), coding each with `model` and
-/// honouring retries; returns (QP, bits) per frame.
+/// honouring retries, each frame committed before the next is planned; returns (QP, bits)
+/// per frame.
 pub fn run(
     rc: &mut RateController,
     frames: &[FrameCost],
@@ -85,11 +86,11 @@ pub fn run(
         .iter()
         .enumerate()
         .map(|(i, cost)| {
-            let t = ty(i);
-            let mut qp = rc.plan(t, cost);
+            let (t, seq) = (ty(i), i as u64);
+            let mut qp = rc.plan_frame(seq, t, cost);
             loop {
                 let bits = model.bits(cost.for_type(t), qp);
-                match rc.commit(t, cost, qp, bits) {
+                match rc.commit(seq, t, cost, qp, bits) {
                     Verdict::Accept => break (qp, bits),
                     Verdict::Retry { qp: again } => {
                         assert!(again > qp, "a retry raises the QP");

@@ -14,6 +14,7 @@
 pub mod api;
 pub mod content;
 pub mod decoders;
+pub mod fade;
 pub mod high;
 #[path = "../../../avocet-core/tests/synth/hrd.rs"]
 pub mod hrd;

@@ -35,7 +35,8 @@ behavioural specification it is built from: [spec/](spec/README.md).
 - **D2 Reproducible output.** The bitstream is a function of parameters and input only.
   Thread count changes speed, never bits; slice count comes from an explicit parameter.
 - **D3 No B-frames in the MVP.** Every `encode` returns its own frame: no delay, `dts ==
-  pts`, POC type 2, `flush` empty. Realtime use needs exactly this.
+  pts`, POC type 2, `flush` empty. Realtime use needs exactly this. (Superseded for B pictures by design
+  chapter 18 and for threads by D14; zerolatency keeps this behaviour.)
 - **D4 Analysis is separate from entropy coding.** Mode decision uses static rate
   estimates and writes a complete `MbDecision`; the macroblock syntax (7.3.5) is written
   once, generic over `EntropyWriter`, with CAVLC and CABAC as its two implementations.
@@ -77,3 +78,15 @@ behavioural specification it is built from: [spec/](spec/README.md).
   native kernel is differential-tested against them, CI runs the whole suite with each table
   the runner can build and with SIMD off, and Miri runs the kernel tests. Output is identical
   for every table. Design chapter 19 records the measurements.
+- **D14 Frame threads, deterministic.** With more than one thread, several pictures are in
+  flight; a macroblock row reads only reference rows that are final, because vertical
+  vectors reach at most 64 samples down (`inter::MAX_DOWN_REACH`), and rate control plans
+  each QP from the commits its fixed, rate-mode-chosen lag allows. Thread count still
+  changes speed, never bits (D2). Output is delayed by the pictures in flight, as with
+  x264's frame threads, except with zerolatency (and with a VBV), where the threads work
+  inside each picture and every `encode` returns its own frame. The WebAssembly package
+  stays single-threaded: threads there need Web Workers sharing one memory, which on
+  `wasm32-unknown-unknown` means a standard library rebuilt with `atomics` and
+  `bulk-memory` (a nightly-only `-Z build-std`), cross-origin isolation (COOP/COEP) in
+  every embedding page, and a worker-spawning shim in place of `std::thread`. That is
+  outside this work package; design chapter 20 records the plan.

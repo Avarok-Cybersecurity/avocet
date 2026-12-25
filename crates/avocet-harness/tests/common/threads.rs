@@ -15,7 +15,7 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 /// The thread counts every cell is encoded with; 1 is the reference.
-pub const THREADS: [u16; 4] = [1, 2, 4, 16];
+pub const THREADS: [u16; 5] = [1, 2, 4, 8, 16];
 
 pub fn encoder(settings: &Settings, threads: u16, w: u32, h: u32) -> Encoder {
     let n = NonZeroU16::new(threads).expect("threads > 0");
@@ -27,7 +27,13 @@ pub fn encoder(settings: &Settings, threads: u16, w: u32, h: u32) -> Encoder {
 
 /// Encodes `frames` (I420) at every count of `THREADS`, asserts the outputs are identical,
 /// and checks the stream in both decoders. Returns the stream.
-pub fn assert_invariant(what: &str, settings: &Settings, size: (u32, u32), frames: &[Vec<u8>], bin: Option<&PathBuf>) {
+pub fn assert_invariant(
+    what: &str,
+    settings: &Settings,
+    size: (u32, u32),
+    frames: &[Vec<u8>],
+    bin: Option<&PathBuf>,
+) -> Encoded {
     let (w, h) = (size.0 as usize, size.1 as usize);
     let input: Vec<api::Frame> = frames.iter().map(|f| yuv_layout(f, w, h, "i420")).collect();
     let run = |threads: u16| -> Encoded { api::encode(encoder(settings, threads, size.0, size.1), &input) };
@@ -43,6 +49,7 @@ pub fn assert_invariant(what: &str, settings: &Settings, size: (u32, u32), frame
         assert!(got.recon == one.recon, "{what}: {n} threads changed the reconstruction");
     }
     verify(what, &one, w, h, bin);
+    one
 }
 
 /// The settings of one cell of the I-only matrix sample (common/matrix.rs), as the `avocet`

@@ -47,6 +47,9 @@ CONTROLS = [
     ("W5", "crates/avocet-core/src/params/resolve.rs", "ProfileCap::Baseline) || s.tune.fastdecode {", "ProfileCap::Baseline) {", "core", "weighted_params"),
     ("W6", "crates/avocet-core/src/params/profile.rs", "        && Profile::for_params(params) != Profile::ConstrainedBaseline\n", "", "core", "weighted_params"),
     ("W7", "crates/avocet-core/src/params/profile.rs", "        && params.keyint != Keyint::Frames(NonZeroU32::MIN)\n", "", "core", "weighted_params"),
+    # With frame threads a weighted picture's search copy waits for the whole reference.
+    ("F1", "crates/avocet/src/frames/code.rs", "        l0[0].wait_complete();\n", "", "harness", "frame_threads_weighted"),
+    ("F2", "crates/avocet/src/frames/code.rs", "&[], &[], weighted.as_ref());", "&[], &[], None);", "harness", "frame_threads_weighted"),
 ]
 
 

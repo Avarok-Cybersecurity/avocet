@@ -105,7 +105,7 @@ fn reference(pic: &Picture) -> RefPicture {
 fn a_fade_gets_its_weights() {
     let r = textured(7);
     for num in [6, 10, 13] {
-        let w = estimate(&faded(&r, num), &reference(&r));
+        let w = estimate(&faded(&r, num), &r);
         let luma = w.luma.expect("a fade weights luma");
         let want = (num << w.luma_log2_denom) / 16;
         assert!(
@@ -124,12 +124,8 @@ fn a_fade_gets_its_weights() {
 #[test]
 fn unchanged_or_unrelated_pictures_get_none() {
     let r = textured(7);
-    assert_eq!(estimate(&r, &reference(&r)), PredWeights::NONE, "the same picture");
-    assert_eq!(
-        estimate(&textured(99), &reference(&r)),
-        PredWeights::NONE,
-        "another picture"
-    );
+    assert_eq!(estimate(&r, &r), PredWeights::NONE, "the same picture");
+    assert_eq!(estimate(&textured(99), &r), PredWeights::NONE, "another picture");
 }
 
 #[test]

@@ -16,7 +16,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | R1 | `Result<T>` | alias of `Result<T, Error>` | same alias | same | `api::r01_result_alias` |
 | R2 | `Error` | unit struct, Clone/Copy/Debug/Eq/Hash/PartialEq | same; also `Display`, `std::error::Error` | same (additive impls) | `api::r02_error_traits` |
 | R3 | `Setup::default` | library defaults (medium, CRF 23, 3 B-frames, ref 3) | avocet's medium row, CRF 23 | differs: tool values are avocet's, no B-frames | `api::r03_default_is_medium_crf23` |
-| R4 | `Setup::preset` | preset + psy tune + fastdecode + zerolatency | avocet rows; fastdecode = CAVLC, no deblock; zerolatency changes nothing (already zero delay) | differs: values | `api::r04_preset_rows` |
+| R4 | `Setup::preset` | preset + psy tune + fastdecode + zerolatency | avocet rows; fastdecode = CAVLC, no deblock; zerolatency drops B pictures and frame threads (no delay) | differs: values | `api::r04_preset_rows` |
 | R5 | `Setup::fastfirstpass` | first-pass speedups | accepted, no effect | differs: no-op (one pass only) | `api::r05_fastfirstpass_noop` |
 | R6 | `Setup::fps` | rational fps, sets VUI timing | same (Q8) | same | `api::r06_fps_vui_timing` |
 | R7 | `Setup::timebase` | tick for timestamp-driven RC | stored; RC uses fps | differs: no VFR rate control | `api::r07_timebase_passthrough` |
@@ -30,10 +30,10 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | R15 | `Setup::scenecut_threshold` | 0 = strictly periodic IDR | 0 same; > 0 avocet's own detector on the same 0–100 scale | differs: cut positions for > 0 | `api::r15_scenecut_zero_exact` |
 | R16 | `Setup::build` | `Err(Error)` on rejected params | same, also for unsupported colourspaces and depths; never panics | same | `api::r16_build_errors` |
 | R17 | `Encoder::builder` | = `Setup::default()` | same | same | `api::r17_builder_is_default` |
-| R18 | `Encoder::encode` | panics on size/format mismatch; may return 0 units | panics the same; always returns this frame's units | differs: no encode delay | `api::r18_encode_no_delay` |
+| R18 | `Encoder::encode` | panics on size/format mismatch; may return 0 units | panics the same; returns 0 units while frames wait for an anchor or are in flight on frame threads; with zerolatency always this frame's units | same (zerolatency: no delay, as x264's) | `api::r18_encode_no_delay` |
 | R19 | `Encoder::encode_unchecked` | no check (UB on mismatch) | checks, returns `Err(Error)` | differs: safe on broken promise | `api::r19_unchecked_errs` |
 | R20 | `Encoder::headers` | SPS, PPS, options SEI | SPS, PPS, avocet SEI | differs: SEI text only | `api::r20_headers_shape` |
-| R21 | `Encoder::flush` | consumes; drains delayed frames | consumes; nothing delayed | differs: always empty | `api::r21_flush_empty` |
+| R21 | `Encoder::flush` | consumes; drains delayed frames | consumes; drains delayed frames (none with zerolatency) | same (zerolatency: always empty) | `api::r21_flush_empty` |
 | R22 | `Encoder::width/height/encoding` | echo build args | same | same | `api::r22_echo` |
 | R23 | `impl Drop for Encoder` | closes the encoder | same | same | `api::r23_drop` |
 | R24 | `Flush::next` | `Option<Result<(Data, Picture)>>` | same signature; `None` at once | same | `api::r24_flush_next` |
@@ -95,7 +95,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | C32 | `--deblock a:b`, `-f`, `--no-deblock` | −6…6, 7 → 6 | same | same | `cli::deblock_clamp` |
 | C33 | `--slices` | whole MB rows, even split | same layout | same | `quirk::slice_layout_matches` |
 | C34 | `--slice-max-mbs` | MBs per slice | same | same | `cli::slice_max_mbs` |
-| C35 | `--threads` | speed, and VBV bitrate, change; 200 → 128 | speed only; same clamp; 0 (auto) = the hardware threads, at most 8 (design 15.1) | differs: bits thread-invariant | `conformance::thread_invariance`, `cli::sliced_threads_slices` |
+| C35 | `--threads` | speed, and VBV bitrate, change; 200 → 128 | speed only; same clamp; 0 (auto) = the hardware threads, at most AUTO_THREADS_MAX (design 20) | differs: bits thread-invariant | `conformance::thread_invariance`, `cli::sliced_threads_slices` |
 | C36 | `--sliced-threads` | one slice per thread | same | same | `cli::sliced_threads_slices` |
 | C37 | `--aq-mode` | 0–3 | 0, 1; 2 and 3 → 1 with warning | differs: modes 2/3 | `cli::aq_mode_map` |
 | C38 | `--aq-strength` | float | same meaning, own formula | differs: per-MB offsets | `cli::aq_strength` |

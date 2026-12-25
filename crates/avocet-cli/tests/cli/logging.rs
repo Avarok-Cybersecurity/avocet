@@ -151,7 +151,9 @@ fn progress_format() {
         report::progress_line(&t, None, 1.0 / 7.13, fps),
         "1 frames: 7.13 fps, 28095.36 kb/s  "
     );
-    let o = run_ok("");
+    // One thread: with frame threads a frame comes back once it is coded, so how many have
+    // by the first progress line depends on timing (as with x264's frame threads).
+    let o = run_ok("--threads 1");
     assert!(o.err.contains("[33.3%] 1/3 frames, 10.00 fps, "), "{:?}", o.err);
     assert!(o.err.contains(report::CLEAR_LINE), "the progress line is cleared");
 }
