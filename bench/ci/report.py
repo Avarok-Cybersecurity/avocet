@@ -36,7 +36,7 @@ def contexts(times):
     return seen
 
 
-def suite_table(name, label, sweep, times, problems):
+def suite_table(name, label, sweep, times, problems, cells):
     if not times:
         return [f"### {name}\n", "not run\n"], {}
     rows = [f"### {name}\n", "| clip | context | avocet preset | kbit/s | PSNR-Y | VMAF | avocet fps | "
@@ -68,9 +68,12 @@ def suite_table(name, label, sweep, times, problems):
                 ratio = a["fps"] / speed
                 ok = q.passes(ratio, mark)
                 ctx = f"{runtime} t{threads}"
+                if isinstance(threads, int) and threads > a.get("cores", threads):
+                    ctx += f" (oversubscribed: {a['cores']} vCPU)"
                 key = (clip, f"{label} {ctx}")
                 best[key] = max(best.get(key, (0.0, "", False, "")), (ratio, mark, ok, preset),
                                 key=lambda b: (b[2], b[0]))
+                cells[(clip, preset, label, runtime, threads)] = (a["fps"], speed, ratio, mark, a.get("cores"))
                 kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
                 rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | {aq['psnr_y']:.2f} | {aq['vmaf']:.2f} | "
                             f"{a['fps']:.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
@@ -114,7 +117,37 @@ def thread_cap_table(times):
     return rows + [""]
 
 
-def runner_report(runner, problems):
+BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 8), ("mt", "native", "auto"),
+                 ("hull-wasm", "node", 1), ("hull-wasm", "chromium", 1)]
+
+
+def baseline_table(cells_by_runner):
+    """One row per clip, avocet preset and runner: avocet against x264 at equal quality in each column."""
+    out = ["## Baseline: avocet against x264 at equal quality (hull-matched, same runner, same job, interleaved)\n",
+           "Each cell: hull ratio (avocet fps vs the x264 fps at avocet's quality). Native columns come from the mt "
+           "suite (both encoders at the same thread count; auto is each encoder's own choice, a reference); wasm is "
+           "single-threaded (multi-thread wasm: not available). A thread count above the runner's vCPUs "
+           "oversubscribes it: 8 threads on ubuntu-24.04 (4 vCPU) and 4 or 8 on macos-15 (3 vCPU) are marked *.\n",
+           "| clip | preset | runner | native t1 | native t4 | native t8 | native auto (ref) | wasm Node | wasm Chromium |",
+           "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+    for clip in c.TARGETS:
+        for preset in c.AVOCET_PRESETS:
+            for runner, cells in cells_by_runner.items():
+                row = []
+                for suite, runtime, threads in BASELINE_COLS:
+                    v = cells.get((clip, preset, suite, runtime, threads))
+                    if v is None:
+                        row.append("—")
+                        continue
+                    afps, xfps, ratio, mark, cores = v
+                    star = "*" if isinstance(threads, int) and cores and threads > cores else ""
+                    row.append(f"{mark}{ratio:.2f}x{star} ({afps:.0f} vs {xfps:.0f})")
+                if any(r != "—" for r in row):
+                    out.append(f"| {clip} | {preset} | {runner} | " + " | ".join(row) + " |")
+    return out + [""]
+
+
+def runner_report(runner, problems, cells):
     sweep = c.read("hull-1t", runner)
     for p in sweep:
         if p.get("bitexact_ffmpeg") is False:
@@ -126,7 +159,7 @@ def runner_report(runner, problems):
                                 ("mt", ["mt"], "native threads (same setting for both encoders)")):
         lines = [l for f in files for l in c.read(f, runner)]
         times = [t for t in lines if t.get("kind") == "time"]
-        rows, best = suite_table(f"{suite}: {title}", suite, sweep, times, problems)
+        rows, best = suite_table(f"{suite}: {title}", suite, sweep, times, problems, cells)
         envs = [f"{f}: {env_line(c.read(f, runner))}\n" for f in files if c.read(f, runner)]
         out += rows[:1] + envs + rows[1:]
         if suite == "hull-1t":
@@ -151,9 +184,11 @@ def main():
     os.environ["BENCH_RESULTS"] = a.results
     found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm-node|hull-wasm-chromium|mt|wasm-mt)-", "", os.path.basename(f)[:-6])
                     for f in glob.glob(os.path.join(a.results, "ci-*.jsonl"))})
-    problems = []
+    problems, cells, body = [], {}, []
     for runner in a.runner or found:
-        print("\n".join(runner_report(runner, problems)))
+        cells[runner] = {}
+        body += runner_report(runner, problems, cells[runner])
+    print("\n".join(baseline_table(cells) + body))
     if problems:
         print("### Integrity failures\n\n" + "\n".join(f"- {p}" for p in problems))
         sys.exit(1)

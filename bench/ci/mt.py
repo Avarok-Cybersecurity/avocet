@@ -4,10 +4,12 @@ matched CRFs.
 
   bench/ci/mt.py --rounds 5 [--clips a,b]
 
-Thread settings: 1, 2, N (N = this runner's logical cores) and automatic (avocet
-AVOCET_THREADS=auto, x264 --threads auto), each for both encoders; counts above N are not run
-(they measure oversubscription on a small runner). avocet ultrafast and superfast; x264
-ultrafast..faster, so each thread setting has its own x264 preset curve for the hull. Per clip,
+Thread settings: 1, 4 and 8 (the baseline table's), and automatic (avocet AVOCET_THREADS=auto,
+x264 --threads auto, a reference column), each for both encoders. On a hosted runner with fewer
+logical cores than a setting (4 vCPU on ubuntu-24.04, 3 on macos-15) that setting oversubscribes
+the machine; every line records the cores and the report marks such rows. avocet ultrafast,
+superfast and veryfast; x264 ultrafast..faster, so each thread setting has its own x264 preset
+curve for the hull. Per clip,
 `rounds` rounds visit every (threads, cell) in turn, avocet and x264 alternating; median.
 
 avocet's stream is the same at every thread count (design 20.1): each must equal the one-thread
@@ -21,19 +23,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
 SUITE = "mt"
-AVOCET_MT_PRESETS = ["ultrafast", "superfast"]
-
-
-def thread_settings():
-    n = os.cpu_count()
-    return [t for t in sorted({1, 2, n}) if t <= n] + ["auto"]
+THREADS = [1, 4, 8, "auto"]
 
 
 def main():
     a = c.args_with_clips(argparse.ArgumentParser()).parse_args()
     sweep = c.read("hull-1t")
-    settings = thread_settings()
-    cells = [cell for cell in c.interleaved_cells() if cell[0] == "x264" or cell[1] in AVOCET_MT_PRESETS]
+    settings = THREADS
+    cells = c.interleaved_cells()
     with tempfile.TemporaryDirectory() as tmp:
         stream = os.path.join(tmp, "m.264")
         for clip in a.clips.split(","):

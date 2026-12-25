@@ -11,7 +11,7 @@ scripts in `bench/ci/`.
 |---|---|---|
 | hull-1t | `hull-1t (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
 | hull-wasm | `hull-wasm <node\|chromium> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
-| mt | `mt (<runner>)` | Native threads: 1, 2, N (the runner's logical cores) and automatic, for both encoders; avocet ultrafast and superfast, x264 ultrafast to faster |
+| mt | `mt (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
 | wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
 
 Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
@@ -79,7 +79,11 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 - 4 vCPU (Ubuntu) and 3 vCPU (macOS) are far from a desktop's 12 to 16 cores. Thread scaling
   stops early here, and automatic thread counts that suit a desktop can oversubscribe a runner;
   the mt suite's scaling table is how avocet's automatic thread cap is checked on small machines.
-  Counts above the runner's cores are not run.
+  The baseline's 4 and 8 threads run anyway: 8 threads oversubscribe ubuntu-24.04 (4 vCPU), and 4
+  and 8 oversubscribe macos-15 (3 vCPU). The report marks those cells. Larger hosted runners were
+  probed (December 2026): the organisation has no larger Linux runners configured
+  (`ubuntu-24.04-8-core` and `ubuntu-latest-8-cores` only queue), and `macos-15-large` /
+  `macos-15-xlarge` were refused for the account's billing limit, so the standard runners are used.
 - vCPUs on x86 runners are usually hyper-threads, so N threads on N vCPUs can mean two threads per
   physical core.
 - The numbers differ from the M3 Max figures of chapters 16 to 20: another CPU (x86_64 with AVX2
@@ -100,6 +104,8 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 ## 22.6 Running and reading it
 
 - Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
+- The report opens with the baseline table: per clip, avocet preset and runner, the hull ratio at
+  1, 4 and 8 threads and automatic (mt), and in Node and Chromium (hull-wasm).
 - Results: each job uploads `ci-<suite>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<runner>.jsonl`); the `report` job writes the tables to
   the run's summary and uploads `report.md`.
 - Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run
