@@ -34,7 +34,7 @@ def cut_name(clip, frames=FRAMES):
 
 
 def main(argv):
-    """The plan job's questions: ids; smoke-ids; groups <clips>; wasm-groups <clips> (JSON arrays)."""
+    """The plan job's questions: ids; smoke-ids; of-branch <ref> <clips>; groups <clips>; wasm-groups <clips> (JSON arrays)."""
     if argv == ["ids"]:
         print(",".join(CLIPS))
     elif argv == ["smoke-ids"]:
@@ -43,10 +43,16 @@ def main(argv):
         picked = [CLIPS[k] for k in argv[1].split(",")]
         print(json.dumps([g for g in GROUPS if any(c["group"] == g and (argv[0] == "groups" or c["wasm"])
                                                    for c in picked)]))
+    elif len(argv) == 3 and argv[0] == "of-branch":
+        group = next((g for g in GROUPS if argv[1].endswith(f"-{g}")), None)
+        picked = [k for k in argv[2].split(",") if group is None or CLIPS[k]["group"] == group]
+        if not picked:
+            raise SystemExit(f"branch {argv[1]} selects group {group}, which has none of {argv[2]}")
+        print(",".join(picked))
     elif argv == ["markdown"]:
         print(markdown())
     else:
-        raise SystemExit("usage: clips.py ids | smoke-ids | groups <clips> | wasm-groups <clips> | markdown")
+        raise SystemExit("usage: clips.py ids | smoke-ids | of-branch <ref> <clips> | groups <clips> | wasm-groups <clips> | markdown")
 
 
 def markdown():

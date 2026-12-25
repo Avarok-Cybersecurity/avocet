@@ -3,7 +3,7 @@ name: bench
 # Speed against x264 at equal quality on GitHub-hosted runners (docs/design/22-ci-bench.md).
 # Every timing job runs avocet and x264 on the same runner, interleaved, in one job.
 # Branches named bench/** run it on push (so it can run before it is on main); a branch whose
-# name contains "smoke" runs one clip per group and one round, to check the workflow itself.
+# name contains "smoke" runs one clip per group and one round; one ending in -<group>, that group.
 
 on:
   workflow_dispatch:
@@ -41,6 +41,7 @@ jobs:
       clips: ${{ steps.p.outputs.clips }}
       groups: ${{ steps.p.outputs.groups }}
       wasm_groups: ${{ steps.p.outputs.wasm_groups }}
+      wasm_modes: ${{ steps.p.outputs.wasm_modes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +53,7 @@ jobs:
           IN_SUITES: ${{ inputs.suites }}
           IN_ROUNDS: ${{ inputs.rounds }}
           SMOKE: ${{ contains(github.ref_name, 'smoke') }}
+          REF: ${{ github.ref_name }}
         run: bench/ci/plan.sh
 
   hull-1t:
@@ -83,17 +85,9 @@ jobs:
           wasm: "false"
           group: ${{ matrix.group }}
 
-      # The streaming driver against the whole-clip one it replaced (main at 2dc1f54): same streams?
       - name: Build the whole-clip driver it replaced
         if: matrix.mode == 'default' && matrix.group == 'spec07'
-        env:
-          OLD: 2dc1f54bb51b32af5de5b32ab77ec83cb20733ba
-        run: |
-          git fetch -q --depth 1 origin "$OLD"
-          mkdir -p bench/drivers/avocet-old/src
-          cp bench/drivers/avocet/Cargo.toml bench/drivers/avocet/Cargo.lock bench/drivers/avocet-old/
-          git show "$OLD:bench/drivers/avocet/src/main.rs" > bench/drivers/avocet-old/src/main.rs
-          cargo build --release --locked --manifest-path bench/drivers/avocet-old/Cargo.toml
+        run: bench/ci/build-old-driver.sh
 
       - name: Streaming driver equals the whole-clip driver; overhead of each
         if: matrix.mode == 'default' && matrix.group == 'spec07'
@@ -131,8 +125,8 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, macos-15]
         runtime: [node, chromium]
-        # avocet's wasm package has no AQ or tune option, so wasm runs the default mode only.
-        mode: [default]
+        # Every mode the tree's wasm harness can run (bench/ci/common.py wasm_modes).
+        mode: ${{ fromJSON(needs.plan.outputs.wasm_modes) }}
         group: ${{ fromJSON(needs.plan.outputs.wasm_groups) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300

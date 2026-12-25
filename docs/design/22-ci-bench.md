@@ -11,7 +11,7 @@ scripts in `bench/ci/`.
 |---|---|---|
 | hull-1t | `hull-1t <mode> <group> (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
 | hull-wasm | `hull-wasm <node\|chromium> <group> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
-| mt | `mt <mode> <group> (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
+| mt | `mt <mode> <group> (<runner>)` | Native threads: 1, 4 and 16 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
 | wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
 
 Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
@@ -64,8 +64,10 @@ with the same preset:
 | default | preset defaults | preset defaults | PSNR-Y and VMAF; a reference, never counted alone |
 
 Turning AQ off is never banked as a speed win by itself: the psnr mode turns it off on both sides
-and judges on the metric AQ costs. wasm runs the default mode only: avocet's wasm package has no
-AQ or tune option, so its aq and psnr cells are not available until it has one.
+and judges on the metric AQ costs. wasm runs every mode the tree's harness can express
+(`bench/ci/common.py` `wasm_modes`): a wasm package with AQ options (`bench/wasm/cell.mjs`
+`aq-mode=N`) runs all three, with FFmpeg's `-aq-mode` and `-tune psnr` for ffmpeg.wasm's libx264;
+an older package runs the default mode only.
 
 ### Uncertainty
 
@@ -137,8 +139,9 @@ win or a loss that this run can tell apart.
 - 4 vCPU (Ubuntu) and 3 vCPU (macOS) are far from a desktop's 12 to 16 cores. Thread scaling
   stops early here, and automatic thread counts that suit a desktop can oversubscribe a runner;
   the mt suite's scaling table is how avocet's automatic thread cap is checked on small machines.
-  The baseline's 4 and 8 threads run anyway: 8 threads oversubscribe ubuntu-24.04 (4 vCPU), and 4
-  and 8 oversubscribe macos-15 (3 vCPU). The report marks those cells. Larger hosted runners were
+  The 4 and 16 threads run anyway: 16 oversubscribes both runners, 4 oversubscribes macos-15
+  (3 vCPU) and is the in-capacity multi-thread cell on ubuntu-24.04 (4 vCPU). The report marks
+  oversubscribed cells, and the before/after comparison does not count 16 threads towards the bar. Larger hosted runners were
   probed (December 2026): the organisation has no larger Linux runners configured
   (`ubuntu-24.04-8-core` and `ubuntu-latest-8-cores` only queue), and `macos-15-large` /
   `macos-15-xlarge` were refused for the account's billing limit, so the standard runners are used.
@@ -163,7 +166,14 @@ win or a loss that this run can tell apart.
 
 - Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
 - The report opens with the baseline table: per clip, avocet preset and runner, the hull ratio at
-  1, 4 and 8 threads and automatic (mt), and in Node and Chromium (hull-wasm).
+  1, 4 and 16 threads and automatic (mt), and in Node and Chromium (hull-wasm).
+- Peak memory: every native encode runs under `/usr/bin/time` (GNU `-v` on Linux, BSD `-l` on
+  macOS), the same process the wall clock times, and records its maximum resident set size; the
+  wrapper is the same for both encoders. A cell's peak is the largest over its rounds.
+- A branch whose name ends in `-<group>` (e.g. `bench/fair-before-spec07`) runs only that clip group.
+- Before and after: `python3 bench/ci/compare.py <before dir> <after dir>` prints, per judged mode,
+  the ratios at 1, 4 and 16 threads and in wasm, both encoders' peak memory, and the per-clip
+  verdict, each "before → after".
 - Results: each job uploads `ci-<suite>-<mode>-<group>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<mode>-<group>-<runner>.jsonl`); the `report` job writes the tables to
   the run's summary and uploads `report.md`.
 - Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run

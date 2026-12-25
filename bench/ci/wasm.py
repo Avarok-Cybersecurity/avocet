@@ -21,13 +21,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
 SUITE = "hull-wasm-{runtime}"  # one file per runtime: the runtimes run in separate jobs
-CELL = os.path.join(c.ROOT, "bench/wasm/cell.mjs")
+CELL = c.CELL
 
 
 def run_cell(runtime, encoder, path, preset, crf, out):
-    args = (["--", preset, f"crf{crf:.3f}", "250"] if encoder == "avocet" else
-            ["--", "-i", "@IN", "-c:v", "libx264", "-preset", preset, "-crf", f"{crf:.3f}", "-threads", "1",
-             "-f", "h264", "@OUT"])
+    m = c.MODES[c.mode()]
+    args = (["--", preset, f"crf{crf:.3f}", "250", *m["wasm_avocet"]] if encoder == "avocet" else
+            ["--", "-i", "@IN", "-c:v", "libx264", "-preset", preset, *m["wasm_x264"], "-crf", f"{crf:.3f}",
+             "-threads", "1", "-f", "h264", "@OUT"])
     out_json = subprocess.run(["node", CELL, runtime, encoder, path, str(c.FRAMES), "1", *args, "--out", out],
                               check=True, capture_output=True, text=True).stdout
     return json.loads(out_json)
@@ -38,8 +39,8 @@ def main():
     p.add_argument("runtime", choices=["node", "chromium"])
     a = c.args_with_clips(p).parse_args()
     c.need("FFMPEG_CORE_DIR")
-    if c.mode() != "default":
-        sys.exit("hull-wasm runs in the default mode only: avocet's wasm package has no AQ or tune option")
+    if c.mode() not in c.wasm_modes():
+        sys.exit(f"this tree's wasm harness cannot run the {c.mode()} mode: it has no AQ or tune option")
     sweep = c.read("hull-1t")
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "w.264")

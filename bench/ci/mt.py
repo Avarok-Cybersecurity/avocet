@@ -4,10 +4,10 @@ matched CRFs.
 
   bench/ci/mt.py --rounds 5 --clips a,b
 
-Thread settings: 1, 4 and 8 (the baseline table's), and automatic (avocet AVOCET_THREADS=auto,
+Thread settings: 1, 4 (within the hosted runners' capacity) and 16, and automatic (avocet AVOCET_THREADS=auto,
 x264 --threads auto, a reference column), each for both encoders. On a hosted runner with fewer
-logical cores than a setting (4 vCPU on ubuntu-24.04, 3 on macos-15) that setting oversubscribes
-the machine; every line records the cores and the report marks such rows. avocet ultrafast,
+logical cores than a setting (4 vCPU on ubuntu-24.04, 3 on macos-15: 16 everywhere, 4 on macos-15)
+that setting oversubscribes the machine; every line records the cores and the report marks such rows. avocet ultrafast,
 superfast and veryfast; x264 ultrafast..faster, so each thread setting has its own x264 preset
 curve for the hull. Per clip,
 `rounds` rounds visit every (threads, cell) in turn, avocet and x264 alternating; median.
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
 SUITE = "mt"
-THREADS = [1, 4, 8, "auto"]
+THREADS = [1, 4, 16, "auto"]
 
 
 def main():
