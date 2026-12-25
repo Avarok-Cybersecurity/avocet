@@ -97,11 +97,15 @@ def wasm_default_table(before, after, runners):
 
 
 def won(cells, runner, clip, col):
-    """The preset that wins col in both judged modes, or None."""
+    """(won, text): the preset that wins col in both judged modes, "no", or "not measured"."""
+    measured = False
     for preset in c.AVOCET_PRESETS:
-        if all((get(cells, runner, m, clip, preset, col) or {}).get("ok") for m in report.JUDGED):
-            return preset
-    return None
+        judged = [get(cells, runner, m, clip, preset, col) for m in report.JUDGED]
+        if all(judged):
+            measured = True
+            if all(x["ok"] for x in judged):
+                return True, preset
+    return False, "no" if measured else "not measured"
 
 
 def verdict(before, after, runners):
@@ -119,10 +123,10 @@ def verdict(before, after, runners):
             row = []
             for col in RATIOS:
                 wb, wa = won(before, runner, clip, col), won(after, runner, clip, col)
-                row.append(pair(wb or "no", wa or "no"))
+                row.append(pair(wb[1], wa[1]))
                 if col in COUNTED:
-                    bars["before"] &= wb is not None
-                    bars["after"] &= wa is not None
+                    bars["before"] &= wb[0]
+                    bars["after"] &= wa[0]
             rows.append((runner, row))
         if not any(get(x, r, m, clip, p, col) for x in (before, after) for r in runners for m in report.JUDGED
                    for p in c.AVOCET_PRESETS for col in RATIOS):
