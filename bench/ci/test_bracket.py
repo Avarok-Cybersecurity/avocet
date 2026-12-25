@@ -28,8 +28,12 @@ def smooth(crf):
 
 
 def floor(crf):
-    """No rate at or below the target exists: the cell cannot be bracketed."""
-    return 40000.0 + 1000.0 * max(0.0, 26.0 - crf)
+    """No rate at or below the target exists: the cell cannot be bracketed. Like avocet ultrafast on
+    Shaky_Baseball: 78319 kbit/s at CRF 26 flattening to 21385 at CRF 51, target 18860.6."""
+    return 21385.0 + 56934.0 * 2 ** ((26.0 - crf) / 3)
+
+
+FLOOR_TARGET = 18860.6
 
 
 class Search(unittest.TestCase):
@@ -48,9 +52,27 @@ class Search(unittest.TestCase):
         self.assertGreater(ka, 34000.0)
 
     def test_negative_control_no_bracket_fails_the_cell(self):
-        crf, tried = search(floor, TARGET)
+        crf, tried = search(floor, FLOOR_TARGET)
         self.assertIsNone(crf)
-        self.assertIsNone(b.bracket(tried, TARGET))
+        self.assertIsNone(b.bracket(tried, FLOOR_TARGET))
+
+
+class Floor(unittest.TestCase):
+    def test_rate_floor_above_target_is_reported_at_crf_51(self):
+        crf, tried = search(floor, FLOOR_TARGET)
+        self.assertIsNone(crf)
+        self.assertAlmostEqual(b.floor(tried, FLOOR_TARGET), floor(51.0), places=0)
+        # the rate at the top of the range, not the lowest one seen on the way (rates wobble there)
+        self.assertEqual(b.floor([(26.0, 78319.0), (50.9, 21300.0), (51.0, 21385.0)], FLOOR_TARGET), 21385.0)
+
+    def test_negative_control_a_reachable_target_has_no_floor(self):
+        for curve, target in ((smooth, TARGET), (jumping, TARGET), (floor, 25000.0)):
+            self.assertIsNone(b.floor(search(curve, target)[1], target))
+        # reached CRF 51 above the target, but one rate tried was below it: a bracket, not a floor
+        self.assertIsNone(b.floor([(26.0, 30000.0), (38.5, 18000.0), (44.75, 19500.0), (51.0, 19000.0)], 18860.6))
+
+    def test_negative_control_a_search_that_stopped_short_of_51_has_no_floor(self):
+        self.assertIsNone(b.floor([(26.0, 78319.0), (38.5, 26672.0), (44.75, 22817.0)], FLOOR_TARGET))
 
 
 class Interpolation(unittest.TestCase):

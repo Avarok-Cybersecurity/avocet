@@ -35,7 +35,7 @@ def cell_text(cells, mode, key):
     if v is None:
         return None
     star = "*" if isinstance(key[4], int) and v["cores"] and key[4] > v["cores"] else ""
-    return f"{v['mark']}{v['ratio']:.2f}x{star} [{v['lo']:.2f}-{v['hi']:.2f}]"
+    return t.ratio_text(v, star)
 
 
 def won(cells, key):
@@ -95,7 +95,7 @@ def runner_report(runner, problems, cells):
             out += rows[:1] + envs + rows[1:]
             if suite == "hull-1t":
                 out += t.x264_table(mode, sweep, times)
-                out += t.bracket_note(sweep)
+                out += t.bracket_note(sweep) + t.floor_note(sweep)
             if suite == "mt":
                 out += t.thread_cap_table(times)
     drv = [l for l in c.read("driver", runner, "default", "all") if l.get("kind") == "overhead"]

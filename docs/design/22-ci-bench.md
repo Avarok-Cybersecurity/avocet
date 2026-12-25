@@ -46,6 +46,12 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   (peak memory takes the larger of the two). The report marks such a cell "b" and lists both
   points. With no bracket the cell fails. The rule is the same for both encoders
   (`bench/ci/bracket.py`; unit tests in `bench/ci/test_bracket.py`).
+- **A target an encoder cannot reach.** If avocet's rate at CRF 51 is still above the target
+  (Shaky_Baseball at ultrafast: 21385 kbit/s against 18860.6), the cell is recorded as "cannot
+  reach the target: floor N kbit/s at CRF 51" with the stream's bytes by NAL type, counted as a
+  loss in every context the suites time, and the sweep goes on to the next preset. The target is
+  not moved. An x264 cell that cannot reach it fails the sweep: the hull needs x264's whole preset
+  curve.
 - **Quality at the target** is the sweep's three points interpolated linearly in log bitrate.
 - **The hull ratio** is avocet's speed over x264's speed at avocet's quality plus the tolerance
   (0.1 dB PSNR-Y, 0.5 VMAF), interpolated along x264's preset curve; the slower of the PSNR-Y

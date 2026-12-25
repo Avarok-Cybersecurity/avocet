@@ -18,6 +18,7 @@ from contextlib import redirect_stdout
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 import report  # noqa: E402
+import tables as t  # noqa: E402
 
 RATIOS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 16),
           ("hull-wasm", "node", 1), ("hull-wasm", "chromium", 1)]
@@ -40,7 +41,7 @@ def ratio(cell):
     if cell is None:
         return "—"
     star = "*" if cell["cores"] and cell.get("threads", 0) > cell["cores"] else ""
-    return f"{cell['mark']}{cell['ratio']:.2f}{star} [{cell['lo']:.2f}-{cell['hi']:.2f}]"
+    return t.ratio_text(cell, star)
 
 
 def memory(cell, key):

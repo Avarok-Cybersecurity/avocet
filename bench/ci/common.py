@@ -184,33 +184,17 @@ def warm_up(path, ref, stream):
     """One discarded encode per encoder before a clip's rounds, so neither pays for a cold binary
     or a cold clip in its first timed cell. ref: {(encoder, preset): timing points}."""
     for encoder in ("avocet", "x264"):
-        preset = next(p for e, p in ref if e == encoder)
-        encode(encoder, path, preset, ref[(encoder, preset)][0]["crf"], 1, stream)
+        preset = next((p for e, p in ref if e == encoder), None)
+        if preset is not None:
+            encode(encoder, path, preset, ref[(encoder, preset)][0]["crf"], 1, stream)
 
 
-def timing_points(sweep, encoder, clip, preset):
-    """The latest sweep's points a cell is timed at, by rate: its matched point (the CRF within 2 %
-    of the target), or the two whose rates bracket the target (bench/ci/bracket.py)."""
-    pts = [p for p in sweep if p.get("kind") == "point" and p["encoder"] == encoder and p["clip"] == clip
-           and p["preset"] == preset and (p["matched"] or p.get("bracket"))]
-    if not pts:
-        sys.exit(f"no sweep point for {encoder} {clip} {preset}")
-    if pts[-1]["matched"]:
-        return [pts[-1]]
-    pair = sorted(pts[-2:], key=lambda p: p["kbps"])
-    if [p.get("bracket") for p in pair] != ["below", "above"]:
-        sys.exit(f"sweep for {encoder} {clip} {preset}: an unpaired bracket point")
-    return pair
 
 
-def encode_points(encoder, path, preset, points, threads, stream):
-    """One encode at each timing point's CRF, each to its own file: [(figures, sha256, bytes, file)]."""
-    out = []
-    for i, p in enumerate(points):
-        file = f"{stream}.{i}"
-        figures = encode(encoder, path, preset, p["crf"], threads, file)
-        out.append((figures, sha256(file), os.path.getsize(file), file))
-    return out
+
+
+
+
 
 
 def presets_of(encoder):

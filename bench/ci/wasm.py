@@ -49,9 +49,8 @@ def main():
         for clip in c.selected(a, wasm=True):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
-            cells = c.interleaved_cells()
             target = c.TARGETS[clip]
-            ref = {cell: c.timing_points(sweep, cell[0], clip, cell[1]) for cell in cells}
+            cells, ref = timing.timed_cells(sweep, clip)
             fps = {cell: [] for cell in cells}
             loads = {cell: [] for cell in cells}
             first, weights = {}, {}

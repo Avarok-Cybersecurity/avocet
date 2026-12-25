@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Unit tests (the CRF search and the bracket rule)
+      - name: Unit tests (CRF search, bracket and floor rules, NAL split)
         run: python3 -m unittest discover -s bench/ci -p 'test_*.py'
 
       # The run's parameters; clips and their groups come from bench/ci/clips.json.
