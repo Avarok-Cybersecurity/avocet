@@ -8,14 +8,14 @@
 //! speed of the analysis alone.
 //!
 //! Every step is the core's own function on the inputs `Sequential` gives it: the
-//! analysis reads the records before it unsettled (`Sequential` settles a slice after
-//! analysing it) and the samples unfiltered; the entropy coder and the loop filter read
-//! settled records; deblocking row r - 1 once row r is in place is deblocking in
-//! macroblock order.
+//! analysis reads the context entries of the macroblocks before it (taken from unsettled
+//! records, as `Sequential` settles a slice after analysing it) and the samples unfiltered;
+//! the entropy coder and the loop filter read settled records; deblocking row r - 1 once
+//! row r is in place is deblocking in macroblock order.
 
 use super::code::Storage;
 use super::shared::{Publisher, SharedRef};
-use avocet_core::analysis::{MbCtx, MbDecision, MbOutcome};
+use avocet_core::analysis::{MbCtx, MbDecision, MbEntries, MbOutcome, NbRow, Window};
 use avocet_core::encoder::{CodedSlice, PictureJob};
 use avocet_core::frame::{Picture, Plane, RefPicture};
 use avocet_core::inter::ref_rows_needed;
@@ -50,7 +50,7 @@ pub(crate) fn analyse(
 ) {
     let (w, rows) = (job.geometry().mb_width(), job.geometry().mb_height());
     let spans = job.slices();
-    let mut si = 0;
+    let (mut si, mut nb) = (0, NbRow::new(w));
     for r in 0..rows {
         while si + 1 < spans.len() && spans[si + 1].first_mb <= r * w {
             si += 1;
@@ -58,11 +58,12 @@ pub(crate) fn analyse(
         for reference in l0 {
             reference.wait_rows(ref_rows_needed(r, rows));
         }
-        for addr in r * w..(r + 1) * w {
+        for (addr, record) in analysed.iter_mut().enumerate().skip(r * w).take(w) {
             let mb = job.mb_ctx(si, addr);
-            let out = analyse_mb(job, &mb, &scratch, &analysed[..addr], l0);
+            let out = analyse_mb(job, &mb, &scratch, &nb.window(&mb), l0);
             job.store(&mut scratch, &mb, &out.recon);
-            analysed[addr] = out.decision;
+            nb.store(mb.mb_x, &MbEntries::of(&out.decision));
+            *record = out.decision;
         }
         let samples = [
             lines(&scratch.y, 16 * r, 16),
@@ -164,23 +165,17 @@ fn put_lines(p: &mut Plane, y: usize, data: &[u8]) {
 
 /// Analyses one macroblock with its references lent for the macroblock only, so a
 /// producer publishing rows waits for one macroblock at most.
-fn analyse_mb(
-    job: &PictureJob<'_>,
-    mb: &MbCtx,
-    recon: &Picture,
-    before: &[MbDecision],
-    l0: &[Arc<SharedRef>],
-) -> MbOutcome {
+fn analyse_mb(job: &PictureJob<'_>, mb: &MbCtx, recon: &Picture, win: &Window, l0: &[Arc<SharedRef>]) -> MbOutcome {
     match l0 {
-        [] => job.analyse_with(mb, recon, before, (&[], &[])),
+        [] => job.analyse_with(mb, recon, win, (&[], &[])),
         [one] => {
             let g = one.read();
-            job.analyse_with(mb, recon, before, (&[&*g], &[]))
+            job.analyse_with(mb, recon, win, (&[&*g], &[]))
         }
         many => {
             let guards: Vec<_> = many.iter().map(|r| r.read()).collect();
             let pics: Vec<&RefPicture> = guards.iter().map(|g| &**g).collect();
-            job.analyse_with(mb, recon, before, (&pics, &[]))
+            job.analyse_with(mb, recon, win, (&pics, &[]))
         }
     }
 }

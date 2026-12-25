@@ -129,9 +129,9 @@ proptest! {
 
 fn nb(code: u8) -> ModeNb {
     match code {
-        9 => ModeNb::Unavailable,
-        10 => ModeNb::NotIntra4x4,
-        m => ModeNb::Mode(m),
+        9 => ModeNb::UNAVAILABLE,
+        10 => ModeNb::NOT_INTRA4X4,
+        m => ModeNb::mode(m),
     }
 }
 

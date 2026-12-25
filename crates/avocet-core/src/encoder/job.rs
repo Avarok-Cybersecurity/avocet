@@ -8,8 +8,8 @@ use super::core::FrameKind;
 use super::mbs::{settle_qp, source_mb, store_mb};
 use super::slice::{CodedSlice, SliceCoder, SliceSpan};
 use crate::analysis::{
-    AnalysisParams, BParams, InterParams, MbCtx, MbDecision, MbOutcome, MbPixels, Neighbours, analyse_b_mb, analyse_mb,
-    analyse_p_mb,
+    AnalysisParams, BParams, InterParams, MbCtx, MbDecision, MbEntries, MbOutcome, MbPixels, NbRow, Neighbours, Window,
+    analyse_b_mb, analyse_mb, analyse_p_mb,
 };
 use crate::deblock::{self, SliceFilter};
 use crate::frame::{Picture, RefPicture};
@@ -79,12 +79,13 @@ impl PictureJob<'_> {
             span.mb_count,
             "one decision per macroblock of the slice"
         );
-        for i in 0..span.mb_count {
+        let mut row = NbRow::new(self.geo.mb_width());
+        for (i, d) in decisions.iter_mut().enumerate() {
             let ctx = self.mb_ctx(si, span.first_mb + i);
-            let (done, rest) = decisions.split_at_mut(i);
-            let out = self.analyse(&ctx, recon, done);
+            let out = self.analyse(&ctx, recon, &row.window(&ctx));
             store_mb(recon, &ctx, &out.recon);
-            rest[0] = out.decision;
+            row.store(ctx.mb_x, &MbEntries::of(&out.decision));
+            *d = out.decision;
         }
         self.settle(decisions);
         self.write(si, decisions)
@@ -101,9 +102,10 @@ impl PictureJob<'_> {
 
     /// Analyses one macroblock. `recon` holds the constructed (not deblocked) samples of its
     /// available neighbours: the last line of the row above and, to its left, its own row;
-    /// `before` the decisions before it, as `mb_a_b` takes them.
-    pub fn analyse(&self, ctx: &MbCtx, recon: &Picture, before: &[MbDecision]) -> MbOutcome {
-        self.analyse_with(ctx, recon, before, (self.inter.refs, self.inter1.refs))
+    /// `win` its neighbour window (`NbRow` walked in address order with the entries of the
+    /// macroblocks before it, `MbEntries::of`).
+    pub fn analyse(&self, ctx: &MbCtx, recon: &Picture, win: &Window) -> MbOutcome {
+        self.analyse_with(ctx, recon, win, (self.inter.refs, self.inter1.refs))
     }
 
     /// `analyse` predicting from the pictures `l0` and `l1` (the picture's lists, in order)
@@ -113,10 +115,10 @@ impl PictureJob<'_> {
         &self,
         ctx: &MbCtx,
         recon: &Picture,
-        before: &[MbDecision],
+        win: &Window,
         (l0, l1): (&[&RefPicture], &[&RefPicture]),
     ) -> MbOutcome {
-        let nb = Neighbours::gather(recon, before, ctx);
+        let nb = Neighbours::from_window(recon, win, ctx);
         let mb = source_mb(self.src.picture(), ctx);
         assert_eq!(
             self.weighted.is_some(),
@@ -146,9 +148,9 @@ impl PictureJob<'_> {
         );
         match self.kind {
             FrameKind::Idr | FrameKind::I => analyse_mb(&nb, &mb, self.analysis),
-            FrameKind::P => analyse_p_mb(&nb, &MotionNb::gather(before, ctx), &mb, &inter, self.analysis),
+            FrameKind::P => analyse_p_mb(&nb, &MotionNb::from_window(win, 0), &mb, &inter, self.analysis),
             FrameKind::B => {
-                let mnb = [0, 1].map(|l| MotionNb::gather_list(before, ctx, l));
+                let mnb = [0, 1].map(|l| MotionNb::from_window(win, l));
                 let bp = BParams {
                     l0: inter,
                     l1: inter1,

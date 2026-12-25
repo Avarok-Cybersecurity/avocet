@@ -9,7 +9,7 @@
 //! The clock is `CLOCK_THREAD_CPUTIME_ID` (Unix only). Traces are measurements of this
 //! machine: they belong on the hosted runners' bench (23a.2), never in a gate.
 
-use avocet_core::analysis::MbDecision;
+use avocet_core::analysis::{MbDecision, MbEntries, NbRow};
 use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, Sequential, split_slices};
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::kernels::Kernels;
@@ -97,16 +97,16 @@ impl Schedule for Traced {
             let first = spans[si].first_mb;
             // Slices are whole macroblock rows (design 2.5).
             let row_ends: Vec<usize> = (1..=part.len() / w).map(|k| k * w).collect();
-            let mut start = 0;
+            let (mut start, mut nb) = (0, NbRow::new(w));
             for &end in &row_ends {
                 let row = u32::try_from((first + start) / w).expect("rows fit u32");
                 self.timed(pic, Some(row), Stage::Analysis, || {
                     for i in start..end {
                         let ctx = job.mb_ctx(si, first + i);
-                        let (done, rest) = part.split_at_mut(i);
-                        let out = job.analyse(&ctx, recon, done);
+                        let out = job.analyse(&ctx, recon, &nb.window(&ctx));
                         job.store(recon, &ctx, &out.recon);
-                        rest[0] = out.decision;
+                        nb.store(ctx.mb_x, &MbEntries::of(&out.decision));
+                        part[i] = out.decision;
                     }
                 });
                 start = end;

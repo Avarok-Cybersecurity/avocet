@@ -57,7 +57,9 @@ impl Pic {
         let mut slice_start = Vec::new();
         let mut start = 0;
         for a in 0..w * h {
-            if a > 0 && rng.below(9) == 0 {
+            // Slices are whole macroblock rows (design 2.5), which the neighbour window
+            // (context row, left struct) relies on.
+            if a > 0 && a % w == 0 && rng.below(3) == 0 {
                 start = a;
             }
             slice_start.push(start);
