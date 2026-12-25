@@ -138,8 +138,12 @@ Per picture in flight after batch 3, 720p / 1080p (*e*, from the layouts of 23.2
 | bin stream (split mode, trailing rows) | 0.03-0.10 / 0.05-0.15 | same |
 | **total** | **about 6.4 / 13.8** | **about 1.5 / 3.3** |
 
-Gates (peak resident set, hosted Linux runners, 120 frames, 720p): **16 pictures in flight at
-most 160 MB** (466 MB measured today; alternating P and B, about 8 x 6.4 + 8 x 1.5 + 28 MB of
-base = 91 MB *e*); **one thread at most 60 MB** (42 MB measured today, so it holds now as a
-regression gate). Recorded beside them, not gated: one thread after steps 1, 3 and 4-7, target
-at most 32 MB resident; 1080p at 16 in flight, target at most 330 MB.
+Gates (peak resident set by `/usr/bin/time -v`, ubuntu-24.04 runners, 720p, 120 frames):
+
+- **16 pictures in flight: at most 160 MB** (466 MB measured today, so it is met by batch C;
+  alternating P and B, about 8 x 6.4 + 8 x 1.5 + 28 MB of base = 91 MB *e*).
+- **One thread: at most 45 MB from now** (42 MB measured today plus a margin, so nothing
+  regresses), **at most 32 MB once steps 1, 3 and 4-7 have landed**; the gate moves in the
+  commit that completes step 7. This replaces the earlier 60 MB.
+
+Recorded beside them, not gated: 1080p at 16 in flight, target at most 330 MB.

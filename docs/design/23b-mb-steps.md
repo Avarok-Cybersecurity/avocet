@@ -97,7 +97,7 @@ batch's record chapter. Steps 1-16 are bitstream-identical.
    24-byte array. I; M: plumbing, entropy, memory (-5.7 MB).
 7. CABAC engine in registers: 64-bit `low`, 32-bit spills, packed state rows, bypass groups,
    significance driven by the mask; a test against the bit-serial reference engine. I; M:
-   entropy at superfast.
+   entropy at superfast. This commit tightens the one-thread memory gate to 32 MB (23a.4).
 8. Exact zero bound before the skip transform: per 4x4 block, a sum of absolute residuals below
    which every coefficient quantises to zero, falling back to the transform otherwise. I; M:
    skip path.
