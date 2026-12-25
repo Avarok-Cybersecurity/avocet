@@ -148,6 +148,22 @@ impl CoreEncoder {
             self.report(frame, task.display, &task.src, out);
         }
         self.prune(&[]);
+        tasks.into_iter().for_each(|t| self.recycle_source(t.src));
+    }
+
+    /// Takes back a coded task's source frame: its storage serves a later frame
+    /// (`source_storage`) once nothing else holds it (planning keeps the last reference's
+    /// source for the next weights, a driver may keep it in flight).
+    pub fn recycle_source(&mut self, src: Arc<SourceFrame>) {
+        if let Ok(src) = Arc::try_unwrap(src) {
+            self.sources.push(src.into_picture());
+        }
+    }
+
+    /// Storage for the caller's next source frame (`SourceFrame::convert_into`): a recycled
+    /// source's, or new.
+    pub fn source_storage(&mut self) -> Picture {
+        self.sources.pop().unwrap_or_else(|| Picture::new(&self.ctx.geo))
     }
 
     /// Lends a picture an `Output` carried back to the encoder, whose next pictures are

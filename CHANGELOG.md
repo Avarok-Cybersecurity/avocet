@@ -54,6 +54,11 @@ All notable changes to this project are documented here. The format follows
 - Bench: `bench/instr.py` (instructions per macroblock per cell, the per-step gate) and
   `bench/memory_gate.py` (peak resident set of the CLI); the bench driver reads only the
   frames it encodes and writes the row trace with `--features trace`.
+- Pools: source frames are converted into recycled storage (`SourceFrame::convert_into`,
+  `CoreEncoder::source_storage`/`recycle_source`), half-sample planes are computed in 16-row
+  bands with kept intermediate rows instead of a 2.1 MB plane per reference at 720p, and
+  every reference is built in spare or zeroed padded storage (`RefPicture::blank`); the
+  frame-thread driver builds its storage on its workers. Streams unchanged.
 - `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was

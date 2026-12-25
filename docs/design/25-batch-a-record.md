@@ -65,3 +65,44 @@ one analysis and one entropy sample per row, in order, one lookahead sample per 
 half-sample samples. Negative controls: T1 the traced schedule not settling a slice's QPs
 (both tests fail); T2 analysis rows labelled one too high (the structure test fails); T3 no
 half-sample sample (the structure test fails).
+
+## 25.3 Step 3: pools
+
+- Source frames: `SourceFrame::convert_into` converts into given storage (every sample written,
+  padding included); `CoreEncoder::source_storage` hands out a recycled source's storage and
+  `recycle_source` takes back a coded task's source once nothing holds it (planning's
+  last-reference source included, when it is replaced). The `avocet` encoder converts each
+  frame into `source_storage`, and the frame-thread driver recycles each reported picture's
+  source.
+- Half-sample planes: computed in bands of 16 padded rows whose 16-bit intermediate rows are
+  kept (`CoreEncoder`'s `half_scratch`; the frame-thread publisher keeps its own), not a whole
+  plane of them allocated per reference (2.1 MB at 720p). Bands are independent, so the planes
+  are unchanged. The pool's threaded bands keep one per band as before.
+- References built in their padded planes: `RefPicture::blank` is zeroed storage, and every
+  reference, the first ones included, is constructed in spare or blank storage
+  (`refill_samples`, then the schedule's half-sample planes). `RefPicture::new` is built the
+  same way. The frame-thread driver no longer computes half-sample planes of a blank picture to
+  make storage.
+- Storage built on workers (frame threads): the analyser's and finisher's storage and the
+  publisher's local reference are built on the worker that first uses them; the caller only
+  pops spares or takes zeroed allocations.
+
+Tests: `source_pool` (core): recycled source storage gives the fresh stream at ultrafast,
+superfast and medium, with at most four source buffers for 16 frames; the banded planes with
+dirty kept rows equal one band over the whole padded picture with fresh rows.
+
+Negative controls: P1 `copy_padded` skipping the padding when the storage already looks
+padded (a reused-storage shortcut): the recycled stream differs. P2 `recycle_source` dropping
+the storage: 16 buffers for 16 frames, the bound fails. P3 the band's first two intermediate
+columns not computed (stale kept entries read): the planes differ. Two weaker controls showed
+what the tests cannot see and were replaced: a region never written in any frame (the
+chroma plane, or the last row) stays zero in fresh and recycled storage alike, so it changes
+both streams the same way; and kept rows of -7 vanish in rounding, hence 9000.
+
+## 25.4 Gates for all three steps
+
+Identity, run again with every encode started only below a 1-minute load of 40: each step
+against its parent, the 24 cells at 1, 2, 4, 8 and 16 threads (NEON) and at one thread with
+`AVOCET_SIMD=off`, identical; every thread count gives the one-thread stream; NEON equals
+off. Step 2 with the trace on gives the trace-off streams. The workspace suite with all
+features passes after step 3: 477 tests (470 before, 3 ignored).

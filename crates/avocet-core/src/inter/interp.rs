@@ -6,7 +6,6 @@ use super::{Area, Mv};
 use crate::frame::picture::{CHROMA_PAD, LUMA_PAD};
 use crate::frame::{PaddedPlane, Picture, RefPicture};
 use crate::kernels::Kernels;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -26,16 +25,41 @@ fn six_rows(r: usize, rows: usize) -> [usize; 6] {
     core::array::from_fn(|k| (r + k).saturating_sub(2).min(rows - 1))
 }
 
-/// Writes b, h and j for every position of `luma` into `h`, `v` and `c` (same geometry).
-pub fn half_planes(luma: &PaddedPlane, h: &mut PaddedPlane, v: &mut PaddedPlane, c: &mut PaddedPlane) {
-    let rows = luma.data().len() / luma.stride();
-    half_planes_band(luma, 0..rows, h.data_mut(), v.data_mut(), c.data_mut());
+/// Padded rows `half_planes` computes at a time: the 16-bit intermediate rows it keeps are
+/// this many plus the 6-tap reach (5), a few tens of kilobytes instead of a plane.
+const BAND_ROWS: usize = 16;
+
+/// Writes b, h and j for every position of `luma` into `h`, `v` and `c` (same geometry), in
+/// bands of `BAND_ROWS` padded rows whose intermediate rows go to `scratch` (kept by the
+/// caller from picture to picture; any contents).
+pub fn half_planes(
+    luma: &PaddedPlane,
+    (h, v, c): (&mut PaddedPlane, &mut PaddedPlane, &mut PaddedPlane),
+    scratch: &mut Vec<i16>,
+) {
+    let (s, rows) = (luma.stride(), luma.data().len() / luma.stride());
+    let n = BAND_ROWS * s;
+    let bands = h.data_mut().chunks_mut(n).zip(v.data_mut().chunks_mut(n));
+    for (i, ((hb, vb), cb)) in bands.zip(c.data_mut().chunks_mut(n)).enumerate() {
+        let first = i * BAND_ROWS;
+        half_planes_band_with(luma, first..(first + BAND_ROWS).min(rows), (hb, vb, cb), scratch);
+    }
 }
 
 /// `half_planes` for the padded rows `band` only: `h`, `v` and `c` are those rows of the
 /// three planes. Bands are independent (each computes the b1 rows its 6-tap reach needs), so
 /// any split of the rows gives the same planes (WP7 computes them on threads).
 pub fn half_planes_band(luma: &PaddedPlane, band: Range<usize>, h: &mut [u8], v: &mut [u8], c: &mut [u8]) {
+    half_planes_band_with(luma, band, (h, v, c), &mut Vec::new());
+}
+
+/// `half_planes_band` with its 16-bit intermediate rows in `b1` (any contents; resized).
+pub fn half_planes_band_with(
+    luma: &PaddedPlane,
+    band: Range<usize>,
+    (h, v, c): (&mut [u8], &mut [u8], &mut [u8]),
+    b1: &mut Vec<i16>,
+) {
     let s = luma.stride();
     let rows = luma.data().len() / s;
     let src = luma.data();
@@ -46,7 +70,8 @@ pub fn half_planes_band(luma: &PaddedPlane, band: Range<usize>, h: &mut [u8], v:
     // b1 (8-241) for the band's rows and the reach of the vertical taps (rows r-2..=r+3,
     // clamped); columns outside the plane read the clamped column.
     let (lo, hi) = (band.start.saturating_sub(2), (band.end + 3).min(rows));
-    let mut b1 = vec![0i16; s * (hi - lo)];
+    // Every entry of rows lo..hi is written below before it is read.
+    b1.resize(s * (hi - lo), 0);
     for r in lo..hi {
         let line = &src[r * s..(r + 1) * s];
         let out = &mut b1[(r - lo) * s..(r - lo + 1) * s];
@@ -99,22 +124,29 @@ pub fn half_planes_band(luma: &PaddedPlane, band: Range<usize>, h: &mut [u8], v:
 impl RefPicture {
     /// A reference picture made from the deblocked `pic`.
     pub fn new(pic: &Picture, frame_num: u32, id: u32) -> RefPicture {
-        let luma = PaddedPlane::from_plane(&pic.y, LUMA_PAD);
-        let blank = || PaddedPlane::new(pic.y.width(), pic.y.height(), LUMA_PAD);
-        let mut r = RefPicture {
-            half_h: blank(),
-            half_v: blank(),
-            half_c: blank(),
-            luma,
-            cb: PaddedPlane::from_plane(&pic.cb, CHROMA_PAD),
-            cr: PaddedPlane::from_plane(&pic.cr, CHROMA_PAD),
-            frame_num,
-            id,
+        let mut r = RefPicture::blank(pic.y.width(), pic.y.height());
+        r.refill_samples(pic, frame_num, id);
+        half_planes(&r.luma, (&mut r.half_h, &mut r.half_v, &mut r.half_c), &mut Vec::new());
+        r
+    }
+
+    /// Storage for a reference picture of `width` x `height` luma samples (whole
+    /// macroblocks), all zero: what `refill_samples` and `half_planes` construct a reference in.
+    pub fn blank(width: usize, height: usize) -> RefPicture {
+        let luma = || PaddedPlane::new(width, height, LUMA_PAD);
+        let chroma = || PaddedPlane::new(width / 2, height / 2, CHROMA_PAD);
+        RefPicture {
+            luma: luma(),
+            half_h: luma(),
+            half_v: luma(),
+            half_c: luma(),
+            cb: chroma(),
+            cr: chroma(),
+            frame_num: 0,
+            id: 0,
             poc: 0,
             col: Vec::new(),
-        };
-        half_planes(&r.luma, &mut r.half_h, &mut r.half_v, &mut r.half_c);
-        r
+        }
     }
 
     /// Reuses this picture's storage for `pic` (same size): the full-sample planes. The

@@ -121,7 +121,8 @@ impl Encoder {
         let planes = image.check().map_err(|_| Error)?;
         let flip = self.encoding.has_modifier(Modifier::VerticalFlip);
         let geo = *self.core.geometry();
-        let src = SourceFrame::convert(&geo, self.layout, flip, &planes).map_err(|_| Error)?;
+        let storage = self.core.source_storage();
+        let src = SourceFrame::convert_into(storage, &geo, self.layout, flip, &planes).map_err(|_| Error)?;
         self.times.given(pts);
         let (times, ready, stats_of) = (&mut self.times, &mut self.ready, (geo, self.psnr, self.ssim));
         let mut take = |o: Output<'_>| ready.push_back(ready_of(o, times, stats_of));

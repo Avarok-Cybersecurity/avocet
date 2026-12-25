@@ -124,9 +124,11 @@ impl Schedule for Traced {
         coded
     }
 
-    fn half_planes(&mut self, r: &mut RefPicture) {
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>) {
         let coded_last = self.pictures.checked_sub(1).expect("a reference follows its picture");
-        self.timed(coded_last, None, Stage::HalfPlanes, || Sequential.half_planes(r));
+        self.timed(coded_last, None, Stage::HalfPlanes, || {
+            Sequential.half_planes(r, scratch)
+        });
     }
 
     fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {

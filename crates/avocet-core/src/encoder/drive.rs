@@ -132,18 +132,15 @@ impl CoreEncoder {
         }
     }
 
-    /// Makes the deblocked picture the reference `meta`. A new picture's half-sample planes
-    /// are computed on the spot, a reused one's as `sched` runs them. With B pictures it also
+    /// Makes the deblocked picture the reference `meta`, constructed in spare reference
+    /// storage (new storage only while there is none): its samples, then its half-sample
+    /// planes as `sched` runs them, with the kept intermediate rows. With B pictures it also
     /// keeps the co-located motion they read.
     fn store_reference<S: Schedule>(&mut self, meta: RefMeta, sched: &mut S) {
-        let mut pic = match self.spare.pop() {
-            Some(mut r) => {
-                r.refill_samples(&self.recon, meta.frame_num, meta.id);
-                sched.half_planes(&mut r);
-                r
-            }
-            None => RefPicture::new(&self.recon, meta.frame_num, meta.id),
-        };
+        let (w, h) = (self.recon.y.width(), self.recon.y.height());
+        let mut pic = self.spare.pop().unwrap_or_else(|| RefPicture::blank(w, h));
+        pic.refill_samples(&self.recon, meta.frame_num, meta.id);
+        sched.half_planes(&mut pic, &mut self.half_scratch);
         pic.poc = meta.poc;
         if self.ctx.params.bframes > 0 {
             pic.col.clear();
