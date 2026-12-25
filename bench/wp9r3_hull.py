@@ -74,14 +74,17 @@ def encode(encoder, path, frames, preset, crf, stream):
 def bisect(encoder, path, frames, preset, target, stream, clip_fps, encode_fn=None):
     """encode_fn: another encode(encoder, path, frames, preset, crf, stream), e.g. with extra options."""
     lo, hi, crf = 0.0, 51.0, 26.0
+    tried = []
     for _ in range(24):
         (encode_fn or encode)(encoder, path, frames, preset, crf, stream)
         k = kbps_of(os.path.getsize(stream), frames, clip_fps)
         if abs(k / target - 1) <= 0.02:
             return crf
+        tried.append((crf, k))
         lo, hi = (crf, hi) if k > target else (lo, crf)
         crf = (lo + hi) / 2
-    raise SystemExit(f"{encoder} {preset}: no CRF within 2 % of {target}")
+    raise SystemExit(f"{encoder} {preset}: no CRF within 2 % of {target}; tried (CRF, kbit/s) " +
+                     ", ".join(f"{q:.4f}: {k:.0f}" for q, k in tried))
 
 
 def sweep(a):
