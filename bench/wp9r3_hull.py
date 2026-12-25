@@ -71,10 +71,11 @@ def encode(encoder, path, frames, preset, crf, stream):
     return (x264_native if encoder == "x264" else avocet_native)(path, frames, preset, crf, stream)
 
 
-def bisect(encoder, path, frames, preset, target, stream, clip_fps):
+def bisect(encoder, path, frames, preset, target, stream, clip_fps, encode_fn=None):
+    """encode_fn: another encode(encoder, path, frames, preset, crf, stream), e.g. with extra options."""
     lo, hi, crf = 0.0, 51.0, 26.0
     for _ in range(24):
-        encode(encoder, path, frames, preset, crf, stream)
+        (encode_fn or encode)(encoder, path, frames, preset, crf, stream)
         k = kbps_of(os.path.getsize(stream), frames, clip_fps)
         if abs(k / target - 1) <= 0.02:
             return crf

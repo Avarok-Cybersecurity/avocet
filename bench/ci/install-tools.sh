@@ -1,36 +1,37 @@
 #!/usr/bin/env bash
 # Installs the black-box tools of the CI benchmark: x264 (the distro or Homebrew package) and
-# an FFmpeg with libvmaf. Linux: Ubuntu's ffmpeg if it has libvmaf, otherwise a pinned static
-# build (johnvansickle.com, FFmpeg 6.0.1, checked by SHA-256). Writes FFMPEG_SOURCE to
-# $GITHUB_ENV and puts the static build on $GITHUB_PATH when used.
+# an FFmpeg with both libvmaf and the xpsnr filter. Linux: a pinned static build (BtbN
+# FFmpeg-Builds, a month-end autobuild that the project keeps, FFmpeg n9.1, checked by SHA-256);
+# Ubuntu's own ffmpeg has no libvmaf. macOS: Homebrew's ffmpeg. Writes FFMPEG_SOURCE to
+# $GITHUB_ENV and puts the static build on $GITHUB_PATH.
 set -euo pipefail
 
-STATIC_URL=https://johnvansickle.com/ffmpeg/old-releases/ffmpeg-6.0.1-amd64-static.tar.xz
-STATIC_SHA256=28268bf402f1083833ea269331587f60a242848880073be8016501d864bd07a5
+STATIC_URL=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz
+STATIC_SHA256=1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
 
-has_vmaf() { "$1" -hide_banner -buildconf 2>/dev/null | grep -q -- --enable-libvmaf; }
+# Both quality filters must be there: libvmaf (VMAF, PSNR, SSIM) and xpsnr (XPSNR).
+has_filters() {
+  local list
+  list=$("$1" -hide_banner -filters 2>/dev/null)
+  grep -qw libvmaf <<<"$list" && grep -qw xpsnr <<<"$list"
+}
 
 case "$(uname -s)" in
   Linux)
     sudo apt-get update -q
-    sudo apt-get install -y -q --no-install-recommends x264 ffmpeg
-    if has_vmaf ffmpeg; then
-      echo "FFMPEG_SOURCE=apt ffmpeg $(dpkg-query -W -f='${Version}' ffmpeg)" >> "$GITHUB_ENV"
-    else
-      dir="$RUNNER_TEMP/ffmpeg-static"
-      mkdir -p "$dir"
-      curl -sS --fail --retry 5 -o "$dir/ffmpeg.tar.xz" "$STATIC_URL"
-      echo "$STATIC_SHA256  $dir/ffmpeg.tar.xz" | sha256sum -c -
-      tar -xJf "$dir/ffmpeg.tar.xz" -C "$dir" --strip-components 1
-      has_vmaf "$dir/ffmpeg" || { echo "static ffmpeg lacks libvmaf" >&2; exit 1; }
-      echo "$dir" >> "$GITHUB_PATH"
-      echo "FFMPEG_SOURCE=static $STATIC_URL (apt ffmpeg lacks libvmaf)" >> "$GITHUB_ENV"
-    fi
-    echo "x264 package: $(dpkg-query -W -f='${Version}' x264)"
+    sudo apt-get install -y -q --no-install-recommends x264
+    dir="$RUNNER_TEMP/ffmpeg-static"
+    mkdir -p "$dir"
+    curl -sSL --fail --retry 5 -o "$dir/ffmpeg.tar.xz" "$STATIC_URL"
+    echo "$STATIC_SHA256  $dir/ffmpeg.tar.xz" | sha256sum -c -
+    tar -xJf "$dir/ffmpeg.tar.xz" -C "$dir" --strip-components 2 --wildcards '*/bin/*'
+    has_filters "$dir/ffmpeg" || { echo "static ffmpeg lacks libvmaf or xpsnr" >&2; exit 1; }
+    echo "$dir" >> "$GITHUB_PATH"
+    echo "FFMPEG_SOURCE=static $STATIC_URL; x264 package $(dpkg-query -W -f='${Version}' x264)" >> "$GITHUB_ENV"
     ;;
   Darwin)
     brew install x264 ffmpeg
-    has_vmaf ffmpeg || { echo "Homebrew ffmpeg lacks libvmaf" >&2; exit 1; }
+    has_filters ffmpeg || { echo "Homebrew ffmpeg lacks libvmaf or xpsnr" >&2; exit 1; }
     echo "FFMPEG_SOURCE=homebrew ffmpeg $(brew list --versions ffmpeg | cut -d' ' -f2); x264 $(brew list --versions x264 | cut -d' ' -f2)" >> "$GITHUB_ENV"
     ;;
   *)

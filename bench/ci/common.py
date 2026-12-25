@@ -4,9 +4,10 @@ Environment (all required where used; nothing is defaulted):
   BENCH_RUNNER  the runner label (e.g. ubuntu-24.04); names the result files
   BENCH_ENV     the JSON file bench/ci/env.py wrote; merged into every line
   BENCH_CLIPS   the directory of 120-frame cuts (<clip>_<frames>.y4m, bench/ci/fetch_clips.py)
+  BENCH_MODE    the encoder mode (MODES): default, aq or psnr
   WP9_DRIVER    optional: another avocet bench driver (bench/wp9.py's meaning)
 
-Lines go to bench/results/ci-<suite>-<runner>.jsonl (BENCH_RESULTS names another directory).
+Lines go to bench/results/ci-<suite>-<mode>-<runner>.jsonl (BENCH_RESULTS names another directory).
 """
 
 import hashlib, json, os, re, statistics, subprocess, sys, time
@@ -19,6 +20,13 @@ from wp9r3_report import ORDER  # noqa: E402,F401
 FRAMES = 120
 AVOCET_PRESETS = ["ultrafast", "superfast", "veryfast"]
 X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster"]
+# Like-for-like modes (design 22.2). A clip is won only if it is won in both aq and psnr; default
+# (each encoder's preset defaults) is a reference. metrics: what the hull is judged on.
+MODES = {
+    "default": {"x264": [], "avocet": [], "metrics": ("psnr_y", "vmaf")},
+    "aq": {"x264": ["--aq-mode", "1"], "avocet": ["--aq-mode", "1"], "metrics": ("vmaf", "xpsnr_y")},
+    "psnr": {"x264": ["--tune", "psnr"], "avocet": ["--aq-mode", "0"], "metrics": ("psnr_y",)},
+}
 
 
 def need(name):
@@ -32,8 +40,15 @@ def results_dir():
     return os.environ.get("BENCH_RESULTS") or os.path.join(ROOT, "bench/results")
 
 
-def result_path(suite, runner=None):
-    return os.path.join(results_dir(), f"ci-{suite}-{runner or need('BENCH_RUNNER')}.jsonl")
+def mode():
+    m = need("BENCH_MODE")
+    if m not in MODES:
+        sys.exit(f"BENCH_MODE {m} is not one of {', '.join(MODES)}")
+    return m
+
+
+def result_path(suite, runner=None, mode_name=None):
+    return os.path.join(results_dir(), f"ci-{suite}-{mode_name or mode()}-{runner or need('BENCH_RUNNER')}.jsonl")
 
 
 def clip_path(clip, frames=FRAMES):
@@ -47,15 +62,16 @@ def load1():
 def emit(suite, line):
     with open(need("BENCH_ENV")) as f:
         env = json.load(f)
-    line = {"schema": "ci-bench-1", "suite": suite, "runner": need("BENCH_RUNNER"), **line, "env": env}
+    line = {"schema": "ci-bench-2", "suite": suite, "mode": mode(), "runner": need("BENCH_RUNNER"), **line,
+            "env": env}
     os.makedirs(results_dir(), exist_ok=True)
     with open(result_path(suite), "a") as f:
         f.write(json.dumps(line) + "\n")
     return line
 
 
-def read(suite, runner=None):
-    path = result_path(suite, runner)
+def read(suite, runner=None, mode_name=None):
+    path = result_path(suite, runner, mode_name)
     if not os.path.exists(path):
         return []
     with open(path) as f:
@@ -77,15 +93,16 @@ def timed(cmd, frames, env=None):
 
 def x264(path, preset, crf, threads, stream, frames=FRAMES):
     """(x264's self-reported fps, its y4m read included; wall-clock fps); threads: an int or "auto"."""
-    p, wall = timed(["x264", "--preset", preset, "--threads", str(threads), "--crf", f"{crf:.3f}",
-                     "--frames", str(frames), "-o", stream, path], frames)
+    p, wall = timed(["x264", "--preset", preset, *MODES[mode()]["x264"], "--threads", str(threads),
+                     "--crf", f"{crf:.3f}", "--frames", str(frames), "-o", stream, path], frames)
     return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall
 
 
 def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES):
     """(the bench driver's fps, encode loop only over preloaded frames; wall-clock fps)."""
     env = dict(os.environ, AVOCET_THREADS=str(threads))
-    p, wall = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *extra], frames, env)
+    p, wall = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *MODES[mode()]["avocet"], *extra],
+                    frames, env)
     return json.loads(p.stdout)["fps"], wall
 
 
@@ -98,6 +115,24 @@ def speeds(runs):
 
 def encode(encoder, *args, **kw):
     return (x264 if encoder == "x264" else avocet)(*args, **kw)
+
+
+def bisect(encoder, path, preset, target, stream, clip_fps):
+    """bench/wp9r3_hull.py's bisection, encoding in this job's mode."""
+    from wp9r3_hull import bisect as wp9r3_bisect
+    return wp9r3_bisect(encoder, path, FRAMES, preset, target, stream, clip_fps,
+                        lambda e, pth, frames, pr, crf, out: encode(e, pth, pr, crf, 1, out, frames=frames))
+
+
+def score(stream, clip, tmp):
+    """PSNR-Y, VMAF and SSIM (bench/wp9.py's libvmaf pass) and XPSNR-Y (FFmpeg's xpsnr filter)."""
+    log = os.path.join(tmp, "xpsnr.log")
+    sh(["ffmpeg", "-v", "error", "-y", "-i", stream, "-i", clip, "-lavfi",
+        f"[0:v]setpts=PTS-STARTPTS[d];[1:v]trim=end_frame={FRAMES},setpts=PTS-STARTPTS[r];"
+        f"[d][r]xpsnr=stats_file={log}", "-f", "null", "-"])
+    with open(log) as f:
+        last = f.read().strip().splitlines()[-1]
+    return {**quality(stream, clip, FRAMES, tmp), "xpsnr_y": float(re.search(r"y: *([\d.]+)", last).group(1))}
 
 
 def warm_up(path, ref, stream):

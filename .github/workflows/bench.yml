@@ -56,16 +56,19 @@ jobs:
           { echo "suites=$suites"; echo "rounds=$rounds"; echo "clips=$clips"; } | tee -a "$GITHUB_OUTPUT"
 
   hull-1t:
-    name: hull-1t (${{ matrix.runner }})
+    name: hull-1t ${{ matrix.mode }} (${{ matrix.runner }})
     needs: plan
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15]
+        # Like-for-like modes (bench/ci/common.py MODES): aq and psnr decide, default is a reference.
+        mode: [default, aq, psnr]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     env:
       BENCH_RUNNER: ${{ matrix.runner }}
+      BENCH_MODE: ${{ matrix.mode }}
       SUITES: ${{ needs.plan.outputs.suites }}
       ROUNDS: ${{ needs.plan.outputs.rounds }}
       CLIPS: ${{ needs.plan.outputs.clips }}
@@ -81,6 +84,7 @@ jobs:
       # The driver streams its input since this PR; the whole-clip driver it replaced (main at
       # 2dc1f54) is built beside it to prove the streams equal and to measure both overheads.
       - name: Build the whole-clip driver it replaced
+        if: matrix.mode == 'default'
         env:
           OLD: 2dc1f54bb51b32af5de5b32ab77ec83cb20733ba
         run: |
@@ -91,6 +95,7 @@ jobs:
           cargo build --release --locked --manifest-path bench/drivers/avocet-old/Cargo.toml
 
       - name: Streaming driver equals the whole-clip driver; overhead of each
+        if: matrix.mode == 'default'
         run: >-
           python3 bench/ci/driver_identity.py
           bench/drivers/avocet-old/target/release/avocet-bench-driver
@@ -107,8 +112,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ci-hull-1t-${{ matrix.runner }}
-          path: bench/results/ci-*-${{ matrix.runner }}.jsonl
+          name: ci-hull-1t-${{ matrix.mode }}-${{ matrix.runner }}
+          path: bench/results/ci-*-${{ matrix.mode }}-${{ matrix.runner }}.jsonl
           if-no-files-found: error
 
   hull-wasm:
@@ -120,10 +125,13 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, macos-15]
         runtime: [node, chromium]
+        # avocet's wasm package has no AQ or tune option, so wasm runs the default mode only.
+        mode: [default]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 300
     env:
       BENCH_RUNNER: ${{ matrix.runner }}
+      BENCH_MODE: ${{ matrix.mode }}
       SUITES: ${{ needs.plan.outputs.suites }}
       ROUNDS: ${{ needs.plan.outputs.rounds }}
       CLIPS: ${{ needs.plan.outputs.clips }}
@@ -139,7 +147,7 @@ jobs:
       - name: This runner's sweep
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-hull-1t-${{ matrix.runner }}
+          name: ci-hull-1t-${{ matrix.mode }}-${{ matrix.runner }}
           path: bench/results
 
       - name: ${{ matrix.runtime }}, matched cells, interleaved
@@ -148,22 +156,24 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.runner }}
-          path: bench/results/ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.runner }}.jsonl
+          name: ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.mode }}-${{ matrix.runner }}
+          path: bench/results/ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.mode }}-${{ matrix.runner }}.jsonl
           if-no-files-found: error
 
   mt:
-    name: mt (${{ matrix.runner }})
+    name: mt ${{ matrix.mode }} (${{ matrix.runner }})
     needs: [plan, hull-1t]
     if: contains(needs.plan.outputs.suites, 'mt')
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15]
+        mode: [default, aq, psnr]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     env:
       BENCH_RUNNER: ${{ matrix.runner }}
+      BENCH_MODE: ${{ matrix.mode }}
       SUITES: ${{ needs.plan.outputs.suites }}
       ROUNDS: ${{ needs.plan.outputs.rounds }}
       CLIPS: ${{ needs.plan.outputs.clips }}
@@ -179,7 +189,7 @@ jobs:
       - name: This runner's sweep
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ci-hull-1t-${{ matrix.runner }}
+          name: ci-hull-1t-${{ matrix.mode }}-${{ matrix.runner }}
           path: bench/results
 
       - name: Threads 1, 2, cores and auto, both encoders, interleaved
@@ -187,16 +197,17 @@ jobs:
 
       # avocet's wasm package is single-threaded (design 20.4), so there is no wasm-mt cell.
       - name: wasm-mt
+        if: matrix.mode == 'default'
         run: |
           python3 bench/ci/env.py unavailable wasm-mt "not available: avocet's wasm package has no threads (design 20.4)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ci-mt-${{ matrix.runner }}
+          name: ci-mt-${{ matrix.mode }}-${{ matrix.runner }}
           path: |
-            bench/results/ci-mt-${{ matrix.runner }}.jsonl
-            bench/results/ci-wasm-mt-${{ matrix.runner }}.jsonl
+            bench/results/ci-mt-${{ matrix.mode }}-${{ matrix.runner }}.jsonl
+            bench/results/ci-wasm-mt-${{ matrix.mode }}-${{ matrix.runner }}.jsonl
           if-no-files-found: error
 
   report:

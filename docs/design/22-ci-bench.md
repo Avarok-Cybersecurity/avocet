@@ -9,9 +9,9 @@ scripts in `bench/ci/`.
 
 | Suite | Job | What it measures |
 |---|---|---|
-| hull-1t | `hull-1t (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
+| hull-1t | `hull-1t <mode> (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
 | hull-wasm | `hull-wasm <node\|chromium> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
-| mt | `mt (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
+| mt | `mt <mode> (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
 | wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
 
 Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
@@ -44,6 +44,34 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   threads, and ffmpeg.wasm's libx264 is another x264 build than the runner's CLI: such a stream
   is scored once and moved to the target bitrate along the CLI sweep's local slope
   (`bench/ci/quality.py`); the report prints how far its bitrate was from the target.
+
+### Like-for-like modes
+
+Each encoder's preset defaults are not like for like: x264 ultrafast turns adaptive quantisation
+(AQ) off and the faster presets turn it on, and AQ trades PSNR for perceived quality. So every
+suite runs in three modes (`bench/ci/common.py` `MODES`; one job per mode), each with its own
+sweep, and a clip counts as **won** only if avocet is faster at equal quality in both judged modes,
+with the same preset:
+
+| Mode | x264 | avocet | Judged on |
+|---|---|---|---|
+| aq | `--aq-mode 1` (also where the preset's default is 0) | `--aq-mode 1` | VMAF and XPSNR-Y (FFmpeg's `xpsnr` filter, luma) |
+| psnr | `--tune psnr` (AQ and psy off) | `--aq-mode 0` | PSNR-Y |
+| default | preset defaults | preset defaults | PSNR-Y and VMAF; a reference, never counted alone |
+
+Turning AQ off is never banked as a speed win by itself: the psnr mode turns it off on both sides
+and judges on the metric AQ costs. wasm runs the default mode only: avocet's wasm package has no
+AQ or tune option, so its aq and psnr cells are not available until it has one.
+
+### Uncertainty
+
+Four 120-frame clips leave a lot to quality noise alone. Every ratio carries a band
+(`bench/ci/quality.py` `band`): avocet's quality is taken one tolerance lower and higher (0.1 dB
+PSNR-Y or XPSNR-Y, 0.5 VMAF), which moves the x264 speed it is compared with along x264's preset
+curve (this covers the hull interpolation and per-clip quality jitter), and the cell's timing
+spread (half the interquartile range of its rounds, avocet's cell and the noisiest x264 cell) is
+applied in the unfavourable and favourable directions. A ratio whose band straddles 1.0 is not a
+win or a loss that this run can tell apart.
 
 ## 22.3 Fairness
 
@@ -121,7 +149,7 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 | Tool | Where it comes from |
 |---|---|
 | x264 | Ubuntu 24.04's `x264` package / Homebrew's `x264` (version recorded) |
-| FFmpeg with libvmaf | Ubuntu's `ffmpeg` if it has libvmaf, otherwise the static FFmpeg 6.0.1 build from johnvansickle.com (SHA-256 pinned in `bench/ci/install-tools.sh`); Homebrew's `ffmpeg` on macOS. The source is recorded |
+| FFmpeg with libvmaf and xpsnr | Linux: a static FFmpeg n9.1 build from BtbN FFmpeg-Builds (a month-end autobuild, which that project keeps; URL and SHA-256 pinned in `bench/ci/install-tools.sh`), since Ubuntu's `ffmpeg` has no libvmaf; macOS: Homebrew's `ffmpeg` (9.1 at the time of writing). Both filters are checked before anything runs; the version, source and configure line are recorded |
 | ffmpeg.wasm | `@ffmpeg/core` 0.13.0 from npm, locked with its integrity hash (`bench/ci/ffcore/package-lock.json`); run as a black box |
 | Chromium | Playwright 1.59.1's, as pinned by the wasm package |
 | Node | 22 (the version is recorded) |
@@ -132,7 +160,7 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 - Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
 - The report opens with the baseline table: per clip, avocet preset and runner, the hull ratio at
   1, 4 and 8 threads and automatic (mt), and in Node and Chromium (hull-wasm).
-- Results: each job uploads `ci-<suite>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<runner>.jsonl`); the `report` job writes the tables to
+- Results: each job uploads `ci-<suite>-<mode>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<mode>-<runner>.jsonl`); the `report` job writes the tables to
   the run's summary and uploads `report.md`.
 - Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run
   `python3 bench/ci/report.py <dir>` (Python 3 standard library only).
