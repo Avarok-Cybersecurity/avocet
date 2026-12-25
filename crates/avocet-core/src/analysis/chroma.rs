@@ -56,7 +56,7 @@ pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, k: &Kernels) ->
 
 pub fn encode(nb: &Neighbours, src: [&[u8; 64]; 2], mode: u8, qpc: u8, max_level: i32, k: &Kernels) -> Chroma {
     let pred = [0, 1].map(|c| chroma::predict(mode, &edges(nb, c)));
-    let mut out = encode_pred(src, [&pred[0], &pred[1]], qpc, max_level, DeadZone::Intra, k);
+    let mut out = encode_pred(src, [&pred[0], &pred[1]], qpc, max_level, (DeadZone::Intra, 0), k);
     out.mode = mode;
     out
 }
@@ -71,18 +71,50 @@ struct Levels {
     kept: u16,
 }
 
-fn levels(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], qpc: u8, max_level: i32, dz: DeadZone, k: &Kernels) -> Levels {
+/// A component whose residual energy (sum of squared differences) is below `limit` (0: no
+/// limit) codes nothing; when both are, nothing is transformed.
+fn levels(
+    src: [&[u8; 64]; 2],
+    preds: [&[u8; 64]; 2],
+    qpc: u8,
+    max_level: i32,
+    (dz, limit): (DeadZone, u32),
+    k: &Kernels,
+) -> Levels {
     let mut ac = [[0i16; 16]; 8];
+    let gated = [0, 1].map(|c| limit > 0 && energy(src[c], preds[c]) < limit);
+    if gated == [true, true] {
+        return Levels {
+            dc: [[0; 4]; 2],
+            ac,
+            kept: 0,
+        };
+    }
     let mask = k.quant_chroma(&mut ac, src, preds, quant16(qpc, dz));
-    let kept = match dz {
+    let mut kept = match dz {
         DeadZone::Intra => mask.nonzero,
         DeadZone::Inter => chroma_ac_kept(&ac, mask, 0) | chroma_ac_kept(&ac, mask, 1),
     };
-    let dc = [0, 4].map(|at| {
+    let mut dc = [0, 4].map(|at| {
         let w = [0, 1, 2, 3].map(|b| i32::from(ac[at + b][0]));
         quant::quant_chroma_dc_dz(&hadamard::chroma_dc(&w), qpc, max_level, dz)
     });
+    for c in (0..2).filter(|&c| gated[c]) {
+        kept &= !(0xF << (4 * c));
+        dc[c] = [0; 4];
+    }
     Levels { dc, ac, kept }
+}
+
+/// The sum of squared differences between a component and its prediction.
+fn energy(src: &[u8; 64], pred: &[u8; 64]) -> u32 {
+    src.iter()
+        .zip(pred)
+        .map(|(&a, &b)| {
+            let d = u32::from(a.abs_diff(b));
+            d * d
+        })
+        .sum()
 }
 
 /// Whether both components code no level at all against the given predictions (the
@@ -92,20 +124,21 @@ pub fn codes_nothing(
     preds: [&[u8; 64]; 2],
     qpc: u8,
     max_level: i32,
-    dz: DeadZone,
+    dz: (DeadZone, u32),
     k: &Kernels,
 ) -> bool {
     let l = levels(src, preds, qpc, max_level, dz, k);
     l.kept == 0 && l.dc == [[0; 4]; 2]
 }
 
-/// Codes both components against the given predictions; `mode` is left 0.
+/// Codes both components against the given predictions; `mode` is left 0. `dz` is the dead
+/// zone and the energy below which a component codes nothing (0: none).
 pub fn encode_pred(
     src: [&[u8; 64]; 2],
     preds: [&[u8; 64]; 2],
     qpc: u8,
     max_level: i32,
-    dz: DeadZone,
+    dz: (DeadZone, u32),
     k: &Kernels,
 ) -> Chroma {
     let l = levels(src, preds, qpc, max_level, dz, k);
