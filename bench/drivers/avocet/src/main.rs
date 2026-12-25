@@ -5,67 +5,26 @@
 //! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
 //! `--pbratio <x>`.
 //!
-//! Reads `frames` 4:2:0 frames of the clip into memory, then times only the calls to
-//! `Encoder::encode` and the draining of `Flush` (design 5.3, crate drivers). Prints one
+//! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
+//! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
+//! only the calls to `Encoder::encode` and the draining of `Flush` (design 5.3, crate drivers);
+//! a benchmark that times the whole process sees the input and output handling too. Prints one
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
-//! and written in output order (by pts) at the end.
+//! and written in output order (by pts) as frames complete.
 
 use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
-use std::io::{Read, Write};
+mod y4m;
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
 use std::num::NonZeroU16;
 use std::time::Instant;
+use y4m::Y4m;
 
 fn fail(msg: &str) -> ! {
     eprintln!("avocet-bench-driver: {msg}");
     std::process::exit(2)
-}
-
-struct Clip {
-    width: usize,
-    height: usize,
-    fps: (u32, u32),
-    frames: Vec<Vec<u8>>,
-}
-
-fn read_y4m(path: &str, want: usize) -> Clip {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|mut f| f.read_to_end(&mut bytes))
-        .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let header_end = bytes.iter().position(|&b| b == b'\n').unwrap_or_else(|| fail("no y4m header"));
-    let header = std::str::from_utf8(&bytes[..header_end]).unwrap_or_else(|_| fail("header not utf-8"));
-    let field = |tag: char| {
-        header
-            .split(' ')
-            .find_map(|t| t.strip_prefix(tag))
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or_else(|| fail(&format!("y4m header lacks {tag}")))
-    };
-    let (width, height) = (field('W'), field('H'));
-    let fps = header
-        .split(' ')
-        .find_map(|t| t.strip_prefix('F'))
-        .and_then(|v| v.split_once(':'))
-        .and_then(|(n, d)| Some((n.parse().ok()?, d.parse().ok()?)))
-        .unwrap_or_else(|| fail("y4m header lacks F"));
-    if header.split(' ').any(|t| t.starts_with('C') && !t.starts_with("C420")) {
-        fail("only 4:2:0 clips are supported");
-    }
-    let size = width * height + 2 * (width / 2) * (height / 2);
-    let mut at = header_end + 1;
-    let mut frames = Vec::with_capacity(want);
-    while frames.len() < want && at < bytes.len() {
-        let line_end = at + bytes[at..].iter().position(|&b| b == b'\n').unwrap_or_else(|| fail("truncated FRAME"));
-        let start = line_end + 1;
-        let frame = bytes.get(start..start + size).unwrap_or_else(|| fail("truncated frame"));
-        frames.push(frame.to_vec());
-        at = start + size;
-    }
-    if frames.len() < want {
-        fail(&format!("clip has {} frames, {want} asked", frames.len()));
-    }
-    Clip { width, height, fps, frames }
 }
 
 fn preset(name: &str) -> Preset {
@@ -93,7 +52,13 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
-            "--pbratio" => s.pbratio = Some(it.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("--pbratio"))),
+            "--pbratio" => {
+                s.pbratio = Some(
+                    it.next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or_else(|| fail("--pbratio")),
+                )
+            }
             "--partitions" => {
                 let v = it.next().unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
                 let (i, p) = v.split_once(',').unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
@@ -122,13 +87,19 @@ struct Recon {
 impl Recon {
     fn new(path: &str) -> Recon {
         let file = std::fs::File::create(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        Recon { file, next: 0, waiting: std::collections::BTreeMap::new() }
+        Recon {
+            file,
+            next: 0,
+            waiting: std::collections::BTreeMap::new(),
+        }
     }
 
     fn add(&mut self, pts: i64, pic: Vec<u8>) {
         self.waiting.insert(pts, pic);
         while let Some(pic) = self.waiting.remove(&self.next) {
-            self.file.write_all(&pic).unwrap_or_else(|e| fail(&format!("recon: {e}")));
+            self.file
+                .write_all(&pic)
+                .unwrap_or_else(|e| fail(&format!("recon: {e}")));
             self.next += 1;
         }
     }
@@ -141,7 +112,7 @@ fn main() {
     }
     let frames: usize = args[2].parse().unwrap_or_else(|_| fail("frames"));
 
-    let clip = read_y4m(&args[1], frames);
+    let mut clip = Y4m::open(&args[1]);
     let (w, h) = (clip.width, clip.height);
     // `AVOCET_THREADS=<n>` or `auto` (the multi-thread rows); one thread otherwise.
     let one = match std::env::var("AVOCET_THREADS").as_deref() {
@@ -161,22 +132,41 @@ fn main() {
         .threads(one)
         .build(Colorspace::I420, w as i32, h as i32)
         .unwrap_or_else(|e| fail(&format!("build: {e:?}")));
-    let mut out = Vec::new();
+    let file = File::create(&args[5]).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
+    let mut out = BufWriter::with_capacity(1 << 20, file);
+    let mut bytes = 0usize;
+    let mut put = |data: &[u8]| {
+        out.write_all(data).unwrap_or_else(|e| fail(&format!("write: {e}")));
+        bytes += data.len();
+    };
     let mut recon = recon_path.map(|p| Recon::new(&p));
     let mut encode_s = 0.0f64;
-    for (i, frame) in clip.frames.iter().enumerate() {
+    let mut frame = vec![0u8; clip.frame_size()];
+    for i in 0..frames {
+        clip.read_frame(i, &mut frame);
         let (y, rest) = frame.split_at(w * h);
         let (u, v) = rest.split_at((w / 2) * (h / 2));
         let planes = [
-            Plane { stride: w as i32, data: y },
-            Plane { stride: (w / 2) as i32, data: u },
-            Plane { stride: (w / 2) as i32, data: v },
+            Plane {
+                stride: w as i32,
+                data: y,
+            },
+            Plane {
+                stride: (w / 2) as i32,
+                data: u,
+            },
+            Plane {
+                stride: (w / 2) as i32,
+                data: v,
+            },
         ];
         let image = Image::new(Colorspace::I420, w as i32, h as i32, &planes);
         let t = Instant::now();
-        let (data, pic) = encoder.encode(i as i64, image).unwrap_or_else(|e| fail(&format!("encode {i}: {e:?}")));
+        let (data, pic) = encoder
+            .encode(i as i64, image)
+            .unwrap_or_else(|e| fail(&format!("encode {i}: {e:?}")));
         encode_s += t.elapsed().as_secs_f64();
-        out.extend_from_slice(data.entirety());
+        put(data.entirety());
         if let Some(r) = recon.as_mut().filter(|_| data.len() > 0) {
             r.add(pic.pts(), encoder.reconstruction().to_i420());
         }
@@ -186,7 +176,7 @@ fn main() {
     let mut tail = Vec::new();
     while let Some(r) = flush.next() {
         let (data, pic) = r.unwrap_or_else(|e| fail(&format!("flush: {e:?}")));
-        out.extend_from_slice(data.entirety());
+        put(data.entirety());
         tail.push((pic.pts(), recon.as_ref().map(|_| flush.reconstruction().to_i420())));
     }
     encode_s += t.elapsed().as_secs_f64();
@@ -194,11 +184,12 @@ fn main() {
         tail.into_iter().for_each(|(pts, pic)| r.add(pts, pic.expect("kept")));
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");
     }
-    std::fs::write(&args[5], &out).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
+    drop(put);
+    out.flush().unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
     println!(
         "{{\"frames\":{frames},\"width\":{w},\"height\":{h},\"encode_s\":{encode_s:.6},\"fps\":{:.3},\"bytes\":{},\"clip_fps\":{:.6}}}",
         frames as f64 / encode_s,
-        out.len(),
+        bytes,
         f64::from(clip.fps.0) / f64::from(clip.fps.1)
     );
 }
