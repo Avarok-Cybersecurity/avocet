@@ -5,8 +5,9 @@
 
 This tree's driver is "before"; AB_AFTER_DRIVER is the same driver source built on the "after"
 encoder. Both run at the CRFs of this runner's one sweep (hull.py sweep, before's streams), in one
-job: each round visits every cell at threads 1 and 4 in the order avocet-before, avocet-after,
-x264 at the same preset, and so on, so both builds see the same machine. Per cell: every timed
+job: each round visits every cell at threads 1 and 4: avocet-before and avocet-after, then x264 at
+the same preset, and so on, so both builds see the same machine. The two builds swap places every
+round (ABBA: before first on even rounds, after first on odd ones), so neither always runs second. Per cell: every timed
 line as mt.py writes it (avocet-after's encoder is "avocet-after"), and one "pair" line with the
 after/before wall-clock ratio of each round, and whether after's streams were byte-identical to
 before's in every round. Any difference exits 1 after the results are written.
@@ -34,6 +35,16 @@ def order(cells, ref):
     return out
 
 
+def swapped(keys):
+    """The round's visiting order with each before/after pair the other way round."""
+    out = list(keys)
+    for i in range(len(out) - 1):
+        (t, (e, p)), (u, (f, q)) = out[i], out[i + 1]
+        if e == "avocet" and f == "avocet-after" and (t, p) == (u, q):
+            out[i], out[i + 1] = out[i + 1], out[i]
+    return out
+
+
 def main():
     a = c.args_with_clips(argparse.ArgumentParser()).parse_args()
     c.need("AB_AFTER_DRIVER")
@@ -53,8 +64,8 @@ def main():
             first = next((cell for cell in cells if cell[0] == "avocet"), None)
             if first is not None:
                 c.encode("avocet-after", path, first[1], ref[first][0]["crf"], 1, stream)
-            for _ in range(c.rounds(a)):
-                for t, (encoder, preset) in keys:
+            for r in range(c.rounds(a)):
+                for t, (encoder, preset) in (swapped(keys) if r % 2 else keys):
                     k = (t, (encoder, preset))
                     done = timing.encode_points(encoder, path, preset, ref[(encoder, preset)], t, stream)
                     figures, weights[k] = timing.at_target(done, clip_fps, target, peak=(2,))
@@ -81,7 +92,7 @@ def main():
                     same = shas[b] == shas[f]
                     c.emit(SUITE, {"kind": "pair", "clip": clip, "preset": preset, "threads": t,
                                    "ratio_runs": [round(r, 4) for r in ratios], "ratio": statistics.median(ratios),
-                                   "identical": same})
+                                   "identical": same, "order": "ABBA"})
                     print(f"{clip[:12]:12} {preset:9} t{t}: after/before {statistics.median(ratios):.3f} "
                           f"(rounds {', '.join(f'{r:.3f}' for r in ratios)})  streams "
                           f"{'identical' if same else 'DIFFERENT'}", flush=True)

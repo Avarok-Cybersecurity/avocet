@@ -207,7 +207,8 @@ such jobs on the same CPU model. A change to avocet is therefore measured in ONE
 (`.github/workflows/bench-ab.yml`, `bench/ci/ab.py`): this tree's driver is "before", and the same
 driver source built on the "after" encoder (`AFTER`) is the other build. One sweep per runner and
 mode gives both the same CRFs. Every round visits avocet-before, avocet-after and x264 at each
-preset, at threads 1 and 4, for 7 rounds. Per cell the report (`bench/ci/ab_report.py`) gives:
+preset, at threads 1 and 4, for 7 rounds; the two builds swap places every round (ABBA), so
+neither always runs second. Per cell the report (`bench/ci/ab_report.py`) gives:
 - after/before as the median of the per-round ratios, with their interquartile range;
 - whether the two builds' streams were byte-identical in every round (a difference fails the job);
 - each build against the same job's x264 at equal quality.

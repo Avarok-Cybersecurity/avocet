@@ -3,7 +3,7 @@ name: bench-ab
 # Same-job A/B of two avocet builds against each other and x264 (docs/design/22-ci-bench.md 22.8,
 # bench/ci/ab.py). "before" is this branch's tree; "after" is AFTER's encoder with the same bench
 # driver source. One sweep per runner and mode gives both builds the same CRFs; every round visits
-# avocet-before, avocet-after and x264 in turn, at threads 1 and 4. Branches named bench-ab/** run
+# both builds (swapping which goes first each round) and x264 in turn, at threads 1 and 4. Branches named bench-ab/** run
 # it on push; one ending in -<group> runs that clip group (bench/ci/clips.json).
 
 on:
