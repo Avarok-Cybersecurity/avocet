@@ -43,7 +43,7 @@ def main():
     sweep = c.read("hull-1t")
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "w.264")
-        for clip in a.clips.split(","):
+        for clip in c.selected(a, wasm=True):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             cells = c.interleaved_cells()

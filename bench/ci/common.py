@@ -5,19 +5,23 @@ Environment (all required where used; nothing is defaulted):
   BENCH_ENV     the JSON file bench/ci/env.py wrote; merged into every line
   BENCH_CLIPS   the directory of 120-frame cuts (<clip>_<frames>.y4m, bench/ci/fetch_clips.py)
   BENCH_MODE    the encoder mode (MODES): default, aq or psnr
+  BENCH_GROUP   the clip group of the job (bench/ci/clips.json); only its clips run
   WP9_DRIVER    optional: another avocet bench driver (bench/wp9.py's meaning)
 
-Lines go to bench/results/ci-<suite>-<mode>-<runner>.jsonl (BENCH_RESULTS names another directory).
+Lines go to bench/results/ci-<suite>-<mode>-<group>-<runner>.jsonl (BENCH_RESULTS names another directory).
 """
 
 import hashlib, json, os, re, statistics, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from wp9 import DRIVER, ROOT, quality, sh, y4m_info  # noqa: E402,F401
-from wp9r3_hull import STEP, TARGETS, kbps_of  # noqa: E402,F401
+from wp9r3_hull import STEP, kbps_of  # noqa: E402,F401
 from wp9r3_report import ORDER  # noqa: E402,F401
 
-FRAMES = 120
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clips import CLIPS, FRAMES, GROUPS, held_out, in_group, target  # noqa: E402,F401
+
+TARGETS = {k: target(k) for k in CLIPS}
 AVOCET_PRESETS = ["ultrafast", "superfast", "veryfast"]
 X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster"]
 # Like-for-like modes (design 22.2). A clip is won only if it is won in both aq and psnr; default
@@ -47,8 +51,16 @@ def mode():
     return m
 
 
-def result_path(suite, runner=None, mode_name=None):
-    return os.path.join(results_dir(), f"ci-{suite}-{mode_name or mode()}-{runner or need('BENCH_RUNNER')}.jsonl")
+def group():
+    g = need("BENCH_GROUP")
+    if g not in GROUPS:
+        sys.exit(f"BENCH_GROUP {g} is not one of {', '.join(GROUPS)}")
+    return g
+
+
+def result_path(suite, runner=None, mode_name=None, group_name=None):
+    return os.path.join(results_dir(), f"ci-{suite}-{mode_name or mode()}-{group_name or group()}-"
+                                       f"{runner or need('BENCH_RUNNER')}.jsonl")
 
 
 def clip_path(clip, frames=FRAMES):
@@ -62,20 +74,23 @@ def load1():
 def emit(suite, line):
     with open(need("BENCH_ENV")) as f:
         env = json.load(f)
-    line = {"schema": "ci-bench-2", "suite": suite, "mode": mode(), "runner": need("BENCH_RUNNER"), **line,
-            "env": env}
+    line = {"schema": "ci-bench-2", "suite": suite, "mode": mode(), "group": group(), "runner": need("BENCH_RUNNER"),
+            **line, "env": env}
     os.makedirs(results_dir(), exist_ok=True)
     with open(result_path(suite), "a") as f:
         f.write(json.dumps(line) + "\n")
     return line
 
 
-def read(suite, runner=None, mode_name=None):
-    path = result_path(suite, runner, mode_name)
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return [json.loads(l) for l in f if l.strip()]
+def read(suite, runner=None, mode_name=None, group_name=None):
+    """The suite's lines: of one group, or (group_name "all") of every group's file."""
+    out = []
+    for g in (GROUPS if group_name == "all" else [group_name]):
+        path = result_path(suite, runner, mode_name, g)
+        if os.path.exists(path):
+            with open(path) as f:
+                out += [json.loads(l) for l in f if l.strip()]
+    return out
 
 
 def sha256(path):
@@ -167,9 +182,17 @@ def interleaved_cells():
 
 
 def args_with_clips(parser):
-    parser.add_argument("--clips", default=",".join(TARGETS))
+    parser.add_argument("--clips", required=True, help="comma list; only those in BENCH_GROUP run")
     parser.add_argument("--rounds", type=int, help="required by every timing command")
     return parser
+
+
+def selected(a, wasm=False):
+    """The --clips of this job's group (and, for the wasm suites, those the wasm suites run)."""
+    picked = [k for k in a.clips.split(",") if k in in_group(group()) and (not wasm or CLIPS[k]["wasm"])]
+    if not picked:
+        sys.exit(f"no clip of {a.clips} is in group {group()}" + (" and run in wasm" if wasm else ""))
+    return picked
 
 
 def rounds(a):

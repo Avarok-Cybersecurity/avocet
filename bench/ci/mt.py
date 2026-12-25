@@ -33,7 +33,7 @@ def main():
     cells = c.interleaved_cells()
     with tempfile.TemporaryDirectory() as tmp:
         stream = os.path.join(tmp, "m.264")
-        for clip in a.clips.split(","):
+        for clip in c.selected(a):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             ref = {cell: c.matched(sweep, cell[0], clip, cell[1]) for cell in cells}

@@ -9,9 +9,9 @@ scripts in `bench/ci/`.
 
 | Suite | Job | What it measures |
 |---|---|---|
-| hull-1t | `hull-1t <mode> (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
-| hull-wasm | `hull-wasm <node\|chromium> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
-| mt | `mt <mode> (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
+| hull-1t | `hull-1t <mode> <group> (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
+| hull-wasm | `hull-wasm <node\|chromium> <group> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
+| mt | `mt <mode> <group> (<runner>)` | Native threads: 1, 4 and 8 for both encoders, and each encoder's automatic count as a reference; avocet ultrafast, superfast and veryfast, x264 ultrafast to faster |
 | wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
 
 Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
@@ -27,9 +27,12 @@ pushes to `main` do not run it. A branch whose name contains `smoke` runs one cl
 
 The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the report imports):
 
-- **Clips.** The 120-frame cuts of spec 07's four clips: the source's y4m header and the frames
-  used, fetched with HTTP range requests from media.xiph.org (`bench/ci/fetch_clips.py`, spec 07's
-  method), checked against `bench/ci/clips.sha256` and cached by that list.
+- **Clips.** The 120-frame cuts of the clips in `bench/ci/clips.json` (docs/bench/clips.md:
+  sources, licences, targets, the held-out subset): spec 07's four, screen content, talking heads,
+  POV sport and one 4K clip. Each cut is the source's y4m header and the frames used, fetched with
+  HTTP range requests from media.xiph.org (`bench/ci/fetch_clips.py`, spec 07's method), checked
+  against its SHA-256 in the list and cached. Clips run in groups (spec07, wide, 4k), one set of
+  jobs per group, so no job runs long; held-out clips are reported in their own table.
 - **Sweeps on the runner.** Both encoders are swept on each runner: the runner's x264 is not the
   one earlier chapters used. Per clip and preset, the CRF within 2 % of the clip's target bitrate
   (bisected), then three points (CRF and CRF -/+ 3), each scored by one libvmaf pass (PSNR-Y,
@@ -65,7 +68,7 @@ AQ or tune option, so its aq and psnr cells are not available until it has one.
 
 ### Uncertainty
 
-Four 120-frame clips leave a lot to quality noise alone. Every ratio carries a band
+Short 120-frame clips leave a lot to quality noise alone. Every ratio carries a band
 (`bench/ci/quality.py` `band`): avocet's quality is taken one tolerance lower and higher (0.1 dB
 PSNR-Y or XPSNR-Y, 0.5 VMAF), which moves the x264 speed it is compared with along x264's preset
 curve (this covers the hull interpolation and per-clip quality jitter), and the cell's timing
@@ -160,7 +163,7 @@ win or a loss that this run can tell apart.
 - Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
 - The report opens with the baseline table: per clip, avocet preset and runner, the hull ratio at
   1, 4 and 8 threads and automatic (mt), and in Node and Chromium (hull-wasm).
-- Results: each job uploads `ci-<suite>-<mode>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<mode>-<runner>.jsonl`); the `report` job writes the tables to
+- Results: each job uploads `ci-<suite>-<mode>-<group>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<mode>-<group>-<runner>.jsonl`); the `report` job writes the tables to
   the run's summary and uploads `report.md`.
 - Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run
   `python3 bench/ci/report.py <dir>` (Python 3 standard library only).

@@ -3,7 +3,7 @@
 
   bench/ci/report.py <results dir> [--runner R ...]
 
-Reads ci-<suite>-<mode>-<runner>.jsonl in the directory (a downloaded artifact set works as well
+Reads ci-<suite>-<mode>-<group>-<runner>.jsonl in the directory (a downloaded artifact set works as well
 as the workflow's own). Prints the baseline table across runners first, then per runner and mode
 the hull-1t, hull-wasm and mt tables (bench/ci/tables.py), the driver overhead, wasm-mt, and a
 per-clip verdict. The bar: avocet faster than x264 at equal quality in BOTH like-for-like modes,
@@ -25,8 +25,8 @@ BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 8), 
 
 
 def runners_in(results):
-    pattern = re.compile(rf"^ci-({'|'.join(SUITES)})-({'|'.join(c.MODES)})-(.+)\.jsonl$")
-    return sorted({m.group(3) for f in glob.glob(os.path.join(results, "ci-*.jsonl"))
+    pattern = re.compile(rf"^ci-({'|'.join(SUITES)})-({'|'.join(c.MODES)})-({'|'.join(c.GROUPS)})-(.+)\.jsonl$")
+    return sorted({m.group(4) for f in glob.glob(os.path.join(results, "ci-*.jsonl"))
                    if (m := pattern.match(os.path.basename(f)))})
 
 
@@ -42,8 +42,11 @@ def won(cells, key):
     return all(cells.get(m, {}).get(key, {}).get("ok") for m in JUDGED)
 
 
-def baseline_table(by_runner):
-    out = ["## Baseline: avocet against x264 at equal quality\n",
+def baseline_table(by_runner, held):
+    clips = [k for k in c.TARGETS if c.held_out(k) == held]
+    title = ("Held-out clips (never used for tuning, PGO or any decision; same columns)" if held else
+             "Baseline: avocet against x264 at equal quality")
+    out = [f"## {title}\n",
            "Hull-matched, same runner, same job, interleaved, median of rounds; both native encoders timed by one "
            "external wall clock with the input in RAM. Each cell: aq ratio (both AQ on, judged on VMAF and "
            "XPSNR-Y) / psnr ratio (x264 --tune psnr, avocet AQ off, judged on PSNR-Y) / default ratio (each "
@@ -54,7 +57,7 @@ def baseline_table(by_runner):
            "(8 on ubuntu-24.04's 4, 4 and 8 on macos-15's 3).\n",
            "| clip | preset | runner | native t1 | native t4 | native t8 | native auto (ref) | wasm Node | wasm Chromium |",
            "|---|---|---|---|---|---|---|---|---|"]
-    for clip in c.TARGETS:
+    for clip in clips:
         for preset in c.AVOCET_PRESETS:
             for runner, cells in by_runner.items():
                 row = []
@@ -71,7 +74,7 @@ def baseline_table(by_runner):
 def runner_report(runner, problems, cells):
     out = [f"## {runner}\n"]
     for mode in c.MODES:
-        sweep = c.read("hull-1t", runner, mode)
+        sweep = c.read("hull-1t", runner, mode, "all")
         if not sweep:
             continue
         cells[mode] = {}
@@ -82,26 +85,27 @@ def runner_report(runner, problems, cells):
         for suite, files, title in (("hull-1t", ["hull-1t"], "one thread, native"),
                                     ("hull-wasm", ["hull-wasm-node", "hull-wasm-chromium"], "one thread, wasm"),
                                     ("mt", ["mt"], "native threads (same setting for both encoders)")):
-            lines = [l for f in files for l in c.read(f, runner, mode)]
+            lines = [l for f in files for l in c.read(f, runner, mode, "all")]
             times = [x for x in lines if x.get("kind") == "time"]
             if suite == "hull-wasm" and not times:
                 continue
             rows = t.suite_table(f"{suite} ({mode}): {title}", suite, mode, sweep, times, problems, cells[mode])
-            envs = [f"{f}: {t.env_line(c.read(f, runner, mode))}\n" for f in files if c.read(f, runner, mode)]
+            envs = [f"{f}: {t.env_line(c.read(f, runner, mode, 'all'))}\n" for f in files
+                    if c.read(f, runner, mode, "all")]
             out += rows[:1] + envs + rows[1:]
             if suite == "hull-1t":
                 out += t.x264_table(mode, sweep, times)
             if suite == "mt":
                 out += t.thread_cap_table(times)
-    drv = [l for l in c.read("driver", runner, "default") if l.get("kind") == "overhead"]
+    drv = [l for l in c.read("driver", runner, "default", "all") if l.get("kind") == "overhead"]
     if drv:
         out += ["### Bench driver: time outside the encode loop (whole-clip driver vs streaming)\n",
                 "| driver | clip | overhead (median s) | streams identical |", "|---|---|---:|---|"]
         out += [f"| {l['driver']} | {l['clip']} | {l['overhead_s']:.3f} | {l['identical']} |" for l in drv] + [""]
-    na = [l for l in c.read("wasm-mt", runner, "default") if l.get("kind") == "unavailable"]
+    na = [l for l in c.read("wasm-mt", runner, "default", "all") if l.get("kind") == "unavailable"]
     out += ["### wasm-mt\n", (na[-1]["reason"] if na else "not run") + "\n"]
     out += ["### Verdict per clip (won = faster than x264 at equal quality in both aq and psnr, same preset)\n",
-            "| clip | context | won | best preset | aq ratio | psnr ratio |", "|---|---|---|---|---:|---:|"]
+            "| clip | held out | context | won | best preset | aq ratio | psnr ratio |", "|---|---|---|---|---|---:|---:|"]
     keys = sorted({k for m in JUDGED for k in cells.get(m, {})}, key=str)
     for clip in c.TARGETS:
         for ctx in sorted({k[2:] for k in keys if k[0] == clip}, key=str):
@@ -110,7 +114,7 @@ def runner_report(runner, problems, cells):
             if not cands:
                 continue
             best = max(cands, key=lambda k: min(cells[m][k]["ratio"] for m in JUDGED))
-            out.append(f"| {clip} | {ctx[0]} {ctx[1]} t{ctx[2]} | {'yes' if won(cells, best) else 'no'} | {best[1]} | "
+            out.append(f"| {clip} | {'yes' if c.held_out(clip) else 'no'} | {ctx[0]} {ctx[1]} t{ctx[2]} | {'yes' if won(cells, best) else 'no'} | {best[1]} | "
                        f"{cell_text(cells, 'aq', best)} | {cell_text(cells, 'psnr', best)} |")
     return out + [""]
 
@@ -125,7 +129,8 @@ def main():
     for runner in a.runner or runners_in(a.results):
         by_runner[runner] = {}
         body += runner_report(runner, problems, by_runner[runner])
-    print("\n".join(baseline_table(by_runner) + body))
+    held = baseline_table(by_runner, True)
+    print("\n".join(baseline_table(by_runner, False) + held[:1] + held[2:] + body))
     if problems:
         print("### Integrity failures\n\n" + "\n".join(f"- {p}" for p in problems))
         sys.exit(1)

@@ -81,7 +81,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["sweep", "time"])
     a = c.args_with_clips(p).parse_args()
-    a.clips = a.clips.split(",")
+    a.clips = c.selected(a)
     (sweep if a.cmd == "sweep" else time_cells)(a)
 
 
