@@ -73,7 +73,13 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   the whole clip into memory and copying each frame before encoding) and x264 0.01 to 0.02 s
   outside its own timer (it streams the y4m while it encodes). At 120 frames that is most of the
   gap between the two ratios; it is a cost of the bench driver's input handling, not of the
-  encoder library.
+  encoder library. Those figures are for the driver as it was, reading the whole clip before its
+  loop. The driver now streams its input as x264 does: one frame read into a reused buffer,
+  encoded, its NAL units written at once (`bench/drivers/avocet/src/y4m.rs`). The hull-1t job
+  builds the whole-clip driver it replaced (main at `2dc1f54`) beside it and requires
+  byte-identical streams for every preset at one and four threads, and identical reconstructions
+  at one thread (`bench/ci/driver_identity.py`). It also times both drivers' overhead outside the
+  encode loop, interleaved; the report prints that per runner (before/after in 22.7).
 - **wasm clock.** In wasm both encoders are timed in-process by `performance.now()`: avocet from
   `createEncoder` to `flush` over frames in memory, ffmpeg.wasm around one `exec()` with the y4m
   already in its in-memory file system (its parsing inside the span). Both inputs are in memory;

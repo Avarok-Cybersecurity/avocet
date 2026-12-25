@@ -78,6 +78,25 @@ jobs:
         with:
           wasm: "false"
 
+      # The driver streams its input since this PR; the whole-clip driver it replaced (main at
+      # 2dc1f54) is built beside it to prove the streams equal and to measure both overheads.
+      - name: Build the whole-clip driver it replaced
+        env:
+          OLD: 2dc1f54bb51b32af5de5b32ab77ec83cb20733ba
+        run: |
+          git fetch -q --depth 1 origin "$OLD"
+          mkdir -p bench/drivers/avocet-old/src
+          cp bench/drivers/avocet/Cargo.toml bench/drivers/avocet/Cargo.lock bench/drivers/avocet-old/
+          git show "$OLD:bench/drivers/avocet/src/main.rs" > bench/drivers/avocet-old/src/main.rs
+          cargo build --release --locked --manifest-path bench/drivers/avocet-old/Cargo.toml
+
+      - name: Streaming driver equals the whole-clip driver; overhead of each
+        run: >-
+          python3 bench/ci/driver_identity.py
+          bench/drivers/avocet-old/target/release/avocet-bench-driver
+          bench/drivers/avocet/target/release/avocet-bench-driver
+          --clip fourpeople_720p60_300f --rounds "$ROUNDS"
+
       - name: Quality sweeps, both encoders, on this runner
         run: python3 bench/ci/hull.py sweep --clips "$CLIPS"
 

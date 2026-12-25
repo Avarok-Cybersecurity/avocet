@@ -180,6 +180,11 @@ def runner_report(runner, problems, cells):
         if suite == "mt":
             out += thread_cap_table(times)
         verdict.update(best)
+    drv = [l for l in c.read("driver", runner) if l.get("kind") == "overhead"]
+    if drv:
+        out += ["### Bench driver: time outside the encode loop (whole-clip driver vs streaming)\n",
+                "| driver | clip | overhead (median s) | streams identical |", "|---|---|---:|---|"]
+        out += [f"| {l['driver']} | {l['clip']} | {l['overhead_s']:.3f} | {l['identical']} |" for l in drv] + [""]
     na = [l for l in c.read("wasm-mt", runner) if l.get("kind") == "unavailable"]
     out += ["### wasm-mt\n", (na[-1]["reason"] if na else "not run") + "\n"]
     out += ["### Verdict per clip (best avocet preset; the bar: faster than x264 at equal quality)\n",
@@ -195,7 +200,7 @@ def main():
     p.add_argument("--runner", action="append")
     a = p.parse_args()
     os.environ["BENCH_RESULTS"] = a.results
-    found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm-node|hull-wasm-chromium|mt|wasm-mt)-", "", os.path.basename(f)[:-6])
+    found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm-node|hull-wasm-chromium|mt|wasm-mt|driver)-", "", os.path.basename(f)[:-6])
                     for f in glob.glob(os.path.join(a.results, "ci-*.jsonl"))})
     problems, cells, body = [], {}, []
     for runner in a.runner or found:
