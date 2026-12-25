@@ -1,8 +1,10 @@
 name: bench-ab
 
 # Same-job A/B of two avocet builds against each other and x264 (docs/design/22-ci-bench.md 22.8,
-# bench/ci/ab.py). "before" is this branch's tree; "after" is AFTER's encoder with the same bench
-# driver source. One sweep per runner and mode gives both builds the same CRFs; every round visits
+# bench/ci/ab.py). "before" is this branch's tree, which must hold BEFORE's encoder and driver;
+# "after" is AFTER's tree, its own driver built the same way. With AB_SAME_STREAMS "true" one sweep
+# gives both builds before's CRFs and any stream difference fails the job; with "false" (a change
+# that alters the bitstream) each build is swept and timed at its own CRFs. Every round visits
 # both builds (swapping which goes first each round) and x264 in turn, at threads 1 and 4. Branches named bench-ab/** run
 # it on push; one ending in -<group> runs that clip group (bench/ci/clips.json).
 
@@ -21,10 +23,11 @@ env:
   CARGO_BUILD_JOBS: "4"
   CARGO_TERM_COLOR: always
   PYTHONDONTWRITEBYTECODE: "1"
-  # The commit under test: set it on the bench-ab/** branch that runs the comparison. It must hold
-  # the streaming bench driver. As committed it is #10 on main, so until
-  # the encoder changes a run compares equal builds and should read 1.00.
-  AFTER: e94f029d98a110a39cca2fac9224159c9b0b1362
+  # Set all three on the bench-ab/** branch that runs the comparison. Both commits must hold the
+  # streaming bench driver.
+  BEFORE: e94f029d98a110a39cca2fac9224159c9b0b1362
+  AFTER: 863ae352c215cb121f76f1fe93c4e6bc51b3a7af
+  AB_SAME_STREAMS: "false"
   ROUNDS: "7"
 
 jobs:
@@ -58,15 +61,22 @@ jobs:
           wasm: "false"
           group: ${{ env.BENCH_GROUP }}
 
-      - name: Build the after driver (same driver source and profile, AFTER's encoder)
+      - name: Build the after driver (AFTER's tree, same profile)
         run: |
-          git fetch -q --depth 1 origin "$AFTER"
+          git fetch -q --depth 1 origin "$BEFORE" "$AFTER"
+          git diff --quiet "$BEFORE" HEAD -- crates bench/drivers Cargo.toml Cargo.lock ||
+            { echo "this tree's encoder or driver is not BEFORE's"; exit 1; }
           git worktree add -q "$RUNNER_TEMP/after" "$AFTER"
           cargo build --release --locked --manifest-path "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml"
           echo "AB_AFTER_DRIVER=$RUNNER_TEMP/after/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
 
-      - name: Quality sweep, both encoders (before's streams set the CRFs)
-        run: python3 bench/ci/hull.py sweep --clips "$CLIPS"
+      - name: Quality sweep, x264 and avocet (and avocet-after when its streams differ)
+        run: |
+          if [ "$AB_SAME_STREAMS" = "false" ]; then
+            python3 bench/ci/hull.py sweep --with-after --clips "$CLIPS"
+          else
+            python3 bench/ci/hull.py sweep --clips "$CLIPS"
+          fi
 
       - name: before, after and x264, threads 1 and 4, interleaved
         run: python3 bench/ci/ab.py --clips "$CLIPS" --rounds "$ROUNDS"

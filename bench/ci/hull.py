@@ -8,7 +8,8 @@ sweep: for both encoders on this runner (its x264 may differ from earlier rounds
 and preset, the CRF within 2 % of the clip's target bitrate (bench/wp9r3_hull.py's search),
 then three points (that CRF and CRF -/+ 3), each scored by one libvmaf pass. If the target lies
 inside a rate jump, the two CRFs that bracket it instead (bench/ci/bracket.py). avocet's timed
-points are also checked against FFmpeg's decode of their reconstruction.
+points are also checked against FFmpeg's decode of their reconstruction. --with-after also sweeps
+AB_AFTER_DRIVER's build as "avocet-after", for an A/B whose builds' streams differ (bench/ci/ab.py).
 
 time: per clip, `rounds` rounds visit the seven matched cells in turn, avocet and x264
 alternating (avocet ultrafast, x264 ultrafast, avocet superfast, ...), one encode per cell per
@@ -36,7 +37,7 @@ def plan(encoder, path, preset, target, stream, clip_fps, clip):
     if crf is not None:
         return [(crf + d, {"matched": d == 0.0}) for d in (-c.STEP, 0.0, c.STEP)]
     pair = bracket.bracket(tried, target)
-    top = bracket.floor(tried, target) if pair is None and encoder == "avocet" else None
+    top = bracket.floor(tried, target) if pair is None and encoder != "x264" else None
     if top is not None:
         c.encode(encoder, path, preset, bracket.MAX_CRF, 1, stream)
         with open(stream, "rb") as f:
@@ -64,7 +65,7 @@ def sweep(a):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             target = c.TARGETS[clip]
-            for encoder in ("x264", "avocet"):
+            for encoder in ("x264", "avocet", *(["avocet-after"] if a.with_after else [])):
                 for preset in c.presets_of(encoder):
                     for crf, role in plan(encoder, path, preset, target, stream, clip_fps, clip):
                         c.encode(encoder, path, preset, crf, 1, stream)
@@ -73,9 +74,9 @@ def sweep(a):
                                 "preset": preset, "crf": round(crf, 4), **role, "bytes": size,
                                 "sha256": c.sha256(stream), "kbps": c.kbps_of(size, c.FRAMES, clip_fps),
                                 "target_kbps": target, **c.score(stream, path, tmp)}
-                        if encoder == "avocet" and (role["matched"] or "bracket" in role):
+                        if encoder != "x264" and (role["matched"] or "bracket" in role):
                             recon = os.path.join(tmp, "r.yuv")
-                            c.avocet(path, preset, crf, 1, stream, "--recon", recon)
+                            c.encode(encoder, path, preset, crf, 1, stream, "--recon", recon)
                             line["bitexact_ffmpeg"] = bitexact(stream, recon, tmp)
                             os.remove(recon)
                         c.emit(SUITE, line)
@@ -120,6 +121,7 @@ def time_cells(a):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["sweep", "time"])
+    p.add_argument("--with-after", action="store_true", help="sweep: AB_AFTER_DRIVER's build too")
     a = c.args_with_clips(p).parse_args()
     a.clips = c.selected(a)
     (sweep if a.cmd == "sweep" else time_cells)(a)
