@@ -2,7 +2,7 @@
 """Suite mt: native multi-thread, avocet's frame threads against x264's, at the hull-1t sweep's
 matched CRFs.
 
-  bench/ci/mt.py --rounds 5 [--clips a,b]
+  bench/ci/mt.py --rounds 5 --clips a,b
 
 Thread settings: 1, 4 and 8 (the baseline table's), and automatic (avocet AVOCET_THREADS=auto,
 x264 --threads auto, a reference column), each for both encoders. On a hosted runner with fewer

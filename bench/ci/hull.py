@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Suite hull-1t: the equal-quality hull (design 16.1), one thread, native, on this runner.
 
-  bench/ci/hull.py sweep [--clips a,b]
-  bench/ci/hull.py time --rounds 5 [--clips a,b]
+  bench/ci/hull.py sweep --clips a,b
+  bench/ci/hull.py time --rounds 5 --clips a,b
 
 sweep: for both encoders on this runner (its x264 may differ from earlier rounds'), per clip
 and preset, the CRF within 2 % of the clip's target bitrate (bench/wp9r3_hull.py's bisection),
