@@ -21,8 +21,10 @@ env:
   CARGO_BUILD_JOBS: "4"
   CARGO_TERM_COLOR: always
   PYTHONDONTWRITEBYTECODE: "1"
-  # after: batch-st (0d39bc6) with this bench's driver, the tree the fair AFTER run built.
-  AFTER: fac06104e5400288172d5fb2be11f3d540d6f9ac
+  # The commit under test: set it on the bench-ab/** branch that runs the comparison. It must hold
+  # the streaming bench driver. As committed it is #10 on main, so until
+  # the encoder changes a run compares equal builds and should read 1.00.
+  AFTER: e94f029d98a110a39cca2fac9224159c9b0b1362
   ROUNDS: "7"
 
 jobs:

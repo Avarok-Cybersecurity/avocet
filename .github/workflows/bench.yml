@@ -198,7 +198,7 @@ jobs:
         with:
           name: ci-hull-1t-${{ matrix.mode }}-${{ matrix.group }}-${{ matrix.runner }}
 
-      - name: Threads 1, 2, cores and auto, both encoders, interleaved
+      - name: Threads 1, 4, 16 and auto, both encoders, interleaved
         run: python3 bench/ci/mt.py --clips "$CLIPS" --rounds "$ROUNDS"
 
       # avocet's wasm package is single-threaded (design 20.4), so there is no wasm-mt cell.
