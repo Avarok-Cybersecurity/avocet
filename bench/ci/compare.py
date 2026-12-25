@@ -78,6 +78,24 @@ def mode_table(mode, before, after, runners):
     return out + [""]
 
 
+def wasm_default_table(before, after, runners):
+    """wasm in the default mode: the only mode a tree whose wasm package has no AQ option can run."""
+    cols = [k for k in RATIOS if k[0] == "hull-wasm"]
+    out = ["## wasm, default mode (each encoder's preset defaults): a reference, never counted as won\n",
+           "\"—\" in the aq and psnr tables' wasm columns: that tree's wasm package has no AQ or tune option, so "
+           "only this mode was measured for it.\n",
+           "| clip | preset | runner | wasm Node | wasm Chromium |", "|---|---|---|---|---|"]
+    for clip in c.TARGETS:
+        for preset in c.AVOCET_PRESETS:
+            for runner in runners:
+                row = [(get(before, runner, "default", clip, preset, k), get(after, runner, "default", clip, preset, k))
+                       for k in cols]
+                if any(x or y for x, y in row):
+                    out.append(f"| {clip} | {preset} | {runner} | " +
+                               " | ".join(pair(ratio(x), ratio(y)) for x, y in row) + " |")
+    return out + [""]
+
+
 def won(cells, runner, clip, col):
     """The preset that wins col in both judged modes, or None."""
     for preset in c.AVOCET_PRESETS:
@@ -125,6 +143,7 @@ def main():
     lines = []
     for mode in report.JUDGED:
         lines += mode_table(mode, before, after, runners)
+    lines += wasm_default_table(before, after, runners)
     lines += verdict(before, after, runners)
     print("\n".join(lines))
     problems = [f"before: {x}" for x in pb] + [f"after: {x}" for x in pa]
