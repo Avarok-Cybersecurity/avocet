@@ -60,6 +60,11 @@ states. Where a behaviour is reported, it is the measured input→output relatio
 Avocet's implementers must not consult x264 sources either. Questions not answered here go
 back to the spec side as new black-box experiments.
 
+This statement is about the specification. The implementation later also drew on design
+notes written from a reading of x264's source: they informed the macroblock pipeline and
+threading design (`docs/design/23-mb-pipeline.md` and its parts 23a and 23b). No x264 code
+was copied, and avocet's licence is unchanged (`NOTICE`).
+
 ## What could not be determined (black-box limits)
 
 - The library-level default of `b_repeat_headers`. The CLI and the Rust crate both repeat

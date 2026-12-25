@@ -9,8 +9,15 @@ accepts a subset of the x264 0.165 command line. No code was taken from x264
 copyleft project. The specification was written by a separate author from public
 documentation, help output, installed public headers (names and documented
 meaning only), crate documentation and black-box behaviour; the implementers
-work from that specification and the standard only, and do not read the source
-of x264, FFmpeg's codecs, or any other GPL or LGPL codec.
+work from that specification, the standard and the design notes described
+below, and do not read the source of x264, FFmpeg's codecs, or any other GPL or
+LGPL codec.
+
+Design notes written from a reading of x264's source informed parts of the
+implementation: the macroblock pipeline and threading design
+(docs/design/23-mb-pipeline.md, 23a-mb-budget.md and 23b-mb-steps.md). The
+notes describe structure and ideas in their own words. No x264 code was copied
+into avocet, and avocet's licence (MIT OR Apache-2.0) is unchanged.
 
 Consulted or used, all permissively licensed or used as black boxes only:
 

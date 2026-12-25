@@ -44,6 +44,10 @@ All notable changes to this project are documented here. The format follows
   explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
+- `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
+  request template state that design notes written from a reading of x264's source informed
+  parts of the implementation (the macroblock pipeline and threading design); no x264 code was
+  copied, and the licence is unchanged.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

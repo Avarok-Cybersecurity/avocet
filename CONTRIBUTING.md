@@ -8,9 +8,12 @@ benchmark results from other machines, and fixes are all welcome.
 - **Clean room.** avocet is an independent implementation. Do not copy, paraphrase or consult
   the source code of x264, FFmpeg's encoders or decoders (libavcodec, including its libx264
   wrapper), or any other GPL- or LGPL-licensed codec when writing code here. Inputs are
-  `docs/spec/`, the ITU-T H.264 standard (V16, 06/2026) and permissively licensed projects'
-  documentation. Running the x264 and ffmpeg binaries as black boxes is fine. If you have read
-  any of that source recently, say so in the PR and limit yourself to tests and documentation.
+  `docs/spec/`, `docs/design/`, the ITU-T H.264 standard (V16, 06/2026) and permissively
+  licensed projects' documentation. Design notes written from a reading of x264's source
+  informed parts of the implementation (the macroblock pipeline and threading design,
+  `docs/design/23*`); no x264 code was copied, and the licence is unchanged (`NOTICE`).
+  Running the x264 and ffmpeg binaries as black boxes is fine. If you have read any of that
+  source recently, say so in the PR and limit yourself to tests and documentation.
 - **No `unsafe` in `avocet-core`.** It has `#![forbid(unsafe_code)]`; CI checks it. The only
   `unsafe` code is in `avocet-simd`'s `neon` and `x86` modules (DESIGN D13): every block has a
   `// SAFETY:` note, and every kernel a differential test against its portable form. The other
