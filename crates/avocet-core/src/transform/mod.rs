@@ -9,5 +9,6 @@ pub mod dct4;
 pub mod dct8;
 pub mod hadamard;
 pub mod quant;
+pub mod quant16;
 pub mod scale;
 pub mod scan;

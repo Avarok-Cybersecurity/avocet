@@ -2,6 +2,7 @@
 //! returns at once when every slice has the filter off; it must filter exactly as
 //! `deblock_mb` called in address order (the per-macroblock part WP7's threads use).
 
+use avocet_core::analysis::LevelCounts;
 use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
 use avocet_core::deblock::{SliceFilter, deblock_mb, deblock_picture};
 use avocet_core::frame::Picture;
@@ -46,7 +47,9 @@ fn mb(kind: u8, coded: u16, mv: (i16, i16), r: u8, qp: u8) -> MbDecision {
         }),
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
+    .recounted()
 }
 
 fn decisions() -> impl Strategy<Value = Vec<MbDecision>> {

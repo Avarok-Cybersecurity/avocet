@@ -77,3 +77,16 @@ fn exact_pixel_kernels() {
         assert_eq!(got, want, "{name} idct");
     }
 }
+
+/// The macroblock kernels take exactly-sized arrays, boxed here so that Miri sees each end.
+#[test]
+fn exact_macroblock_quantisers() {
+    let all = exact(768, 768, 1, 9);
+    let samples = |half: &[u8]| -> Box<[u8; 384]> { half.to_vec().try_into().expect("384 samples") };
+    let (src, pred) = (samples(&all[..384]), samples(&all[384..]));
+    for (name, k) in every_isa() {
+        for (qp, dz) in [(0, DeadZone::Intra), (27, DeadZone::Inter), (51, DeadZone::Inter)] {
+            super::quant_mb::check(name, &k, &src, &pred, qp, dz);
+        }
+    }
+}

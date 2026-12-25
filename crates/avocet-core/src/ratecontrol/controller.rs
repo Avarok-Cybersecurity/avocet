@@ -8,7 +8,7 @@
 use super::abr::Abr;
 use super::lag::{Pending, Planned};
 use super::math::{log2, qp_of, qscale, round};
-use super::model::{complexity_qp, complexity_weight, crf_qp};
+use super::model::{complexity_qp, complexity_weight, crf_lift, crf_qp};
 use super::predictor::Predictor;
 use super::types::{FrameCost, FrameType};
 use super::vbv::Cpb;
@@ -21,8 +21,15 @@ pub(super) const MAX_QP: f64 = 51.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Mode {
-    Cqp { qp: u8 },
-    Crf { qp: f64 },
+    Cqp {
+        qp: u8,
+    },
+    /// The nominal P-frame QP, and the share of the distance to 51 frame QPs are lifted by
+    /// (`model::crf_lift`).
+    Crf {
+        qp: f64,
+        lift: f64,
+    },
     Abr(Abr),
 }
 
@@ -70,6 +77,7 @@ impl RateController {
             RateControl::Crf { crf, .. } => (
                 Mode::Crf {
                     qp: crf_qp(crf.hundredths()),
+                    lift: crf_lift(crf.hundredths()),
                 },
                 true,
             ),
@@ -122,7 +130,10 @@ impl RateController {
     fn wanted_base(&self, ty: FrameType, cost: &FrameCost) -> f64 {
         match self.mode {
             Mode::Cqp { qp } => f64::from(qp),
-            Mode::Crf { qp } => qp + complexity_qp(cost),
+            Mode::Crf { qp, lift } => {
+                let qp = qp + complexity_qp(cost);
+                qp + lift * (MAX_QP - qp).max(0.0)
+            }
             Mode::Abr(_) => {
                 let abr = self.abr_estimate();
                 let c = self.predictors[slot(ty)].bits_at_unit_qscale(cost.for_type(ty));

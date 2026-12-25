@@ -50,7 +50,7 @@ pub enum DeadZone {
 }
 
 impl DeadZone {
-    const fn divisor(self) -> i64 {
+    pub(super) const fn divisor(self) -> i64 {
         match self {
             DeadZone::Intra => 3,
             DeadZone::Inter => 6,

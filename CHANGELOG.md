@@ -70,6 +70,12 @@ All notable changes to this project are documented here. The format follows
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was
   copied, and the licence is unchanged.
+- Residual: a macroblock's luma, and its chroma, is transformed and quantised by one 16-bit
+  kernel call (`quant_luma`, `quant_chroma`: portable, NEON, SSE4.1 and AVX2) that returns
+  which blocks have levels (design 23b.3 step 5); the inter residual, Intra_16x16, chroma and
+  the skip test visit only those. `MbDecision::counts` carries the coefficient counts, from
+  which the coded block patterns, the summaries and the deblocking strengths come. Streams
+  unchanged.
 - Motion search: the integer search starts from the best of its candidates (the predicted
   vector, the skip or direct vector, zero, and the left, top, top-right and top-left
   neighbours' vectors) wherever it lies within the stream's limits, and descends within the
@@ -77,12 +83,16 @@ All notable changes to this project are documented here. The format follows
   every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
   lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
   footage, at no more instructions per macroblock. Streams change.
+- CRF: from CRF 45 up, frame QPs are lifted towards 51 by a share that grows linearly to all
+  of the distance at CRF 51, so CRF 51 codes P and B frames at QP 51 whatever their
+  complexity, as x264 does (it gave P frames about QP 48 before), and lower bitrates are
+  reachable. Streams at CRF 45 and below are unchanged.
 - Chroma of inter macroblocks: a component whose residual energy is below 12/16 of the luma
   lambda squared codes nothing, both when deciding a skip and when coding the residual
   (`inter_code::chroma_limit`). It matters at high QP, where chroma levels cost more bits
   than they return: slightly lower bitrate at equal quality (luma and chroma) and fewer
-  instructions per macroblock, since a component under the limit is not transformed. Streams
-  change at high QP.
+  instructions per macroblock, since chroma under the limit in both components is not
+  transformed. Streams change at high QP.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

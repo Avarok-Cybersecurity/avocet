@@ -11,7 +11,7 @@ use core::arch::aarch64::*;
 /// Each 4x4 block of `v` (lanes 0-3 and 4-7 of four vectors) transposed.
 #[target_feature(enable = "neon")]
 #[inline]
-fn transpose(v: [int16x8_t; 4]) -> [int16x8_t; 4] {
+pub fn transpose(v: [int16x8_t; 4]) -> [int16x8_t; 4] {
     let a = vtrnq_s16(v[0], v[1]);
     let b = vtrnq_s16(v[2], v[3]);
     let c02 = vtrnq_s32(vreinterpretq_s32_s16(a.0), vreinterpretq_s32_s16(b.0));
@@ -27,7 +27,7 @@ fn transpose(v: [int16x8_t; 4]) -> [int16x8_t; 4] {
 /// The 4-point forward core transform across four vectors, lane by lane.
 #[target_feature(enable = "neon")]
 #[inline]
-fn forward(x: [int16x8_t; 4]) -> [int16x8_t; 4] {
+pub fn forward(x: [int16x8_t; 4]) -> [int16x8_t; 4] {
     let (s03, d03) = (vaddq_s16(x[0], x[3]), vsubq_s16(x[0], x[3]));
     let (s12, d12) = (vaddq_s16(x[1], x[2]), vsubq_s16(x[1], x[2]));
     [

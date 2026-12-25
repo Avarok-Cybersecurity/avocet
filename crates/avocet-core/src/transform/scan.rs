@@ -58,3 +58,46 @@ pub fn unscan(list: &[i32; 16]) -> [i32; 16] {
 pub fn interleave8x8(levels: &[i32; 64]) -> [[i32; 16]; 4] {
     core::array::from_fn(|k| core::array::from_fn(|i| levels[4 * i + k]))
 }
+
+/// Bit `idx` of a raster position's scan index.
+const SCAN_BIT: [u16; 16] = {
+    let mut out = [0; 16];
+    let mut idx = 0;
+    while idx < 16 {
+        out[ZIGZAG[idx]] = 1 << idx;
+        idx += 1;
+    }
+    out
+};
+
+/// Which levels of a raster block are not zero, as bits by scan index.
+#[inline]
+pub fn significant(levels: &[i16; 16]) -> u16 {
+    levels
+        .iter()
+        .zip(&SCAN_BIT)
+        .map(|(&l, &bit)| if l == 0 { 0 } else { bit })
+        .fold(0, |a, b| a | b)
+}
+
+/// Stores the levels named by `sig` (`significant`) of a raster block into a zero scan-order
+/// list.
+#[inline]
+pub fn scan_into(list: &mut [i32; 16], levels: &[i16; 16], sig: u16) {
+    for idx in bits(sig) {
+        list[idx] = i32::from(levels[ZIGZAG[idx] & 15]);
+    }
+}
+
+/// The indices of the set bits, lowest first.
+#[inline]
+pub fn bits(mask: u16) -> impl Iterator<Item = usize> {
+    let mut left = mask;
+    core::iter::from_fn(move || {
+        (left != 0).then(|| {
+            let at = left.trailing_zeros() as usize;
+            left &= left - 1;
+            at
+        })
+    })
+}
