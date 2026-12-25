@@ -83,6 +83,10 @@ All notable changes to this project are documented here. The format follows
   every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
   lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
   footage, at no more instructions per macroblock. Streams change.
+- CRF: from CRF 45 up, frame QPs are lifted towards 51 by a share that grows linearly to all
+  of the distance at CRF 51, so CRF 51 codes P and B frames at QP 51 whatever their
+  complexity, as x264 does (it gave P frames about QP 48 before), and lower bitrates are
+  reachable. Streams at CRF 45 and below are unchanged.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

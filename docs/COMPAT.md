@@ -188,5 +188,6 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | Q41 | library logging | `[info]`/`[error]` to stderr | silent library | differs: no output | `api::library_is_silent` |
 | Q42 | lossless reference/entropy settings | follow the preset (refs, CABAC) | same rule from avocet rows | same | `conformance::lossless_source_exact` |
 | Q43 | reconstruction of non-reference pictures | x264 deblocks every picture | deblocked only when read (`--dump-yuv`, `--psnr`, `--ssim`; in the library `ext` `Setup::reconstruction(true)` or the stats), otherwise not filtered; `Encoder::reconstruction()` (an `avocet` addition, not in the x264 crate) is an error without the request; the stream is the same either way | differs: work skipped | `deblock_unread::unread_pictures_keep_the_stream_and_read_ones_decode` |
+| Q44 | CRF 51 | P frames at QP 51 | same, whatever the frame's complexity (frame QPs are lifted towards 51 from CRF 45 up) | same | `rc_crf_top::crf_51_codes_p_frames_at_qp_51` |
 
-Totals: 165 rows (43 API, 79 CLI, 43 behaviour); 57 differ (15 API, 30 CLI, 12 behaviour), 108 are the same.
+Totals: 166 rows (43 API, 79 CLI, 44 behaviour); 57 differ (15 API, 30 CLI, 12 behaviour), 109 are the same.
