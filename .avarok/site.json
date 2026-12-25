@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "7dad772049aa6f81827965cb34dffcced9cee109",
+  "generated_from": "c9a80e2bc113bc5139f55a6bfa708cf89005dd3d",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -81,6 +81,13 @@
       "name": "figtrim",
       "site": "https://figtrim.avarok.net",
       "tagline": "short float formatting"
+    },
+    {
+      "headline": "37.0× faster than ansi2html 1.9.5 on a 1 MB coloured log, one thread, with identical output",
+      "id": "hueline",
+      "name": "hueline",
+      "site": "https://hueline.avarok.net",
+      "tagline": "ANSI to HTML"
     },
     {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",
