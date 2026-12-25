@@ -55,15 +55,28 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   both encoders rather than one encoder's whole column.
 - **Medians.** Five rounds by default (`rounds`); the figure is the median. Every line keeps the
   individual runs and the load average before each.
-- **What is timed.** As in design 5.3: avocet's bench driver times its encode loop over frames
-  already in memory; x264 reports its own fps, which includes reading and parsing the y4m. In
-  wasm, avocet is timed from `createEncoder` to `flush` over frames in memory, and ffmpeg.wasm
-  around one `exec()` with the y4m already in its in-memory file system (its parsing inside the
-  span). One warm-up encode per process or page is discarded.
-- **Builds.** avocet: release, the driver's profile (fat LTO, one codegen unit), no `RUSTFLAGS`
+- **What is timed: one clock for both encoders.** Chapters 16 to 20 divided avocet's encode-loop
+  fps (its bench driver times only `Encoder::encode` over frames already in memory) by x264's
+  self-reported fps, which includes reading and parsing the y4m. Those are two different clocks,
+  and the difference favours avocet by a few percent at ultrafast, where encoding is cheapest
+  next to input. Here both native encoders are timed by the same external wall clock: the
+  benchmark script's `time.perf_counter()` from process start to exit, with the input already in
+  RAM (Linux: a copy in tmpfs, `/dev/shm`; macOS: a 2 GiB RAM disk made with `hdiutil attach
+  -nomount ram://`, recorded per line as `input`). Each process therefore pays for its own start,
+  input reading (avocet reads the whole clip into memory before its loop; x264 streams it) and
+  output writing; neither pays for storage. That wall-clock figure is the result. Each encoder's
+  own figure is kept too (`fps`: x264's self-reported, avocet's encode loop), and the report shows
+  the ratio by that old method beside the new one, so the earlier chapters' figures can be compared.
+- **wasm clock.** In wasm both encoders are timed in-process by `performance.now()`: avocet from
+  `createEncoder` to `flush` over frames in memory, ffmpeg.wasm around one `exec()` with the y4m
+  already in its in-memory file system (its parsing inside the span). Both inputs are in memory;
+  one warm-up encode per process or page is discarded.
+- **Builds.** avocet: release, the driver's profile (opt-level 3, fat LTO, one codegen unit, panic
+  abort; recorded per line with the target features rustc enables), no `RUSTFLAGS`
   and no `-C target-cpu=native`; its SIMD kernels are chosen at run time (AVX2/SSE4.1 detected on
   x86_64, NEON on aarch64). x264: the distribution's package on Ubuntu and Homebrew's on macOS,
-  both built with their assembly and run-time CPU detection. Neither side is tuned to the runner.
+  both built with their assembly and run-time CPU detection (`x264 --version`'s build line is
+  recorded). Neither side is tuned to the runner.
 - **Recorded with every line:** CPU model, logical cores, ISA flags, OS and runner image, rustc,
   avocet's commit and build, x264's version and build line, FFmpeg's version and source, Node,
   Playwright and Chromium, and ffmpeg.wasm's version.

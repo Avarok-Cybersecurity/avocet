@@ -14,7 +14,7 @@ alternating (avocet ultrafast, x264 ultrafast, avocet superfast, ...), one encod
 round; the figure is the median. Every timed stream must equal the sweep's (SHA-256).
 """
 
-import argparse, os, statistics, sys, tempfile
+import argparse, os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
@@ -70,10 +70,10 @@ def time_cells(a):
             for (encoder, preset), runs in fps.items():
                 line = c.emit(SUITE, {"kind": "time", "cell": f"{encoder}-native", "encoder": encoder,
                                       "runtime": "native", "threads": 1, "clip": clip, "frames": c.FRAMES,
-                                      "preset": preset, "crf": ref[(encoder, preset)]["crf"], "fps_runs": runs,
-                                      "fps": statistics.median(runs), "same_stream_as_sweep": same[(encoder, preset)],
+                                      "preset": preset, "crf": ref[(encoder, preset)]["crf"], **c.speeds(runs),
+                                      "same_stream_as_sweep": same[(encoder, preset)],
                                       "load1": loads[(encoder, preset)], "load1_after": c.load1()})
-                print(f"{encoder:6} {clip[:12]:12} {preset:9} {line['fps']:8.2f} fps  same "
+                print(f"{encoder:6} {clip[:12]:12} {preset:9} {line['wall_fps']:8.2f} fps wall {line['fps']:8.2f} self  same "
                       f"{line['same_stream_as_sweep']}", flush=True)
 
 

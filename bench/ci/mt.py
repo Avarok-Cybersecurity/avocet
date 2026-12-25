@@ -17,7 +17,7 @@ sweep's. x264's frame threads change its stream slightly, so a differing x264 st
 once (one libvmaf pass) and the report moves it to the target bitrate (bench/ci/quality.py).
 """
 
-import argparse, os, statistics, sys, tempfile
+import argparse, os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
@@ -58,13 +58,13 @@ def main():
                 line = c.emit(SUITE, {
                     "kind": "time", "cell": f"{encoder}-native-t{t}", "encoder": encoder, "runtime": "native",
                     "threads": t, "cores": os.cpu_count(), "clip": clip, "frames": c.FRAMES, "preset": preset,
-                    "crf": ref[(encoder, preset)]["crf"], "fps_runs": runs, "fps": statistics.median(runs),
+                    "crf": ref[(encoder, preset)]["crf"], **c.speeds(runs),
                     "bytes": s["bytes"], "sha256": s["sha256"], "kbps": s["kbps"],
                     "same_stream_as_sweep": s["sha256"] == ref[(encoder, preset)]["sha256"],
                     "same_stream_every_round": s["same_every_round"],
                     **({"quality": s["quality"]} if "quality" in s else {}),
                     "load1": loads[(t, (encoder, preset))], "load1_after": c.load1()})
-                print(f"{encoder:6} t={t!s:4} {clip[:12]:12} {preset:9} {line['fps']:8.2f} fps  same as 1t "
+                print(f"{encoder:6} t={t!s:4} {clip[:12]:12} {preset:9} {line['wall_fps']:8.2f} fps wall {line['fps']:8.2f} self  same as 1t "
                       f"{line['same_stream_as_sweep']}", flush=True)
 
 

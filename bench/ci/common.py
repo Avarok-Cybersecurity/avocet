@@ -9,7 +9,7 @@ Environment (all required where used; nothing is defaulted):
 Lines go to bench/results/ci-<suite>-<runner>.jsonl (BENCH_RESULTS names another directory).
 """
 
-import hashlib, json, os, re, subprocess, sys
+import hashlib, json, os, re, statistics, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from wp9 import DRIVER, ROOT, quality, sh, y4m_info  # noqa: E402,F401
@@ -67,20 +67,33 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+def timed(cmd, frames, env=None):
+    """Runs one encoder process; (its output, fps by the same external wall clock for every encoder:
+    process start to exit, the input already in memory, design 22.2)."""
+    t0 = time.perf_counter()
+    p = subprocess.run(cmd, check=True, capture_output=True, text=True, env=env)
+    return p, frames / (time.perf_counter() - t0)
+
+
 def x264(path, preset, crf, threads, stream, frames=FRAMES):
-    """x264's own fps (its y4m read included, design 5.3); threads: an int or "auto"."""
-    err = subprocess.run(["x264", "--preset", preset, "--threads", str(threads), "--crf", f"{crf:.3f}",
-                          "--frames", str(frames), "-o", stream, path], check=True, capture_output=True,
-                         text=True).stderr
-    return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", err).group(1))
+    """(x264's self-reported fps, its y4m read included; wall-clock fps); threads: an int or "auto"."""
+    p, wall = timed(["x264", "--preset", preset, "--threads", str(threads), "--crf", f"{crf:.3f}",
+                     "--frames", str(frames), "-o", stream, path], frames)
+    return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall
 
 
 def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES):
-    """The bench driver's fps (encode loop only, frames preloaded); threads: an int or "auto"."""
+    """(the bench driver's fps, encode loop only over preloaded frames; wall-clock fps)."""
     env = dict(os.environ, AVOCET_THREADS=str(threads))
-    out = subprocess.run([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *extra], check=True,
-                         capture_output=True, text=True, env=env).stdout
-    return json.loads(out)["fps"]
+    p, wall = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *extra], frames, env)
+    return json.loads(p.stdout)["fps"], wall
+
+
+def speeds(runs):
+    """A cell's figures from its runs of (self-reported fps, wall-clock fps)."""
+    own, wall = [r[0] for r in runs], [r[1] for r in runs]
+    return {"fps_runs": own, "fps": statistics.median(own), "wall_fps_runs": [round(w, 3) for w in wall],
+            "wall_fps": statistics.median(wall)}
 
 
 def encode(encoder, *args, **kw):

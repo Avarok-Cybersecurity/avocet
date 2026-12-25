@@ -89,9 +89,24 @@ runs:
 
     - name: Fetch and check the clips
       shell: bash
+      run: python3 bench/ci/fetch_clips.py clips
+
+    # Both encoders read the same y4m from RAM, so neither pays for storage (design 22.3).
+    - name: Put the clips in RAM
+      shell: bash
       run: |
-        python3 bench/ci/fetch_clips.py clips
-        echo "BENCH_CLIPS=$GITHUB_WORKSPACE/clips" >> "$GITHUB_ENV"
+        if [ "$RUNNER_OS" = Linux ]; then
+          dir=/dev/shm/bench-clips
+          mkdir -p "$dir"
+          echo "BENCH_INPUT=tmpfs (/dev/shm)" >> "$GITHUB_ENV"
+        else
+          dev=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume HFS+ benchram "$dev" >/dev/null
+          dir=/Volumes/benchram
+          echo "BENCH_INPUT=RAM disk (hdiutil ram://, 2 GiB, HFS+)" >> "$GITHUB_ENV"
+        fi
+        cp clips/*.y4m "$dir/"
+        echo "BENCH_CLIPS=$dir" >> "$GITHUB_ENV"
 
     - name: Record the environment
       shell: bash

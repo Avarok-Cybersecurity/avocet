@@ -6,7 +6,7 @@
   bench/ci/env.py unavailable <suite> <reason>   (one line saying a suite cannot run here)
 """
 
-import json, os, platform, subprocess, sys
+import json, os, platform, subprocess, sys, tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
@@ -45,6 +45,19 @@ def ffmpeg_wasm():
         return "@ffmpeg/core " + json.load(f)["version"]
 
 
+def avocet_profile():
+    """The driver's release profile as built (cargo's defaults named where the profile is silent)."""
+    with open(os.path.join(c.ROOT, "bench/drivers/avocet/Cargo.toml"), "rb") as f:
+        prof = tomllib.load(f)["profile"]["release"]
+    return {"opt-level": prof.get("opt-level", "3 (cargo release default)"), "lto": prof.get("lto"),
+            "codegen-units": prof.get("codegen-units"), "panic": prof.get("panic")}
+
+
+def target_features():
+    cfg = out(["rustc", "--print", "cfg"])
+    return ",".join(l.split('"')[1] for l in cfg.splitlines() if l.startswith("target_feature="))
+
+
 def record(path):
     wasm_pkg = os.path.join(c.ROOT, "crates/avocet-wasm")
     with open(os.path.join(wasm_pkg, "package.json")) as f:
@@ -55,6 +68,11 @@ def record(path):
         "runner_image": f"{os.environ.get('ImageOS', '?')} {os.environ.get('ImageVersion', '?')}",
         "rustc": out(["rustc", "--version"]),
         "avocet_build": c.need("BENCH_BUILD"),
+        "avocet_profile": avocet_profile(),
+        "avocet_target_features": target_features(),
+        "input": c.need("BENCH_INPUT"),
+        "timing": "both encoders: one external wall clock per process (start to exit), input in RAM; "
+                  "also each encoder's own figure (x264 self-reported, avocet encode loop)",
         "avocet_git": out(["git", "-C", c.ROOT, "rev-parse", "HEAD"]),
         "x264": out(["x264", "--version"]).splitlines()[0],
         "x264_build": " ".join(out(["x264", "--version"]).splitlines()[1:]),

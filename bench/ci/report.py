@@ -40,23 +40,29 @@ def suite_table(name, label, sweep, times, problems, cells):
     if not times:
         return [f"### {name}\n", "not run\n"], {}
     rows = [f"### {name}\n", "| clip | context | avocet preset | kbit/s | PSNR-Y | VMAF | avocet fps | "
-            "x264 fps at equal quality | binds | x264 rate drift (max over its curve) | ratio | bar |",
-            "|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|"]
+            "x264 fps at equal quality | binds | x264 rate drift (max over its curve) | ratio | bar | "
+            "ratio, self-reported fps (old) |",
+            "|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|---:|"]
     best = {}
     last = {(t["encoder"], t["clip"], t["preset"], t["runtime"], t["threads"]): t for t in times}
     for clip in c.TARGETS:
         target = c.TARGETS[clip]
         for runtime, threads in contexts(times):
-            curve, drift = [], 0.0
+            xs, drift = [], 0.0
             for preset in c.X264_PRESETS:
                 t = last.get(("x264", clip, preset, runtime, threads))
                 if t is None:
                     break
                 xq, d = q.x264_quality(sweep, clip, preset, target, t)
-                curve.append((xq, t["fps"]))
+                xs.append((xq, t))
                 drift = d if abs(d) > abs(drift) else drift
-            if len(curve) < len(c.X264_PRESETS):
+            if len(xs) < len(c.X264_PRESETS):
                 continue
+            # Native cells carry both clocks: the same external wall clock for both encoders (the
+            # result) and each encoder's own figure (the old method). wasm cells have one clock.
+            key = "wall_fps" if all("wall_fps" in t for _, t in xs) else "fps"
+            curve = [(xq, t[key]) for xq, t in xs]
+            old = [(xq, t["fps"]) for xq, t in xs]
             for preset in c.AVOCET_PRESETS:
                 a = last.get(("avocet", clip, preset, runtime, threads))
                 if a is None:
@@ -65,7 +71,9 @@ def suite_table(name, label, sweep, times, problems, cells):
                     problems.append(f"{name} {clip} avocet {preset} {runtime} t{threads}: stream differs")
                 aq = q.at_target(q.latest_three(sweep, "avocet", clip, preset), target)
                 speed, mark, binding = q.hull(aq, curve)
-                ratio = a["fps"] / speed
+                ratio = a.get(key, a["fps"]) / speed
+                old_speed, old_mark, _ = q.hull(aq, old)
+                old_cell = f"{old_mark}{a['fps'] / old_speed:.2f}x" if key == "wall_fps" else "same clock"
                 ok = q.passes(ratio, mark)
                 ctx = f"{runtime} t{threads}"
                 if isinstance(threads, int) and threads > a.get("cores", threads):
@@ -73,11 +81,12 @@ def suite_table(name, label, sweep, times, problems, cells):
                 key = (clip, f"{label} {ctx}")
                 best[key] = max(best.get(key, (0.0, "", False, "")), (ratio, mark, ok, preset),
                                 key=lambda b: (b[2], b[0]))
-                cells[(clip, preset, label, runtime, threads)] = (a["fps"], speed, ratio, mark, a.get("cores"))
+                cells[(clip, preset, label, runtime, threads)] = (a.get(key, a["fps"]), speed, ratio, mark,
+                                                                  a.get("cores"), old_cell)
                 kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
                 rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | {aq['psnr_y']:.2f} | {aq['vmaf']:.2f} | "
-                            f"{a['fps']:.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
-                            f"{mark}{ratio:.2f}x | {'yes' if ok else 'no'} |")
+                            f"{a.get(key, a['fps']):.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
+                            f"{mark}{ratio:.2f}x | {'yes' if ok else 'no'} | {old_cell} |")
     return rows + [""], best
 
 
@@ -124,7 +133,10 @@ BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 8), 
 def baseline_table(cells_by_runner):
     """One row per clip, avocet preset and runner: avocet against x264 at equal quality in each column."""
     out = ["## Baseline: avocet against x264 at equal quality (hull-matched, same runner, same job, interleaved)\n",
-           "Each cell: hull ratio (avocet fps vs the x264 fps at avocet's quality). Native columns come from the mt "
+           "Each cell: hull ratio (avocet fps vs the x264 fps at avocet's quality), both encoders timed by the same "
+           "external wall clock with the input in RAM; \"old\" is the ratio from each encoder's own figure (x264's "
+           "self-reported fps against avocet's encode-loop fps), kept for comparison with earlier chapters. "
+           "Native columns come from the mt "
            "suite (both encoders at the same thread count; auto is each encoder's own choice, a reference); wasm is "
            "single-threaded (multi-thread wasm: not available). A thread count above the runner's vCPUs "
            "oversubscribes it: 8 threads on ubuntu-24.04 (4 vCPU) and 4 or 8 on macos-15 (3 vCPU) are marked *.\n",
@@ -139,9 +151,10 @@ def baseline_table(cells_by_runner):
                     if v is None:
                         row.append("—")
                         continue
-                    afps, xfps, ratio, mark, cores = v
+                    afps, xfps, ratio, mark, cores, old = v
                     star = "*" if isinstance(threads, int) and cores and threads > cores else ""
-                    row.append(f"{mark}{ratio:.2f}x{star} ({afps:.0f} vs {xfps:.0f})")
+                    was = f"; old {old}" if old != "same clock" else ""
+                    row.append(f"{mark}{ratio:.2f}x{star} ({afps:.0f} vs {xfps:.0f}{was})")
                 if any(r != "—" for r in row):
                     out.append(f"| {clip} | {preset} | {runner} | " + " | ".join(row) + " |")
     return out + [""]
