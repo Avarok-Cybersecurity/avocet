@@ -1,0 +1,143 @@
+"""Shared pieces of the GitHub-hosted benchmark suites (bench/ci/*.py, docs/design/22-ci-bench.md).
+
+Environment (all required where used; nothing is defaulted):
+  BENCH_RUNNER  the runner label (e.g. ubuntu-24.04); names the result files
+  BENCH_ENV     the JSON file bench/ci/env.py wrote; merged into every line
+  BENCH_CLIPS   the directory of 120-frame cuts (<clip>_<frames>.y4m, bench/ci/fetch_clips.py)
+  WP9_DRIVER    optional: another avocet bench driver (bench/wp9.py's meaning)
+
+Lines go to bench/results/ci-<suite>-<runner>.jsonl (BENCH_RESULTS names another directory).
+"""
+
+import hashlib, json, os, re, statistics, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from wp9 import DRIVER, ROOT, quality, sh, y4m_info  # noqa: E402,F401
+from wp9r3_hull import STEP, TARGETS, kbps_of  # noqa: E402,F401
+from wp9r3_report import ORDER  # noqa: E402,F401
+
+FRAMES = 120
+AVOCET_PRESETS = ["ultrafast", "superfast", "veryfast"]
+X264_PRESETS = ["ultrafast", "superfast", "veryfast", "faster"]
+
+
+def need(name):
+    value = os.environ.get(name)
+    if not value:
+        sys.exit(f"{name} is not set")
+    return value
+
+
+def results_dir():
+    return os.environ.get("BENCH_RESULTS") or os.path.join(ROOT, "bench/results")
+
+
+def result_path(suite, runner=None):
+    return os.path.join(results_dir(), f"ci-{suite}-{runner or need('BENCH_RUNNER')}.jsonl")
+
+
+def clip_path(clip, frames=FRAMES):
+    return os.path.join(need("BENCH_CLIPS"), f"{clip}_{frames}.y4m")
+
+
+def load1():
+    return round(os.getloadavg()[0], 2)
+
+
+def emit(suite, line):
+    with open(need("BENCH_ENV")) as f:
+        env = json.load(f)
+    line = {"schema": "ci-bench-1", "suite": suite, "runner": need("BENCH_RUNNER"), **line, "env": env}
+    os.makedirs(results_dir(), exist_ok=True)
+    with open(result_path(suite), "a") as f:
+        f.write(json.dumps(line) + "\n")
+    return line
+
+
+def read(suite, runner=None):
+    path = result_path(suite, runner)
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return [json.loads(l) for l in f if l.strip()]
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def timed(cmd, frames, env=None):
+    """Runs one encoder process; (its output, fps by the same external wall clock for every encoder:
+    process start to exit, the input already in memory, design 22.2)."""
+    t0 = time.perf_counter()
+    p = subprocess.run(cmd, check=True, capture_output=True, text=True, env=env)
+    return p, frames / (time.perf_counter() - t0)
+
+
+def x264(path, preset, crf, threads, stream, frames=FRAMES):
+    """(x264's self-reported fps, its y4m read included; wall-clock fps); threads: an int or "auto"."""
+    p, wall = timed(["x264", "--preset", preset, "--threads", str(threads), "--crf", f"{crf:.3f}",
+                     "--frames", str(frames), "-o", stream, path], frames)
+    return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall
+
+
+def avocet(path, preset, crf, threads, stream, *extra, frames=FRAMES):
+    """(the bench driver's fps, encode loop only over preloaded frames; wall-clock fps)."""
+    env = dict(os.environ, AVOCET_THREADS=str(threads))
+    p, wall = timed([DRIVER, path, str(frames), preset, f"crf{crf:.3f}", stream, *extra], frames, env)
+    return json.loads(p.stdout)["fps"], wall
+
+
+def speeds(runs):
+    """A cell's figures from its runs of (self-reported fps, wall-clock fps)."""
+    own, wall = [r[0] for r in runs], [r[1] for r in runs]
+    return {"fps_runs": own, "fps": statistics.median(own), "wall_fps_runs": [round(w, 3) for w in wall],
+            "wall_fps": statistics.median(wall)}
+
+
+def encode(encoder, *args, **kw):
+    return (x264 if encoder == "x264" else avocet)(*args, **kw)
+
+
+def warm_up(path, ref, stream):
+    """One discarded encode per encoder before a clip's rounds, so neither pays for a cold binary
+    or a cold clip in its first timed cell. ref: {(encoder, preset): sweep point}."""
+    for encoder in ("avocet", "x264"):
+        preset = next(p for e, p in ref if e == encoder)
+        encode(encoder, path, preset, ref[(encoder, preset)]["crf"], 1, stream)
+
+
+def matched(sweep, encoder, clip, preset):
+    """The latest sweep's matched point (the CRF on the target bitrate) for a cell."""
+    pts = [p for p in sweep if p.get("kind") == "point" and p["encoder"] == encoder and p["clip"] == clip
+           and p["preset"] == preset and p["matched"]]
+    if not pts:
+        sys.exit(f"no sweep point for {encoder} {clip} {preset}")
+    return pts[-1]
+
+
+def presets_of(encoder):
+    return AVOCET_PRESETS if encoder == "avocet" else X264_PRESETS
+
+
+def interleaved_cells():
+    """avocet and x264 alternating, fastest presets first: one round visits each cell once."""
+    cells = []
+    for i, preset in enumerate(X264_PRESETS):
+        if i < len(AVOCET_PRESETS):
+            cells.append(("avocet", preset))
+        cells.append(("x264", preset))
+    return cells
+
+
+def args_with_clips(parser):
+    parser.add_argument("--clips", default=",".join(TARGETS))
+    parser.add_argument("--rounds", type=int, help="required by every timing command")
+    return parser
+
+
+def rounds(a):
+    if not a.rounds or a.rounds < 1:
+        sys.exit("--rounds N (N >= 1) is required")
+    return a.rounds

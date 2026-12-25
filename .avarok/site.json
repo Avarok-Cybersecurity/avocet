@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "7dad772049aa6f81827965cb34dffcced9cee109",
+  "generated_from": "3897fe3a9e3aa485737d7224688d01f48d8fd722",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -81,6 +81,34 @@
       "name": "figtrim",
       "site": "https://figtrim.avarok.net",
       "tagline": "short float formatting"
+    },
+    {
+      "headline": "37.0× faster than ansi2html 1.9.5 on a 1 MB coloured log, one thread, with identical output",
+      "id": "hueline",
+      "name": "hueline",
+      "site": "https://hueline.avarok.net",
+      "tagline": "ANSI to HTML"
+    },
+    {
+      "headline": "13.7× faster than portion 2.6.4 on 2,000 incremental unions, with identical results",
+      "id": "spanwise",
+      "name": "spanwise",
+      "site": "https://spanwise.avarok.net",
+      "tagline": "intervals for Python"
+    },
+    {
+      "headline": "70.0× faster than pyte 0.8.2 on a 1 MB terminal recording, ending in the same screen",
+      "id": "vtgrid",
+      "name": "vtgrid",
+      "site": "https://vtgrid.avarok.net",
+      "tagline": "terminal screen for Python"
+    },
+    {
+      "headline": "84.6× faster than geohash2 1.1 at encoding a point, with identical strings",
+      "id": "geocrumb",
+      "name": "geocrumb",
+      "site": "https://geocrumb.avarok.net",
+      "tagline": "geohashes for Python"
     },
     {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",

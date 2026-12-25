@@ -1,0 +1,115 @@
+name: bench setup
+description: >-
+  Tools, builds and clips for one benchmark job (docs/design/22-ci-bench.md): x264 and an
+  FFmpeg with libvmaf, the avocet bench driver in release, Node with Playwright's Chromium,
+  optionally the wasm package and ffmpeg.wasm's core, the 120-frame clips (cached, checked),
+  and the environment record every result line carries.
+inputs:
+  wasm:
+    description: "true: also build avocet's wasm package and install @ffmpeg/core"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: x264 and FFmpeg with libvmaf
+      shell: bash
+      run: bench/ci/install-tools.sh
+
+    - name: Rust toolchain from rust-toolchain.toml
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustc --version
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: |
+          bench/drivers/avocet -> target
+          . -> target
+        key: bench-wasm-${{ inputs.wasm }}
+
+    # Release, the driver's own profile (lto fat, codegen-units 1). No RUSTFLAGS: the target's
+    # default features, SIMD chosen at run time (AVX2/SSE4.1 detected on x86_64, NEON on aarch64).
+    - name: Build the avocet bench driver
+      shell: bash
+      run: |
+        cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+        echo "BENCH_BUILD=release (driver profile: lto fat, codegen-units 1); RUSTFLAGS unset; SIMD by run-time detection (AVOCET_SIMD unset)" >> "$GITHUB_ENV"
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "22"
+
+    - name: Playwright and its Chromium (the wasm package's pinned version)
+      shell: bash
+      working-directory: crates/avocet-wasm
+      run: |
+        npm ci
+        if [ "$RUNNER_OS" = Linux ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
+
+    - name: wasm-bindgen and wasm-tools versions
+      if: inputs.wasm == 'true'
+      id: wasmtools
+      shell: bash
+      run: |
+        echo "bindgen=$(sed -n 's/^wasm-bindgen = { version = "=\([0-9.]*\)".*/\1/p' crates/avocet-wasm/Cargo.toml)" >> "$GITHUB_OUTPUT"
+        echo "tools=1.264.0" >> "$GITHUB_OUTPUT"
+
+    - name: Cache wasm-bindgen and wasm-tools
+      if: inputs.wasm == 'true'
+      id: wasmcache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/bin/wasm-bindgen
+          ~/.cargo/bin/wasm-tools
+        key: wasm-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.wasmtools.outputs.bindgen }}-${{ steps.wasmtools.outputs.tools }}
+
+    - name: Install wasm-bindgen and wasm-tools
+      if: inputs.wasm == 'true' && steps.wasmcache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        cargo install wasm-bindgen-cli --version "${{ steps.wasmtools.outputs.bindgen }}" --locked
+        cargo install wasm-tools --version "${{ steps.wasmtools.outputs.tools }}" --locked
+
+    - name: Build the wasm package and install ffmpeg.wasm's core (pinned, integrity-checked)
+      if: inputs.wasm == 'true'
+      shell: bash
+      run: |
+        rustup target add wasm32-unknown-unknown
+        (cd crates/avocet-wasm && npm run build)
+        (cd bench/ci/ffcore && npm ci --ignore-scripts)
+        echo "FFMPEG_CORE_DIR=$GITHUB_WORKSPACE/bench/ci/ffcore/node_modules/@ffmpeg/core/dist/umd" >> "$GITHUB_ENV"
+
+    - name: Cache the clips
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: clips
+        key: clips-120-${{ hashFiles('bench/ci/clips.sha256') }}
+
+    - name: Fetch and check the clips
+      shell: bash
+      run: python3 bench/ci/fetch_clips.py clips
+
+    # Both encoders read the same y4m from RAM, so neither pays for storage (design 22.3).
+    - name: Put the clips in RAM
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Linux ]; then
+          dir=/dev/shm/bench-clips
+          mkdir -p "$dir"
+          echo "BENCH_INPUT=tmpfs (/dev/shm)" >> "$GITHUB_ENV"
+        else
+          dev=$(hdiutil attach -nomount ram://4194304 | tr -d '[:space:]')
+          diskutil erasevolume HFS+ benchram "$dev" >/dev/null
+          dir=/Volumes/benchram
+          echo "BENCH_INPUT=RAM disk (hdiutil ram://, 2 GiB, HFS+)" >> "$GITHUB_ENV"
+        fi
+        cp clips/*.y4m "$dir/"
+        echo "BENCH_CLIPS=$dir" >> "$GITHUB_ENV"
+
+    - name: Record the environment
+      shell: bash
+      run: |
+        echo "BENCH_ENV=$RUNNER_TEMP/bench-env.json" >> "$GITHUB_ENV"
+        python3 bench/ci/env.py record "$RUNNER_TEMP/bench-env.json"
