@@ -121,7 +121,7 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 | Tool | Where it comes from |
 |---|---|
 | x264 | Ubuntu 24.04's `x264` package / Homebrew's `x264` (version recorded) |
-| FFmpeg with libvmaf | Ubuntu's `ffmpeg` if it has libvmaf, otherwise the static FFmpeg 6.0.1 build from johnvansickle.com (SHA-256 pinned in `bench/ci/install-tools.sh`); Homebrew's `ffmpeg` on macOS. The source is recorded |
+| FFmpeg with libvmaf and xpsnr | Linux: a static FFmpeg n9.1 build from BtbN FFmpeg-Builds (a month-end autobuild, which that project keeps; URL and SHA-256 pinned in `bench/ci/install-tools.sh`), since Ubuntu's `ffmpeg` has no libvmaf; macOS: Homebrew's `ffmpeg` (9.1 at the time of writing). Both filters are checked before anything runs; the version and source are recorded |
 | ffmpeg.wasm | `@ffmpeg/core` 0.13.0 from npm, locked with its integrity hash (`bench/ci/ffcore/package-lock.json`); run as a black box |
 | Chromium | Playwright 1.59.1's, as pinned by the wasm package |
 | Node | 22 (the version is recorded) |
