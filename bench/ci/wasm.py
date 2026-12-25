@@ -38,10 +38,12 @@ def main():
     p.add_argument("runtime", choices=["node", "chromium"])
     a = c.args_with_clips(p).parse_args()
     c.need("FFMPEG_CORE_DIR")
+    if c.mode() != "default":
+        sys.exit("hull-wasm runs in the default mode only: avocet's wasm package has no AQ or tune option")
     sweep = c.read("hull-1t")
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "w.264")
-        for clip in a.clips.split(","):
+        for clip in c.selected(a, wasm=True):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             cells = c.interleaved_cells()
@@ -59,7 +61,7 @@ def main():
                         first[cell] = {"runtime_name": r["runtime"], "bytes": r["bytes"], "sha256": digest,
                                        "kbps": c.kbps_of(r["bytes"], c.FRAMES, clip_fps)}
                         if cell[0] == "x264" and digest != ref[cell]["sha256"]:
-                            first[cell]["quality"] = c.quality(out, path, c.FRAMES, tmp)
+                            first[cell]["quality"] = c.score(out, path, tmp)
                     first[cell]["same_every_round"] = first[cell].get("same_every_round", True) and \
                         digest == first[cell]["sha256"]
             for (encoder, preset), runs in fps.items():

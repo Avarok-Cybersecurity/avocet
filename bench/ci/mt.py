@@ -33,7 +33,7 @@ def main():
     cells = c.interleaved_cells()
     with tempfile.TemporaryDirectory() as tmp:
         stream = os.path.join(tmp, "m.264")
-        for clip in a.clips.split(","):
+        for clip in c.selected(a):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             ref = {cell: c.matched(sweep, cell[0], clip, cell[1]) for cell in cells}
@@ -52,7 +52,7 @@ def main():
                         seen[k] = {"sha256": digest, "bytes": size, "kbps": c.kbps_of(size, c.FRAMES, clip_fps),
                                    "same_every_round": True}
                         if encoder == "x264" and digest != ref[(encoder, preset)]["sha256"]:
-                            seen[k]["quality"] = c.quality(stream, path, c.FRAMES, tmp)
+                            seen[k]["quality"] = c.score(stream, path, tmp)
                     seen[k]["same_every_round"] &= digest == seen[k]["sha256"]
             for (t, (encoder, preset)), runs in fps.items():
                 s = seen[(t, (encoder, preset))]

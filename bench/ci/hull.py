@@ -19,7 +19,6 @@ import argparse, os, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 from wp9 import bitexact  # noqa: E402
-from wp9r3_hull import bisect  # noqa: E402
 
 SUITE = "hull-1t"
 
@@ -33,14 +32,14 @@ def sweep(a):
             target = c.TARGETS[clip]
             for encoder in ("x264", "avocet"):
                 for preset in c.presets_of(encoder):
-                    crf = bisect(encoder, path, c.FRAMES, preset, target, stream, clip_fps)
+                    crf = c.bisect(encoder, path, preset, target, stream, clip_fps)
                     for d in (-c.STEP, 0.0, c.STEP):
                         c.encode(encoder, path, preset, crf + d, 1, stream)
                         size = os.path.getsize(stream)
                         line = {"kind": "point", "encoder": encoder, "clip": clip, "frames": c.FRAMES,
                                 "preset": preset, "crf": round(crf + d, 3), "matched": d == 0.0, "bytes": size,
                                 "sha256": c.sha256(stream), "kbps": c.kbps_of(size, c.FRAMES, clip_fps),
-                                "target_kbps": target, **c.quality(stream, path, c.FRAMES, tmp)}
+                                "target_kbps": target, **c.score(stream, path, tmp)}
                         if encoder == "avocet" and d == 0.0:
                             recon = os.path.join(tmp, "r.yuv")
                             c.avocet(path, preset, crf, 1, stream, "--recon", recon)
@@ -82,7 +81,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("cmd", choices=["sweep", "time"])
     a = c.args_with_clips(p).parse_args()
-    a.clips = a.clips.split(",")
+    a.clips = c.selected(a)
     (sweep if a.cmd == "sweep" else time_cells)(a)
 
 

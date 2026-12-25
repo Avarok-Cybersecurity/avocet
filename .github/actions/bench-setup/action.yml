@@ -8,6 +8,9 @@ inputs:
   wasm:
     description: "true: also build avocet's wasm package and install @ffmpeg/core"
     required: true
+  group:
+    description: "The clip group of this job (bench/ci/clips.json); with CLIPS, which clips are fetched"
+    required: true
 runs:
   using: composite
   steps:
@@ -85,11 +88,13 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: clips
-        key: clips-120-${{ hashFiles('bench/ci/clips.sha256') }}
+        key: clips-120-${{ inputs.group }}-${{ hashFiles('bench/ci/clips.json') }}-${{ env.CLIPS }}
 
     - name: Fetch and check the clips
       shell: bash
-      run: python3 bench/ci/fetch_clips.py clips
+      env:
+        GROUP: ${{ inputs.group }}
+      run: python3 bench/ci/fetch_clips.py clips --group "$GROUP" --clips "$CLIPS"
 
     # Both encoders read the same y4m from RAM, so neither pays for storage (design 22.3).
     - name: Put the clips in RAM

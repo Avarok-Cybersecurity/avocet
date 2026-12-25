@@ -79,6 +79,9 @@ def record(path):
         "ffmpeg": out(["ffmpeg", "-hide_banner", "-version"]).splitlines()[0],
         "ffmpeg_source": c.need("FFMPEG_SOURCE"),
         "ffmpeg_has_libvmaf": "--enable-libvmaf" in ffmpeg_cfg,
+        "ffmpeg_configure": " ".join(l.strip() for l in ffmpeg_cfg.splitlines() if l.strip().startswith("--")),
+        "x264_mode_options": {m: v["x264"] for m, v in c.MODES.items()},
+        "avocet_mode_options": {m: v["avocet"] for m, v in c.MODES.items()},
         "node": out(["node", "--version"]),
         "playwright": playwright,
         "chromium": out(["node", "-e", CHROMIUM], cwd=wasm_pkg),
@@ -96,7 +99,7 @@ def record(path):
 def main():
     if sys.argv[1:2] == ["record"] and len(sys.argv) == 3:
         record(sys.argv[2])
-    elif sys.argv[1:2] == ["unavailable"] and len(sys.argv) == 4:
+    elif sys.argv[1:2] == ["unavailable"] and len(sys.argv) == 4:  # BENCH_MODE names the mode
         c.emit(sys.argv[2], {"kind": "unavailable", "reason": sys.argv[3]})
     else:
         sys.exit(__doc__)
