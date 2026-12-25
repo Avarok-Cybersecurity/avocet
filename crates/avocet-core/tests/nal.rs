@@ -35,7 +35,65 @@ fn rbsp() -> impl Strategy<Value = Vec<u8>> {
     })
 }
 
+/// Emulation prevention as 7.4.1 states it, byte by byte.
+fn reference_nal(ref_idc: u8, nal_type: NalUnitType, rbsp: &[u8]) -> Vec<u8> {
+    let mut out = vec![(ref_idc << 5) | nal_type as u8];
+    let mut zeros = 0u32;
+    for &b in rbsp {
+        if zeros >= 2 && b <= 3 {
+            out.push(3);
+            zeros = 0;
+        }
+        out.push(b);
+        zeros = if b == 0 { zeros + 1 } else { 0 };
+    }
+    if rbsp.last() == Some(&0) {
+        out.push(3);
+    }
+    out
+}
+
+/// Bytes with runs of zeros at every distance from the last one, ending in any byte.
+fn sparse() -> impl Strategy<Value = Vec<u8>> {
+    let run = (0usize..20, any::<u8>(), 0usize..6, 0u8..6).prop_map(|(n, fill, zeros, end)| {
+        let mut v = vec![fill; n];
+        v.resize(n + zeros, 0);
+        v.push(end);
+        v
+    });
+    prop::collection::vec(run, 0..12).prop_map(|v| v.concat())
+}
+
 proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4000))]
+
+    /// The pass over the finished RBSP gives the byte-by-byte rule's NAL unit, whatever is
+    /// already in the buffer, for dense and for sparse zeros.
+    #[test]
+    fn write_nal_matches_the_byte_rule(
+        payload in prop_oneof![sparse(), prop::collection::vec(0u8..5, 0..40), rbsp()],
+        before in prop::collection::vec(0u8..2, 0..3),
+    ) {
+        let mut nal = before.clone();
+        write_nal(&mut nal, 2, NalUnitType::NonIdrSlice, &payload);
+        prop_assert_eq!(&nal[..before.len()], &before[..]);
+        prop_assert_eq!(&nal[before.len()..], &reference_nal(2, NalUnitType::NonIdrSlice, &payload)[..]);
+    }
+
+    /// Stuffing a finished NAL unit gives the unit whose RBSP ends in the cabac_zero_words.
+    #[test]
+    fn zero_words_after_the_fact(payload in rbsp(), words in 0usize..5) {
+        let mut got = NalBuffer::new();
+        got.push(0, NalUnitType::Aud, &[0x10], true);
+        got.push(2, NalUnitType::NonIdrSlice, &payload, false);
+        got.append_zero_words(words);
+        let mut stuffed = payload.clone();
+        stuffed.resize(payload.len() + 2 * words, 0);
+        let last = got.spans()[1];
+        prop_assert_eq!(&got.bytes()[last.offset + 3..], &reference_nal(2, NalUnitType::NonIdrSlice, &stuffed)[..]);
+        prop_assert_eq!(last.offset + last.len, got.bytes().len());
+    }
+
     #[test]
     fn epb_never_emits_start_code(payload in rbsp()) {
         let mut nal = Vec::new();

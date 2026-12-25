@@ -13,7 +13,6 @@ use super::stats::FrameSummary;
 use super::task::FrameTask;
 use crate::analysis::weights::search_copy;
 use crate::analysis::{AnalysisParams, InterParams, MbDecision, aq};
-use crate::bitstream::nal::write_nal;
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::entropy::cabac::stuffing::cabac_zero_words;
 use crate::entropy::cavlc::MAX_LEVEL;
@@ -183,11 +182,11 @@ impl Context {
     }
 
     /// The access unit of `task` from its coded slices (address order) and its records: the
-    /// AUD, the parameter sets and SEI before an IDR picture, the CABAC stuffing, the slices.
+    /// AUD, the parameter sets and SEI before an IDR picture, the slices, the CABAC stuffing.
     pub fn assemble(
         &self,
         task: &FrameTask,
-        mut coded: Vec<CodedSlice>,
+        coded: Vec<CodedSlice>,
         decisions: &[MbDecision],
     ) -> (NalBuffer, FrameSummary) {
         use super::core::FrameKind;
@@ -212,27 +211,19 @@ impl Context {
             SliceType::I | SliceType::P { .. } => (NalUnitType::NonIdrSlice, 2),
             SliceType::B { .. } => (NalUnitType::NonIdrSlice, 0),
         };
-        if matches!(self.params.entropy, Entropy::Cabac { .. }) {
-            stuff(&mut coded, self.geo.mb_count(), nal_type, ref_idc);
-        }
+        // Start codes are not part of the NAL units whose bytes the CABAC bound counts.
+        let mut nal_bytes = 0;
         for c in &coded {
             // The first NAL unit of an access unit takes the 4-byte start code (B.1.2).
-            nals.push(ref_idc, nal_type, &c.rbsp, nals.is_empty());
+            let first = nals.is_empty();
+            nals.push(ref_idc, nal_type, &c.rbsp, first);
+            let framed = nals.spans().last().expect("just pushed").len;
+            nal_bytes += framed - if first { 4 } else { 3 };
+        }
+        if matches!(self.params.entropy, Entropy::Cabac { .. }) {
+            let bins = coded.iter().map(|c| c.bins).sum();
+            nals.append_zero_words(cabac_zero_words(bins, self.geo.mb_count(), nal_bytes));
         }
         (nals, FrameSummary::of(decisions))
     }
-}
-
-/// Appends the picture's cabac_zero_words (9.3.4.6) to its last slice.
-fn stuff(coded: &mut [CodedSlice], mbs: usize, nal_type: NalUnitType, ref_idc: u8) {
-    let nal_bytes = |rbsp: &[u8]| {
-        let mut nal = Vec::new();
-        write_nal(&mut nal, ref_idc, nal_type, rbsp);
-        nal.len()
-    };
-    let bins = coded.iter().map(|c| c.bins).sum();
-    let bytes = coded.iter().map(|c| nal_bytes(&c.rbsp)).sum();
-    let words = cabac_zero_words(bins, mbs, bytes);
-    let last = &mut coded.last_mut().expect("a picture has a slice").rbsp;
-    last.resize(last.len() + 2 * words, 0);
 }
