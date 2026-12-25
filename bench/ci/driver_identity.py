@@ -22,8 +22,8 @@ CRF = 26.0
 
 
 def run(driver, path, preset, threads, stream, *extra):
-    p, wall = c.timed([driver, path, str(c.FRAMES), preset, f"crf{CRF:.3f}", stream, *extra], c.FRAMES,
-                      dict(os.environ, AVOCET_THREADS=str(threads)))
+    p, wall, _ = c.timed([driver, path, str(c.FRAMES), preset, f"crf{CRF:.3f}", stream, *extra], c.FRAMES,
+                         dict(os.environ, AVOCET_THREADS=str(threads)))
     return json.loads(p.stdout)["encode_s"], c.FRAMES / wall  # (encode-loop s, process wall s)
 
 
