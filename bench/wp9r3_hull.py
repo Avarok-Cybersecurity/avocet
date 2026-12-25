@@ -83,7 +83,12 @@ def bisect(encoder, path, frames, preset, target, stream, clip_fps, encode_fn=No
         tried.append((crf, k))
         lo, hi = (crf, hi) if k > target else (lo, crf)
         crf = (lo + hi) / 2
-    raise SystemExit(f"{encoder} {preset}: no CRF within 2 % of {target}; tried (CRF, kbit/s) " +
+    # An encoder's rate can jump between neighbouring CRFs, with the target inside the jump: then
+    # the nearest rate tried is the match, up to 5 % off (quality is interpolated at the target).
+    crf, k = min(tried, key=lambda t: abs(t[1] / target - 1))
+    if abs(k / target - 1) <= 0.05:
+        return crf
+    raise SystemExit(f"{encoder} {preset}: no CRF within 5 % of {target}; tried (CRF, kbit/s) " +
                      ", ".join(f"{q:.4f}: {k:.0f}" for q, k in tried))
 
 

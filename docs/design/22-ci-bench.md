@@ -38,6 +38,10 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
   one earlier chapters used. Per clip and preset, the CRF within 2 % of the clip's target bitrate
   (bisected), then three points (CRF and CRF -/+ 3), each scored by one libvmaf pass (PSNR-Y,
   VMAF, SSIM). avocet's matched stream must decode in FFmpeg to avocet's reconstruction.
+- **The matched CRF** is within 2 % of the target bitrate. An encoder's rate can jump between
+  neighbouring CRFs with the target inside the jump (x264 veryfast with `--tune psnr` on parkrun:
+  31697 or 34156 kbit/s around 33103); then the nearest rate is used, at most 5 % off, and the
+  report lists the cell. The rule is the same for both encoders.
 - **Quality at the target** is the sweep's three points interpolated linearly in log bitrate.
 - **The hull ratio** is avocet's speed over x264's speed at avocet's quality plus the tolerance
   (0.1 dB PSNR-Y, 0.5 VMAF), interpolated along x264's preset curve; the slower of the PSNR-Y

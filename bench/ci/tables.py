@@ -125,3 +125,12 @@ def thread_cap_table(times):
             rows.append(f"| {clip} | {preset} | " + " | ".join(f"{f.get(s, 0):.1f}" for _, s in settings) +
                         f" | t{top} | {f.get('auto', 0) / f[top]:.2f} |")
     return rows + [""]
+
+
+def off_target_note(sweep):
+    """Matched points more than 2 % off the target rate: the encoder's rate jumps across it."""
+    off = {(p["encoder"], p["clip"], p["preset"]): p["kbps"] / p["target_kbps"] - 1 for p in sweep
+           if p.get("kind") == "point" and p["matched"]}
+    rows = [f"{e} {clip} {preset} {d * 100:+.1f} %" for (e, clip, preset), d in off.items() if abs(d) > 0.02]
+    return ["Timed more than 2 % off the target bitrate (the encoder's rate jumps across it; quality is still "
+            "interpolated at the target): " + ("; ".join(rows) or "none") + "\n"]
