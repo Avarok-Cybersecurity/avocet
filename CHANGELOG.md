@@ -44,6 +44,27 @@ All notable changes to this project are documented here. The format follows
   explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
+- References leave the encoder's store before each picture of a batch, not after the batch:
+  ultrafast keeps two reference pictures' storage instead of three (one fewer full and
+  half-sample set, about 4.7 MB at 720p). Streams unchanged. `CoreEncoder::reference_pictures`
+  reports the storage held.
+- `avocet`: feature `trace` (Unix): `Encoder::row_trace` and `Flush::row_trace` report the
+  thread-CPU time of each macroblock row's analysis and entropy coding, and of each picture's
+  deblocking, half-sample planes and lookahead, on one thread. Streams unchanged.
+- Bench: `bench/instr.py` (instructions per macroblock per cell, the per-step gate) and
+  `bench/memory_gate.py` (peak resident set of the CLI); the bench driver reads only the
+  frames it encodes and writes the row trace with `--features trace`.
+- Pools: source frames are converted into recycled storage (`SourceFrame::convert_into`,
+  `CoreEncoder::source_storage`/`recycle_source`), half-sample planes are computed in 16-row
+  bands with kept intermediate rows instead of a 2.1 MB plane per reference at 720p, and
+  every reference is built in spare or zeroed padded storage (`RefPicture::blank`); the
+  frame-thread driver builds its storage on its workers. Streams unchanged.
+- Record of these three steps (gates, negative controls, instructions per macroblock, peak
+  resident set): `docs/design/25-batch-a-record.md`. One-thread 720p peak RSS 44.4 → 32.2 MB.
+- `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
+  request template state that design notes written from a reading of x264's source informed
+  parts of the implementation (the macroblock pipeline and threading design); no x264 code was
+  copied, and the licence is unchanged.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

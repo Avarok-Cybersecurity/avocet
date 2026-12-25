@@ -64,6 +64,9 @@ behavioural specification it is built from: [spec/](spec/README.md).
 - **D11 Clean room.** Inputs are the behavioural spec, the ITU-T H.264 standard (V16,
   06/2026) and permissive projects' documentation. No x264, FFmpeg codec or other GPL/LGPL
   codec source is read; FFmpeg, OpenH264 and x264 binaries are used as black boxes only.
+  Design notes written from a reading of x264's source informed parts of the implementation
+  (the macroblock pipeline and threading design, chapter 23 and its parts 23a and 23b); no
+  x264 code was copied, and the licence is unchanged (NOTICE).
 - **D12 SBIO everywhere.** The CLI reads through `Read`, writes through `Write`, and keeps
   parsing, clamping and reporting in pure functions; `main` is the only place with files,
   clocks and stderr.

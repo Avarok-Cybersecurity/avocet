@@ -18,7 +18,7 @@
 use crate::pool::progress::{Aborted, Progress};
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
 use avocet_core::inter::BlockMotion;
-use avocet_core::inter::interp::half_planes_band;
+use avocet_core::inter::interp::half_planes_band_with;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -110,6 +110,8 @@ pub(crate) struct Publisher {
     chroma: usize,
     half: usize,
     done: bool,
+    /// The half-sample bands' intermediate rows, kept from band to band.
+    scratch: Vec<i16>,
 }
 
 impl Publisher {
@@ -124,6 +126,7 @@ impl Publisher {
             chroma: 0,
             half: 0,
             done: false,
+            scratch: Vec::new(),
         }
     }
 
@@ -172,12 +175,15 @@ impl Publisher {
         let s = l.luma.stride();
         let band = half.start * s..half.end * s;
         let (hh, hv, hc) = (&mut l.half_h, &mut l.half_v, &mut l.half_c);
-        half_planes_band(
+        half_planes_band_with(
             &l.luma,
             half.clone(),
-            &mut hh.data_mut()[band.clone()],
-            &mut hv.data_mut()[band.clone()],
-            &mut hc.data_mut()[band],
+            (
+                &mut hh.data_mut()[band.clone()],
+                &mut hv.data_mut()[band.clone()],
+                &mut hc.data_mut()[band],
+            ),
+            &mut self.scratch,
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
     }

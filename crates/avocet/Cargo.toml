@@ -22,6 +22,14 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 avocet-core = { version = "0.1.0", path = "../avocet-core" }
 avocet-simd = { version = "0.1.0", path = "../avocet-simd", features = ["std"] }
 
+# The row trace (`avocet::trace`, design 23a.2): thread-CPU per macroblock row and stage on the
+# one-thread driver, read through `Encoder::row_trace`. Unix only (CLOCK_THREAD_CPUTIME_ID).
+[features]
+trace = ["dep:rustix"]
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", default-features = false, features = ["time"], optional = true }
+
 # The models of the wavefront and row-progress handshakes (tests/loom_*.rs), only with
 # `--cfg loom`.
 [target.'cfg(loom)'.dev-dependencies]

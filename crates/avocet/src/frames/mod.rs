@@ -179,6 +179,7 @@ impl Frames {
                 src: &f.task.src,
                 recon,
             });
+            core.recycle_source(f.task.src);
             any = true;
         }
         self.retire(core);
