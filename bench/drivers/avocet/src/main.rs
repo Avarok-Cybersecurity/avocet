@@ -12,7 +12,7 @@
 
 use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::num::NonZeroU16;
 use std::time::Instant;
 
@@ -28,13 +28,15 @@ struct Clip {
     frames: Vec<Vec<u8>>,
 }
 
+/// Reads the header and the first `want` frames only (not the rest of the clip, whose read
+/// would add page faults, and their noise, to the instruction counts of bench/instr.py).
 fn read_y4m(path: &str, want: usize) -> Clip {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|mut f| f.read_to_end(&mut bytes))
-        .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let header_end = bytes.iter().position(|&b| b == b'\n').unwrap_or_else(|| fail("no y4m header"));
-    let header = std::str::from_utf8(&bytes[..header_end]).unwrap_or_else(|_| fail("header not utf-8"));
+    let file = std::fs::File::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let mut r = std::io::BufReader::new(file);
+    let mut line = Vec::new();
+    r.read_until(b'\n', &mut line).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let header_bytes = line.strip_suffix(b"\n").unwrap_or_else(|| fail("no y4m header"));
+    let header = std::str::from_utf8(header_bytes).unwrap_or_else(|_| fail("header not utf-8"));
     let field = |tag: char| {
         header
             .split(' ')
@@ -53,19 +55,44 @@ fn read_y4m(path: &str, want: usize) -> Clip {
         fail("only 4:2:0 clips are supported");
     }
     let size = width * height + 2 * (width / 2) * (height / 2);
-    let mut at = header_end + 1;
     let mut frames = Vec::with_capacity(want);
-    while frames.len() < want && at < bytes.len() {
-        let line_end = at + bytes[at..].iter().position(|&b| b == b'\n').unwrap_or_else(|| fail("truncated FRAME"));
-        let start = line_end + 1;
-        let frame = bytes.get(start..start + size).unwrap_or_else(|| fail("truncated frame"));
-        frames.push(frame.to_vec());
-        at = start + size;
+    while frames.len() < want {
+        line.clear();
+        if r.read_until(b'\n', &mut line).unwrap_or_else(|e| fail(&format!("{path}: {e}"))) == 0 {
+            break;
+        }
+        if !line.starts_with(b"FRAME") {
+            fail("truncated FRAME");
+        }
+        let mut frame = vec![0; size];
+        r.read_exact(&mut frame).unwrap_or_else(|_| fail("truncated frame"));
+        frames.push(frame);
     }
     if frames.len() < want {
         fail(&format!("clip has {} frames, {want} asked", frames.len()));
     }
     Clip { width, height, fps, frames }
+}
+
+/// `AVOCET_TRACE=<file.tsv>`: the row trace (design 23a.2), one line per sample: index,
+/// row (empty for whole-picture stages), stage, thread-CPU nanoseconds. Needs the `trace`
+/// feature (`cargo build --release --features trace`); one thread only.
+#[cfg(feature = "trace")]
+fn write_trace(flush: &avocet::Flush) {
+    let Ok(path) = std::env::var("AVOCET_TRACE") else { return };
+    let mut tsv = String::from("index\trow\tstage\tcpu_ns\n");
+    for s in flush.row_trace() {
+        let row = s.row.map_or(String::new(), |r| r.to_string());
+        tsv += &format!("{}\t{row}\t{}\t{}\n", s.index, s.stage.name(), s.cpu_ns);
+    }
+    std::fs::write(&path, tsv).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+}
+
+#[cfg(not(feature = "trace"))]
+fn write_trace(_: &avocet::Flush) {
+    if std::env::var_os("AVOCET_TRACE").is_some() {
+        fail("AVOCET_TRACE needs a driver built with --features trace");
+    }
 }
 
 fn preset(name: &str) -> Preset {
@@ -195,6 +222,7 @@ fn main() {
         tail.into_iter().for_each(|(pts, pic)| r.add(pts, pic.expect("kept")));
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");
     }
+    write_trace(&flush);
     std::fs::write(&args[5], &out).unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
     println!(
         "{{\"frames\":{frames},\"width\":{w},\"height\":{h},\"encode_s\":{encode_s:.6},\"fps\":{:.3},\"bytes\":{},\"clip_fps\":{:.6}}}",

@@ -59,7 +59,12 @@ fn params(bframes: u8, refs: u8, keyint: u32) -> Params {
         width: W as u32,
         height: H as u32,
     };
-    let mut p = Params::from_preset(Preset::Ultrafast, size, Fps { num: 25, den: 1 }, RateControl::Cqp { qp: 30 });
+    let mut p = Params::from_preset(
+        Preset::Ultrafast,
+        size,
+        Fps { num: 25, den: 1 },
+        RateControl::Cqp { qp: 30 },
+    );
     (p.bframes, p.refs) = (bframes, refs);
     p.keyint = Keyint::Frames(NonZeroU32::new(keyint).expect("keyint > 0"));
     p

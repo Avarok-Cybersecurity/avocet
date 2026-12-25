@@ -48,6 +48,12 @@ All notable changes to this project are documented here. The format follows
   ultrafast keeps two reference pictures' storage instead of three (one fewer full and
   half-sample set, about 4.7 MB at 720p). Streams unchanged. `CoreEncoder::reference_pictures`
   reports the storage held.
+- `avocet`: feature `trace` (Unix): `Encoder::row_trace` and `Flush::row_trace` report the
+  thread-CPU time of each macroblock row's analysis and entropy coding, and of each picture's
+  deblocking, half-sample planes and lookahead, on one thread. Streams unchanged.
+- Bench: `bench/instr.py` (instructions per macroblock per cell, the per-step gate) and
+  `bench/memory_gate.py` (peak resident set of the CLI); the bench driver reads only the
+  frames it encodes and writes the row trace with `--features trace`.
 - `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was

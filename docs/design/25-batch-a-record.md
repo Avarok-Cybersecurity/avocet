@@ -36,3 +36,32 @@ Negative controls (each restored by rewriting the file, mtime bumped, `git diff`
 - N2: `prune` ignoring the pending tasks' lists: `p_pictures_keep_their_reference_and_the_next`
   panics, "a listed reference is stored" (a P picture's own reference was retired by its
   planning).
+
+## 25.2 Step 2: gates and the row trace
+
+- `bench/instr.py`: instructions per macroblock on the eight cells of 23a.2 (four clips,
+  ultrafast and superfast, matched CRF, 120 frames, one thread), whole driver process,
+  `/usr/bin/time -l` on macOS, `perf stat -e instructions:u` on Linux; minimum of `--runs`;
+  `--baseline <step>` fails a cell up by more than 1 % or whose stream MD5 differs. Results go
+  to `bench/results/instr.jsonl`.
+- `bench/memory_gate.py`: the one-thread 720p gate of 23a.4 (CLI, FourPeople, ultrafast,
+  peak resident set, median of `--runs`), `--limit-mb 45` until step 7.
+- The bench driver reads only the frames it encodes (it read the whole clip, about 0.9 GB for
+  a 1080p clip, whose page faults added noise to the counts), and with `--features trace`
+  writes the row trace to `AVOCET_TRACE=<file.tsv>`.
+- The row trace: feature `trace` of the `avocet` crate (Unix; `rustix`'s
+  `CLOCK_THREAD_CPUTIME_ID`, no `unsafe` here), never in the core. On one thread the encoder
+  runs `trace::Traced`, a `Schedule` that runs the core's steps in `Sequential`'s order and
+  reads the clock per macroblock row for analysis and entropy coding, per picture for
+  deblocking and half-sample planes, per frame for the lookahead. `Encoder::row_trace` and
+  `Flush::row_trace` return the samples. The threaded drivers are not traced yet (step 12
+  needs them). The encoder's choice of driver moved to `encoder/threading.rs`.
+- Not done locally: the baseline stage table (samply, cycles) is a timing measurement and
+  belongs on the hosted runners (23a.2).
+
+Tests: `row_trace` (avocet, feature `trace`): the traced one-thread stream equals two frame
+threads' at ultrafast, superfast and veryfast with B pictures and slices; every picture has
+one analysis and one entropy sample per row, in order, one lookahead sample per frame, and
+half-sample samples. Negative controls: T1 the traced schedule not settling a slice's QPs
+(both tests fail); T2 analysis rows labelled one too high (the structure test fails); T3 no
+half-sample sample (the structure test fails).

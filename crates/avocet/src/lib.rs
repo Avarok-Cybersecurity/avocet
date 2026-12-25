@@ -34,6 +34,8 @@ mod setup;
 mod setup_ext;
 mod stats;
 mod times;
+#[cfg(all(feature = "trace", unix))]
+pub mod trace;
 
 pub use colorspace::{Colorspace, Encoding, Modifier};
 pub use data::{Data, Unit};
