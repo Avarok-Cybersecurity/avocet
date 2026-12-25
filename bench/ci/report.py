@@ -4,7 +4,7 @@
   bench/ci/report.py <results dir> [--runner R ...]
 
 Reads ci-<suite>-<runner>.jsonl in the directory (a downloaded artifact set works as well as
-the workflow's own) and prints, per runner: hull-1t, hull-wasm, mt (with the thread-scaling
+the workflow's own) and prints, per runner: hull-1t, hull-wasm (node and chromium files), mt (with the thread-scaling
 table that decides avocet's automatic thread cap), wasm-mt, and a per-clip verdict against the
 bar (avocet faster than x264 at equal quality). Exits 1 if an integrity check failed: an avocet
 stream that differs from its sweep's, a reconstruction FFmpeg does not decode to, or a cell
@@ -40,7 +40,7 @@ def suite_table(name, label, sweep, times, problems):
     if not times:
         return [f"### {name}\n", "not run\n"], {}
     rows = [f"### {name}\n", "| clip | context | avocet preset | kbit/s | PSNR-Y | VMAF | avocet fps | "
-            "x264 fps at equal quality | binds | x264 rate drift | ratio | bar |",
+            "x264 fps at equal quality | binds | x264 rate drift (max over its curve) | ratio | bar |",
             "|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|"]
     best = {}
     last = {(t["encoder"], t["clip"], t["preset"], t["runtime"], t["threads"]): t for t in times}
@@ -119,14 +119,16 @@ def runner_report(runner, problems):
     for p in sweep:
         if p.get("bitexact_ffmpeg") is False:
             problems.append(f"{runner} sweep {p['clip']} avocet {p['preset']}: reconstruction != FFmpeg decode")
-    out = [f"## {runner}\n", env_line(sweep) + "\n"]
+    out = [f"## {runner}\n"]
     verdict = {}
-    for suite, title in (("hull-1t", "one thread, native"),
-                         ("hull-wasm", "one thread, Node and Chromium"),
-                         ("mt", "native threads (same setting for both encoders)")):
-        times = [t for t in c.read(suite, runner) if t.get("kind") == "time"]
+    for suite, files, title in (("hull-1t", ["hull-1t"], "one thread, native"),
+                                ("hull-wasm", ["hull-wasm-node", "hull-wasm-chromium"], "one thread, Node and Chromium"),
+                                ("mt", ["mt"], "native threads (same setting for both encoders)")):
+        lines = [l for f in files for l in c.read(f, runner)]
+        times = [t for t in lines if t.get("kind") == "time"]
         rows, best = suite_table(f"{suite}: {title}", suite, sweep, times, problems)
-        out += rows
+        envs = [f"{f}: {env_line(c.read(f, runner))}\n" for f in files if c.read(f, runner)]
+        out += rows[:1] + envs + rows[1:]
         if suite == "hull-1t":
             out += x264_table(sweep, times)
         if suite == "mt":
@@ -147,7 +149,7 @@ def main():
     p.add_argument("--runner", action="append")
     a = p.parse_args()
     os.environ["BENCH_RESULTS"] = a.results
-    found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm|mt|wasm-mt)-", "", os.path.basename(f)[:-6])
+    found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm-node|hull-wasm-chromium|mt|wasm-mt)-", "", os.path.basename(f)[:-6])
                     for f in glob.glob(os.path.join(a.results, "ci-*.jsonl"))})
     problems = []
     for runner in a.runner or found:

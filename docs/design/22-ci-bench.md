@@ -10,12 +10,13 @@ scripts in `bench/ci/`.
 | Suite | Job | What it measures |
 |---|---|---|
 | hull-1t | `hull-1t (<runner>)` | The equal-quality hull of 16.1, one thread, native: quality sweeps of both encoders on the runner, then the matched cells timed |
-| hull-wasm | `hull-wasm (<runner>)` | The same matched cells in Node and in Chromium: avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
+| hull-wasm | `hull-wasm <node\|chromium> (<runner>)` | The same matched cells in Node and in Chromium (one job per runtime, each timing both encoders): avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (`@ffmpeg/core`, one thread) |
 | mt | `mt (<runner>)` | Native threads: 1, 2, N (the runner's logical cores) and automatic, for both encoders; avocet ultrafast and superfast, x264 ultrafast to faster |
 | wasm-mt | (a line in the mt job) | Not available: avocet's wasm package is single-threaded (20.4). The suite records that and nothing else |
 
 Runners: `ubuntu-24.04` (x86_64, 4 vCPU; avocet takes its AVX2 and SSE4.1 kernels) and
-`macos-15` (arm64, 3 vCPU; NEON). Each suite is one job per runner.
+`macos-15` (arm64, 3 vCPU; NEON). Each suite is one job per runner (hull-wasm one per runner and
+runtime). The quality sweep runs once per runner, in the hull-1t job; the other jobs download it.
 
 Triggers: `workflow_dispatch` (inputs: the suites and the rounds), and a push to a branch named
 `bench/**`, so the workflow can run on any commit before it is on `main`. Pull requests and
@@ -70,8 +71,10 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 ## 22.4 What hosted runners do and do not represent
 
 - They are virtual machines on shared hosts. Neighbours on the same host can take memory
-  bandwidth and cache, and a job may land on a different CPU model from one run to the next (the
-  model is recorded). That noise is why the cells are interleaved and medians taken, and why a
+  bandwidth and cache, and each job may land on a different CPU model: the first run's three
+  Ubuntu jobs got an AMD EPYC 9V45, an AMD EPYC 7763 and an Intel Xeon Platinum 8573C. The model
+  is recorded per line and printed per suite. Ratios are therefore read within a suite (one job,
+  one machine), never across suites or runs. That noise is why the cells are interleaved and medians taken, and why a
   difference of a few percent between two runs is not a finding.
 - 4 vCPU (Ubuntu) and 3 vCPU (macOS) are far from a desktop's 12 to 16 cores. Thread scaling
   stops early here, and automatic thread counts that suit a desktop can oversubscribe a runner;
@@ -97,11 +100,11 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 ## 22.6 Running and reading it
 
 - Run: push a commit to a `bench/<name>` branch, or dispatch the workflow on a branch.
-- Results: each job uploads `ci-<suite>-<runner>.jsonl`; the `report` job writes the tables to
+- Results: each job uploads `ci-<suite>-<runner>.jsonl` (hull-wasm: `ci-hull-wasm-<runtime>-<runner>.jsonl`); the `report` job writes the tables to
   the run's summary and uploads `report.md`.
 - Locally, on downloaded artifacts: put the `.jsonl` files in one directory and run
   `python3 bench/ci/report.py <dir>` (Python 3 standard library only).
-- Limits: each job has a timeout under GitHub's six hours (hull-1t 300 min, hull-wasm 330, mt
+- Limits: each job has a timeout under GitHub's six hours (hull-1t 300 min, hull-wasm 300, mt
   240); cargo builds are cached (`Swatinem/rust-cache`), as are wasm-bindgen and wasm-tools and
   the clips.
 

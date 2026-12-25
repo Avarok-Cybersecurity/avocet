@@ -93,15 +93,16 @@ jobs:
           if-no-files-found: error
 
   hull-wasm:
-    name: hull-wasm (${{ matrix.runner }})
+    name: hull-wasm ${{ matrix.runtime }} (${{ matrix.runner }})
     needs: [plan, hull-1t]
     if: contains(needs.plan.outputs.suites, 'hull-wasm')
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, macos-15]
+        runtime: [node, chromium]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 330
+    timeout-minutes: 300
     env:
       BENCH_RUNNER: ${{ matrix.runner }}
       SUITES: ${{ needs.plan.outputs.suites }}
@@ -122,17 +123,14 @@ jobs:
           name: ci-hull-1t-${{ matrix.runner }}
           path: bench/results
 
-      - name: Node, matched cells, interleaved
-        run: python3 bench/ci/wasm.py node --clips "$CLIPS" --rounds "$ROUNDS"
-
-      - name: Chromium, matched cells, interleaved
-        run: python3 bench/ci/wasm.py chromium --clips "$CLIPS" --rounds "$ROUNDS"
+      - name: ${{ matrix.runtime }}, matched cells, interleaved
+        run: python3 bench/ci/wasm.py "${{ matrix.runtime }}" --clips "$CLIPS" --rounds "$ROUNDS"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ci-hull-wasm-${{ matrix.runner }}
-          path: bench/results/ci-hull-wasm-${{ matrix.runner }}.jsonl
+          name: ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.runner }}
+          path: bench/results/ci-hull-wasm-${{ matrix.runtime }}-${{ matrix.runner }}.jsonl
           if-no-files-found: error
 
   mt:

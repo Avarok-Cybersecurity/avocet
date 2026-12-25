@@ -2,7 +2,7 @@
 """Suite hull-wasm: the hull-1t sweep's matched cells in Node or Chromium, single-threaded:
 avocet's wasm package (simd128) against ffmpeg.wasm's libx264 (@ffmpeg/core, one thread).
 
-  bench/ci/wasm.py <node|chromium> --rounds 5 [--clips a,b]
+  bench/ci/wasm.py <node|chromium> --rounds 5 [--clips a,b]   (lines: ci-hull-wasm-<runtime>-<runner>.jsonl)
 
 Per clip, `rounds` rounds visit the seven cells in turn, avocet and x264 alternating. A cell is
 one process or page (bench/wasm/cell.mjs): one discarded warm-up encode, then one timed encode;
@@ -20,7 +20,7 @@ import argparse, json, os, statistics, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
 
-SUITE = "hull-wasm"
+SUITE = "hull-wasm-{runtime}"  # one file per runtime: the runtimes run in separate jobs
 CELL = os.path.join(c.ROOT, "bench/wasm/cell.mjs")
 
 
@@ -64,7 +64,7 @@ def main():
                         digest == first[cell]["sha256"]
             for (encoder, preset), runs in fps.items():
                 f = first[(encoder, preset)]
-                line = c.emit(SUITE, {
+                line = c.emit(SUITE.format(runtime=a.runtime), {
                     "kind": "time", "cell": f"{encoder}-{a.runtime}", "encoder": encoder, "runtime": a.runtime,
                     "runtime_name": f["runtime_name"], "threads": 1, "clip": clip, "frames": c.FRAMES,
                     "preset": preset, "crf": ref[(encoder, preset)]["crf"], "fps_runs": [round(x, 3) for x in runs],
