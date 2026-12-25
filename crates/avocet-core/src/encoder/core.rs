@@ -133,6 +133,12 @@ impl CoreEncoder {
         &self.recon
     }
 
+    /// Reference pictures' storage this encoder holds, in use or spare. Storage is reused,
+    /// never freed, so this is the most ever alive at once.
+    pub fn reference_pictures(&self) -> usize {
+        self.store.len() + self.spare.len()
+    }
+
     /// Access units that underflowed the VBV because even QP 51 did not fit (0 unless the
     /// buffer is smaller than an access unit at QP 51).
     pub fn vbv_violations(&self) -> u32 {

@@ -138,12 +138,16 @@ impl CoreEncoder {
         }
     }
 
+    /// Codes `tasks` in order. Before each, the store keeps only the references planning
+    /// still holds or a task still to run lists (`prune`), so a reference retired by this
+    /// batch's planning lends its storage to the references the batch constructs.
     fn run_all<S: Schedule>(&mut self, tasks: Vec<FrameTask>, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
-        for task in &tasks {
+        for (i, task) in tasks.iter().enumerate() {
+            self.prune(&tasks[i..]);
             let frame = self.run(task, sched);
             self.report(frame, task.display, &task.src, out);
         }
-        self.prune();
+        self.prune(&[]);
     }
 
     /// Lends a picture an `Output` carried back to the encoder, whose next pictures are

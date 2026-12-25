@@ -44,6 +44,10 @@ All notable changes to this project are documented here. The format follows
   explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
+- References leave the encoder's store before each picture of a batch, not after the batch:
+  ultrafast keeps two reference pictures' storage instead of three (one fewer full and
+  half-sample set, about 4.7 MB at 720p). Streams unchanged. `CoreEncoder::reference_pictures`
+  reports the storage held.
 - `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was

@@ -37,7 +37,7 @@ impl CoreEncoder {
         self.admit(src, cost, &mut tasks);
         let task = tasks.pop().expect("without B pictures every frame is coded at once");
         let frame = self.run(&task, sched);
-        self.prune();
+        self.prune(&[]);
         frame
     }
 
@@ -152,12 +152,14 @@ impl CoreEncoder {
         self.store.push(pic);
     }
 
-    /// Moves the stored references planning no longer holds to the spare storage.
-    pub(super) fn prune(&mut self) {
+    /// Moves the stored references that planning no longer holds and none of `pending` (the
+    /// tasks still to run) lists to the spare storage.
+    pub(super) fn prune(&mut self, pending: &[FrameTask]) {
         let live: Vec<u32> = self.live_refs().collect();
+        let listed = |id: u32| pending.iter().any(|t| t.l0.iter().chain(&t.l1).any(|m| m.id == id));
         let (keep, gone): (Vec<RefPicture>, Vec<RefPicture>) = core::mem::take(&mut self.store)
             .into_iter()
-            .partition(|r| live.contains(&r.id));
+            .partition(|r| live.contains(&r.id) || listed(r.id));
         self.store = keep;
         self.spare.extend(gone);
     }
