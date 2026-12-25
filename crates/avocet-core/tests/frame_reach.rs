@@ -7,6 +7,8 @@
 //! and once with the reference's rows from `ref_rows_needed` on overwritten (luma, the three
 //! half-sample planes, chroma, and the bottom border), and the two must agree.
 
+mod common;
+
 use avocet_core::analysis::MbDecision;
 use avocet_core::encoder::{CoreEncoder, FrameTask, Sequential, blank_decision};
 use avocet_core::frame::{PaddedPlane, Picture, RefPicture};
@@ -131,15 +133,21 @@ fn a_row_reads_no_reference_row_past_the_bound() {
             ctx.job(&tasks[1], QP, None, &good_list, &[], None),
             ctx.job(&tasks[1], QP, None, &bad_list, &[], None),
         );
-        for addr in r * w..(r + 1) * w {
-            let mb = clean.mb_ctx(0, addr);
-            let want = clean.analyse(&mb, &recon1, &d1[..addr]);
-            let got = dirty.analyse(&mb, &recon1, &d1[..addr]);
-            assert_eq!(
-                got, want,
-                "macroblock {addr} (row {r}) read a reference row from {k} on"
-            );
-        }
+        common::gather::walk(
+            &d1[..(r + 1) * w],
+            |i| clean.mb_ctx(0, i),
+            false,
+            |addr, mb, win| {
+                if addr >= r * w {
+                    let want = clean.analyse(mb, &recon1, win);
+                    let got = dirty.analyse(mb, &recon1, win);
+                    assert_eq!(
+                        got, want,
+                        "macroblock {addr} (row {r}) read a reference row from {k} on"
+                    );
+                }
+            },
+        );
         checked += 1;
     }
     assert!(checked >= rows - 6, "rows checked: {checked}");

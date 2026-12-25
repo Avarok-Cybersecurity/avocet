@@ -55,9 +55,9 @@ pub fn nb(kind: NbKind, cbp_luma: u8, cbp_chroma: u8, chroma_pred_mode: u8) -> N
 pub fn syntax_ctx(a: Option<NbMb>, b: Option<NbMb>) -> SyntaxCtx {
     let modes = |n: Option<NbMb>| {
         [if n.is_some() {
-            ModeNb::NotIntra4x4
+            ModeNb::NOT_INTRA4X4
         } else {
-            ModeNb::Unavailable
+            ModeNb::UNAVAILABLE
         }; 4]
     };
     let part = |n: Option<NbMb>| {

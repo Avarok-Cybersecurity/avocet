@@ -59,6 +59,11 @@ All notable changes to this project are documented here. The format follows
   bands with kept intermediate rows instead of a 2.1 MB plane per reference at 720p, and
   every reference is built in spare or zeroed padded storage (`RefPicture::blank`); the
   frame-thread driver builds its storage on its workers. Streams unchanged.
+- Neighbours come from a context row (one 48-byte entry per macroblock column, sentinels for
+  absent neighbours) and a left struct instead of the decision records (design 23b.3 step 4):
+  `Neighbours`, `MotionNb` and `SyntaxCtx` read a `Window`; `PictureJob::analyse` takes one
+  and the `gather` functions are gone. `ModeNb` is the entry's mode value and `PartNb::Inter`
+  carries min(|mvd|, 255). Streams unchanged.
 - Record of these three steps (gates, negative controls, instructions per macroblock, peak
   resident set): `docs/design/25-batch-a-record.md`. One-thread 720p peak RSS 44.4 → 32.2 MB.
 - `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull

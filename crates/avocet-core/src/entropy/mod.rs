@@ -10,5 +10,4 @@ pub mod writer;
 
 pub use nb::{NbKind, NbMb, PartNb};
 pub use summary::MbSummary;
-pub use summary::Summaries;
 pub use writer::{BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind, SyntaxCtx};

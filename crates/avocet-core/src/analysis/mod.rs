@@ -11,6 +11,7 @@ pub mod cost;
 pub mod ctx;
 pub mod decide;
 pub mod decision;
+mod entry;
 pub mod inter_code;
 pub mod lossless;
 pub mod luma16;
@@ -20,6 +21,7 @@ pub mod motion;
 pub mod neighbours;
 pub mod pmb;
 pub mod weights;
+pub mod window;
 
 pub use bmb::{BParams, analyse_b_mb};
 pub use ctx::{Avail, MbCtx};
@@ -28,3 +30,4 @@ pub use decision::{BPred, InterPred, LumaMode, MbDecision, MbOutcome, MbPixels, 
 pub use motion::InterParams;
 pub use neighbours::Neighbours;
 pub use pmb::analyse_p_mb;
+pub use window::{CtxEntry, MbEntries, NbRow, Window};
