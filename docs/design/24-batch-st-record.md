@@ -141,7 +141,11 @@ turns AQ on and `--aq-mode` beats the tune. Streams without a psy tune do not ch
 identity cells use none).
 
 `tune_aq` (core) pins every tune on medium and ultrafast and the explicit overrides; it
-failed before the change. Control T1 (psnr's `Off` read as `Keep`) and T2 (the explicit
+failed before the change; `cli_psy_tunes_set_aq` (harness) runs the command line: `--tune psnr` is
+byte for byte `--aq-mode 0` and not superfast's own stream, `--tune ssim` changes ultrafast's,
+and every stream decodes in both decoders. (`--aq-strength 0` is not the same stream as
+`--aq-mode 0` in avocet; spec 03 documents psnr as aq-mode 0, which is what is coded.) Controls T3
+and T4 (psnr's and ssim's column read as `Keep`) fail that test. Control T1 (psnr's `Off` read as `Keep`) and T2 (the explicit
 mode applied before the tune) in `bench/controls/batch-st-controls.py`.
 
 ## 24.6 The wasm package's tunings

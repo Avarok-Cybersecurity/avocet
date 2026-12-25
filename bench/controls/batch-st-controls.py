@@ -65,6 +65,8 @@ CONTROLS = [
     # The psy tunes' AQ (24.5).
     ("T1", "crates/avocet-core/src/params/resolve_rate.rs", "        TuneAq::Off => on = false,\n", "        TuneAq::Off => {}\n", "core", "tune_aq"),
     ("T2", "crates/avocet-core/src/params/resolve_rate.rs", "    on = s.aq_mode.map_or(on, |m| m != 0);\n", "", "core", "tune_aq"),
+    ("T3", "crates/avocet-core/src/params/tunes.rs", "        aq: TuneAq::Off,\n", "        aq: TuneAq::Keep,\n", "harness", "cli cli_psy_tunes_set_aq"),
+    ("T4", "crates/avocet-core/src/params/tunes.rs", "        aq: TuneAq::On,\n", "        aq: TuneAq::Keep,\n", "harness", "cli cli_psy_tunes_set_aq"),
 ]
 
 
