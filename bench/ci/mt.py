@@ -33,14 +33,13 @@ def main():
     a = c.args_with_clips(argparse.ArgumentParser()).parse_args()
     sweep = c.read("hull-1t")
     settings = THREADS
-    cells = c.interleaved_cells()
     with tempfile.TemporaryDirectory() as tmp:
         stream = os.path.join(tmp, "m.264")
         for clip in c.selected(a):
             path = c.clip_path(clip)
             _, _, clip_fps = c.y4m_info(path)
             target = c.TARGETS[clip]
-            ref = {cell: c.timing_points(sweep, cell[0], clip, cell[1]) for cell in cells}
+            cells, ref = timing.timed_cells(sweep, clip)
             keys = [(t, cell) for t in settings for cell in cells]
             fps = {k: [] for k in keys}
             loads = {k: [] for k in keys}
@@ -50,7 +49,7 @@ def main():
                 for t, (encoder, preset) in keys:
                     k = (t, (encoder, preset))
                     loads[k].append(c.load1())
-                    done = c.encode_points(encoder, path, preset, ref[(encoder, preset)], t, stream)
+                    done = timing.encode_points(encoder, path, preset, ref[(encoder, preset)], t, stream)
                     figures, weights[k] = timing.at_target(done, clip_fps, target, peak=(2,))
                     fps[k].append(figures)
                     if k not in seen:

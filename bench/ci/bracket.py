@@ -5,10 +5,16 @@ CRF is within 2 % of it (x264 veryfast --tune psnr on parkrun: 31697 or 34156 kb
 The bitrate rule stays: nothing is timed off target. If the CRF search tried two CRFs whose rates
 bracket the target, the cell is timed and scored at both, and every figure (fps, each quality
 metric) is interpolated linearly in log rate to the target; peak memory takes the larger. No
-bracket, no cell. The same for both encoders. Pure functions: no I/O.
+bracket, no cell. The same for both encoders.
+
+An encoder whose rate stays above the target even at CRF 51 cannot reach it: `floor` gives that
+rate. The report records the cell as a loss in every context (avocet), or the sweep fails (x264,
+whose whole preset curve the hull needs). Pure functions: no I/O.
 """
 
 import math
+
+MAX_CRF = 51.0
 
 
 def bracket(tried, target):
@@ -47,3 +53,12 @@ def fields(points, weight):
     if weight is None:
         return {}
     return {"bracket": [{"crf": p["crf"], "kbps": p["kbps"]} for p in points], "target_weight": weight}
+
+
+def floor(tried, target):
+    """The rate at CRF 51 if every CRF tried stays above the target and the search reached CRF 51
+    (bisection gets within 1e-6 of it); otherwise None."""
+    if not tried or any(k <= target for _, k in tried):
+        return None
+    crf, k = max(tried, key=lambda t: t[0])
+    return k if crf >= MAX_CRF - 1e-3 else None

@@ -4,7 +4,30 @@ import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
+import timing  # noqa: E402
 import quality as q  # noqa: E402
+
+
+def floor_text(kbps):
+    return f"cannot reach the target: floor {kbps:.0f} kbit/s at CRF 51"
+
+
+def ratio_text(v, star):
+    """A cell's ratio and band, or its floor (a loss)."""
+    if "floor" in v:
+        return f"loss: floor {v['floor']:.0f} kbit/s at CRF 51"
+    return f"{v['mark']}{v['ratio']:.2f}x{star} [{v['lo']:.2f}-{v['hi']:.2f}]"
+
+
+def floor_note(sweep):
+    """Every avocet cell whose rate at CRF 51 is above the target, with its bytes by NAL type."""
+    rows = [f"{p['clip']} {p['preset']}: {p['floor_kbps']:.0f} kbit/s against {p['target_kbps']} ("
+            + ", ".join(f"{k} {v}" for k, v in p["nal_bytes"].items()) + ")"
+            for p in sweep if p.get("kind") == "floor"]
+    if not rows:
+        return []
+    return ["Cannot reach the target bitrate (a loss in every context; bytes at CRF 51 by NAL type): "
+            + "; ".join(rows) + "\n"]
 
 
 def env_line(lines):
@@ -59,6 +82,14 @@ def suite_table(name, label, mode, sweep, times, problems, cells):
             curve = [(xq, t[clock]) for xq, t in xs]
             for preset in c.AVOCET_PRESETS:
                 a = last.get(("avocet", clip, preset, runtime, threads))
+                fl = timing.floor_of(sweep, "avocet", clip, preset)
+                if a is None and fl:
+                    cells[(clip, preset, label, runtime, threads)] = {
+                        "floor": fl["floor_kbps"], "ratio": 0.0, "mark": "", "lo": 0.0, "hi": 0.0, "ok": False,
+                        "cores": xs[0][1].get("cores"), "old": "—", "amb": None, "xmb": None}
+                    rows.append(f"| {clip} | {runtime} t{threads} | {preset} | {floor_text(fl['floor_kbps'])} | " +
+                                " | ".join("—" for _ in metrics) + " | — | — | — | — | loss | — | no | — | — |")
+                    continue
                 if a is None:
                     continue
                 if not a.get("same_stream_as_sweep") or not a.get("same_stream_every_round", True):
@@ -128,7 +159,7 @@ def thread_cap_table(times):
 
 def rate(sweep, encoder, clip, preset):
     """A cell's CRF and kbit/s as timed: the matched point's, or both bracketing CRFs and the target."""
-    pts = c.timing_points(sweep, encoder, clip, preset)
+    pts = timing.timing_points(sweep, encoder, clip, preset)
     if len(pts) == 1:
         return f"{pts[0]['crf']:.3f}", f"{pts[0]['kbps']:.0f}"
     return " / ".join(f"{p['crf']:.3f}" for p in pts), f"{pts[0]['target_kbps']:.0f} b"

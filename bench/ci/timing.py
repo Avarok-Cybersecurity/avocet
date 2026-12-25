@@ -1,11 +1,50 @@
-"""A timed cell's round, shared by the mt and hull-wasm suites: its figures at the target and the
-record of its streams (bench/ci/bracket.py for a target inside a rate jump)."""
+"""What the timing suites (hull-1t time, mt, hull-wasm) time a cell at, and a timed cell's round:
+its figures at the target and the record of its streams (bench/ci/bracket.py)."""
 
 import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bracket  # noqa: E402
 import common as c  # noqa: E402
+
+
+def floor_of(sweep, encoder, clip, preset):
+    """The sweep's floor line for a cell that cannot reach the target (bench/ci/bracket.py), or None."""
+    return next((p for p in sweep if p.get("kind") == "floor" and p["encoder"] == encoder and p["clip"] == clip
+                 and p["preset"] == preset), None)
+
+
+def timed_cells(sweep, clip):
+    """The interleaved cells that have timing points, and those points (floor cells are not timed)."""
+    ref = {cell: timing_points(sweep, cell[0], clip, cell[1]) for cell in c.interleaved_cells()}
+    return [cell for cell in ref if ref[cell]], {cell: pts for cell, pts in ref.items() if pts}
+
+
+def timing_points(sweep, encoder, clip, preset):
+    """The latest sweep's points a cell is timed at, by rate: its matched point (the CRF within 2 %
+    of the target), or the two whose rates bracket the target (bench/ci/bracket.py); None for a floor."""
+    if floor_of(sweep, encoder, clip, preset):
+        return None
+    pts = [p for p in sweep if p.get("kind") == "point" and p["encoder"] == encoder and p["clip"] == clip
+           and p["preset"] == preset and (p["matched"] or p.get("bracket"))]
+    if not pts:
+        sys.exit(f"no sweep point for {encoder} {clip} {preset}")
+    if pts[-1]["matched"]:
+        return [pts[-1]]
+    pair = sorted(pts[-2:], key=lambda p: p["kbps"])
+    if [p.get("bracket") for p in pair] != ["below", "above"]:
+        sys.exit(f"sweep for {encoder} {clip} {preset}: an unpaired bracket point")
+    return pair
+
+
+def encode_points(encoder, path, preset, points, threads, stream):
+    """One encode at each timing point's CRF, each to its own file: [(figures, sha256, bytes, file)]."""
+    out = []
+    for i, p in enumerate(points):
+        file = f"{stream}.{i}"
+        figures = c.encode(encoder, path, preset, p["crf"], threads, file)
+        out.append((figures, c.sha256(file), os.path.getsize(file), file))
+    return out
 
 
 def at_target(done, clip_fps, target, peak=()):
