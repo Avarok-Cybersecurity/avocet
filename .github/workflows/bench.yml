@@ -3,7 +3,7 @@ name: bench
 # Speed against x264 at equal quality on GitHub-hosted runners (docs/design/22-ci-bench.md).
 # Every timing job runs avocet and x264 on the same runner, interleaved, in one job.
 # Branches named bench/** run it on push (so it can run before it is on main); a branch whose
-# name contains "smoke" runs one clip and one round, to check the workflow itself.
+# name contains "smoke" runs one clip per group and one round, to check the workflow itself.
 
 on:
   workflow_dispatch:

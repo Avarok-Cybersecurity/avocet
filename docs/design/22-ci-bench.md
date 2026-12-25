@@ -21,7 +21,8 @@ runtime). The quality sweep runs once per runner, in the hull-1t job; the other 
 Triggers: `workflow_dispatch` (inputs: the suites and the rounds), and a push to a branch named
 `bench/**`, so the workflow can run on any commit before it is on `main`. Pull requests and
 pushes to `main` do not run it. A branch whose name contains `smoke` runs one clip
-(fourpeople) and one round, to check the workflow itself; its numbers are not results.
+per group (marked `smoke` in `bench/ci/clips.json`) and one round, to check the workflow itself;
+its numbers are not results.
 
 ## 22.2 Method
 
