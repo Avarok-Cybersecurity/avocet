@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   only when the reconstruction is read: `ext` `Setup::reconstruction(true)`, PSNR or SSIM, or
   the CLI's `--dump-yuv`. The stream is unchanged. `Encoder::reconstruction()` and
   `Flush::reconstruction()` now return `Result<Frame, ReconstructionNotRequested>`.
+- The release profile uses fat LTO and one codegen unit (streams unchanged); the `avocet`
+  crate documentation shows the same settings for projects that depend on it.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
 

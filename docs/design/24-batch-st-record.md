@@ -71,8 +71,60 @@ reconstruction is what FFmpeg and OpenH264 output, and without the request
 
 ## 24.3 LTO in the release profile
 
-(filled at that step)
+The workspace `release` profile had no LTO and 16 codegen units, while the bench driver (its own
+workspace) builds with fat LTO and one unit, so the published CLI ran slower than the figures
+measured for it. The research measured 4-7 % fewer cycles with fat LTO in its cells; the gain
+is measured in CI. `release` now sets `lto = "fat"` and `codegen-units = 1`; `wasm` inherits
+them and keeps only `panic = "abort"` (it set the same two before, so the module is byte for
+byte the same). The `avocet` crate documentation shows the settings, since Cargo applies the
+dependent's profile.
+
+| `avocet-cli` release, aarch64 | LTO off, 16 units | thin, 16 units | fat, 1 unit |
+|---|---|---|---|
+| binary | 1,855,472 B | 1,600,112 B | 1,282,864 B |
+| clean build, 4 jobs, load 34-46 | 8 s | 15 s | 17 s |
+
+Build times are rough (a loaded machine); fat costs the release workflow seconds, not minutes.
+Streams of the CLI built off and fat are identical (ultrafast, veryfast and medium, CRF 23).
 
 ## 24.4 Gates and controls
 
-(filled)
+Run on aarch64 (macOS); x86_64 through the x86_64-apple-darwin target, which runs SSE4.1 but
+not AVX2 there (CI's x86_64 runners cover AVX2).
+
+| gate | result |
+|---|---|
+| workspace suite, `AVOCET_SIMD=force` (NEON) | 464 passed, 0 failed, 3 ignored |
+| workspace suite, `AVOCET_SIMD=off` | 465 passed, 0 failed, 3 ignored |
+| workspace suite, x86_64, `AVOCET_SIMD=sse4.1` | 463 passed; `fade_runs_and_decodes` builds its program for the host (aarch64), where an SSE4.1 request is refused, as it should be; it passes without the variable |
+| Miri (`simd_kernels` exact-fit and bounds tests), portable and `+sse4.1,+avx2` | 5 passed each, among them both deblocking tests |
+| identity: `bench/wp9-identity.sh`, 24 cells, against 2dc1f54 | identical with NEON and with SIMD off |
+| decoders | FFmpeg and OpenH264 bit-exact in the harness (conformance, thread invariance, `deblock_unread`) |
+| clippy `-D warnings` | native and x86_64 all targets; wasm32 libraries with and without `simd128` |
+| rustfmt, `scripts/check-file-length.py` | clean; no file over 250 lines |
+
+Negative controls (`bench/controls/batch-st-controls.py`, method of 07 7.3; each mutation
+failed its test and the file was restored clean from `HEAD`):
+
+- N1-N8 (NEON) and X1-X7 (SSE4.1): the luma tC (ap, aq), the strong filter's rounding, the
+  chroma tC + 1, the weak p0 formula, the strong q0 choice, a dropped high half of a
+  transposed row, the vertical chroma store, the chroma segment index, the 32-bit unpack
+  order, the byte shuffle, the truncating average's carry: all caught by
+  `simd_kernels::deblock`.
+- B1-B4: the left neighbour's coded mask, the 4-quarter-sample vector limit, an intra
+  neighbour's bS 4, the neighbour's own pictures: caught by `deblock_batch`.
+- E1-E3: an edge skipped on its first segment's bS, a wrong tC0 column (`deblock_edge`), a
+  macroblock exit that looks at one direction only (both decoders, `conformance_p`).
+  A first E1 (`beta <= 1` for `beta == 0`) passed: Table 8-16 never gives beta 1, so that
+  mutation changes nothing and was replaced.
+- U1-U5: `filters()` ignoring the flag (core `deblock_unread`), the flag ignoring `Recon::Every`
+  or ignoring references, PSNR/SSIM not requesting the reconstruction, `reconstruction()` not
+  refusing (harness `deblock_unread`). `deblocks()` also tests the flag, but only to skip a
+  walk `filters()` already makes a no-op, so no stream can show a mutation of it; a first U5
+  ran against the compat suite, whose setup requests the reconstruction anyway, and passed, so
+  the harness test now reads PSNR and SSIM runs without the request.
+
+Shared files outside `deblock/` and the kernel slots: `encoder/job.rs` (two lines passing the
+kernel table, step 1; the `filtered` flag, step 2), `encoder/context.rs`, `encoder/core.rs`,
+`params/settings.rs` (step 2), the `avocet` crate's encoder and `ext` (step 2), the CLI and the
+bench driver (request the reconstruction they write), and the workspace `Cargo.toml` (step 3).
