@@ -105,7 +105,7 @@ pub fn ref_idx(out: &mut impl BinSink, value: u8, a: PartNb, b: PartNb) {
 /// ctxIdxInc of mvd_l0 component `comp` at binIdx 0 (9.3.3.1.1.7) from absMvdComp of A, B.
 pub fn mvd_inc(a: PartNb, b: PartNb, comp: usize) -> u16 {
     let abs = |n: PartNb| match n {
-        PartNb::Inter { mvd, .. } => mvd[comp].unsigned_abs(),
+        PartNb::Inter { mvd, .. } => u16::from(mvd[comp]),
         _ => 0,
     };
     let sum = abs(a) + abs(b);

@@ -11,7 +11,7 @@ use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbDecision};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::encoder::CoreEncoder;
 use avocet_core::entropy::cabac::ctxinc;
-use avocet_core::entropy::{BlockCat, NbKind, PartNb, SliceKind, SyntaxCtx};
+use avocet_core::entropy::{BlockCat, MbSummary, NbKind, PartNb, SliceKind, SyntaxCtx};
 use avocet_core::inter::{Mv, Partition};
 use avocet_core::params::{CabacInitIdc, Deblock, Entropy, Fps, FrameSize, Geometry, Params, Preset, RateControl};
 use avocet_core::syntax::{PicParams, SliceHeader, SliceType};
@@ -145,12 +145,28 @@ fn inter(part: Partition, ref_idx: [u8; 4], mvd: [Mv; 4]) -> LumaMode {
     })
 }
 
+/// The slice coder's context of the last of `ds`, the first macroblocks of a one-slice
+/// 2x2-macroblock picture.
+fn context(kind: SliceKind, ds: &[MbDecision]) -> SyntaxCtx {
+    let geo = Geometry::new(32, 32).expect("size");
+    let mut out = None;
+    common::gather::walk(
+        ds,
+        |i| MbCtx::new(&geo, i, 0, 0, 26),
+        true,
+        |i, _, win| {
+            if i + 1 == ds.len() {
+                out = Some(SyntaxCtx::from_window(kind, win, &ds[i], &MbSummary::of(&ds[i])));
+            }
+        },
+    );
+    out.expect("a macroblock")
+}
+
 /// The context of macroblock 3 of a 2x2-macroblock picture with A = 2 and B = 1.
 fn gather(left: MbDecision, top: MbDecision, cur: &MbDecision) -> SyntaxCtx {
-    let geo = Geometry::new(32, 32).expect("size");
-    let decisions = [mb(LumaMode::I4x4 { modes: [2; 16] }, None), top, left];
-    let ctx = MbCtx::new(&geo, 3, 0, 0, 26);
-    SyntaxCtx::gather(SliceKind::P { num_ref_idx_active: 2 }, &decisions, cur, &ctx)
+    let decisions = [mb(LumaMode::I4x4 { modes: [2; 16] }, None), top, left, cur.clone()];
+    context(SliceKind::P { num_ref_idx_active: 2 }, &decisions)
 }
 
 #[test]
@@ -181,33 +197,27 @@ fn gather_reads_skip_and_inter_neighbours() {
     );
     let right_of_a = PartNb::Inter {
         ref_idx: 1,
-        mvd: [5, -40],
+        mvd: [5, 40],
     };
     assert_eq!(ctx.part_left, [right_of_a; 4], "A's right column is its partition 1");
     assert_eq!(ctx.part_top, [PartNb::Skip; 4]);
-    let part = |r: u8, x: i32, y: i32| PartNb::Inter {
+    let part = |r: u8, x: u8, y: u8| PartNb::Inter {
         ref_idx: r,
         mvd: [x, y],
     };
     // Partition 0 of P_8x8 at (0, 0): A in macroblock A, B in the skipped macroblock B.
     assert_eq!(ctx.part_neighbours(0, 0), (right_of_a, PartNb::Skip));
     // Partition 1 at (2, 0): A is partition 0; partition 2 at (0, 2): B is partition 0.
-    assert_eq!(ctx.part_neighbours(2, 0), (part(1, -3, 0), PartNb::Skip));
-    assert_eq!(ctx.part_neighbours(0, 2), (right_of_a, part(1, -3, 0)));
+    assert_eq!(ctx.part_neighbours(2, 0), (part(1, 3, 0), PartNb::Skip));
+    assert_eq!(ctx.part_neighbours(0, 2), (right_of_a, part(1, 3, 0)));
     // Partition 3 at (2, 2): A is partition 2, B is partition 1.
     assert_eq!(ctx.part_neighbours(2, 2), (part(1, 0, 9), part(0, 7, 1)));
 }
 
 #[test]
 fn gather_marks_intra_and_unavailable_partitions() {
-    let geo = Geometry::new(32, 32).expect("size");
     let cur = mb(inter(Partition::P16x16, [0; 4], [mv(1, 1); 4]), None);
-    let ctx = SyntaxCtx::gather(
-        SliceKind::P { num_ref_idx_active: 1 },
-        &[],
-        &cur,
-        &MbCtx::new(&geo, 0, 0, 0, 26),
-    );
+    let ctx = context(SliceKind::P { num_ref_idx_active: 1 }, std::slice::from_ref(&cur));
     assert_eq!(
         (ctx.part_left, ctx.part_top),
         ([PartNb::Unavailable; 4], [PartNb::Unavailable; 4])

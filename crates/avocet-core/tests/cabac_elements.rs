@@ -165,11 +165,11 @@ fn p_slice_mb_types() {
 fn p_slice_ref_idx_and_mvd() {
     let r1 = PartNb::Inter {
         ref_idx: 1,
-        mvd: [3, -40],
+        mvd: [3, 40],
     };
     let r0 = PartNb::Inter {
         ref_idx: 0,
-        mvd: [-1, 0],
+        mvd: [1, 0],
     };
     assert_eq!(
         record(|r| inter::ref_idx(r, 2, r1, r0)),
@@ -189,7 +189,7 @@ fn p_slice_ref_idx_and_mvd() {
         mvd: [17, 0],
     };
     assert_eq!(inter::mvd_inc(big, big, 0), 2, "17 + 17 > 32");
-    let at = |v: i32| PartNb::Inter {
+    let at = |v: u8| PartNb::Inter {
         ref_idx: 0,
         mvd: [v, 0],
     };
