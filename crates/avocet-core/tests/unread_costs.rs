@@ -43,11 +43,15 @@ fn cqp_codes_the_same_without_costs() {
         .into_iter()
         .enumerate()
     {
-        let (a, b) = (with.plan(ty, &cost()), without.plan(ty, &FrameCost::UNREAD));
+        let seq = i as u64;
+        let (a, b) = (
+            with.plan_frame(seq, ty, &cost()),
+            without.plan_frame(seq, ty, &FrameCost::UNREAD),
+        );
         assert_eq!(a, b, "frame {i}");
         let bits = 40_000 + 9_000 * i as u64;
-        assert_eq!(with.commit(ty, &cost(), a, bits), Verdict::Accept);
-        assert_eq!(without.commit(ty, &FrameCost::UNREAD, b, bits), Verdict::Accept);
+        assert_eq!(with.commit(seq, ty, &cost(), a, bits), Verdict::Accept);
+        assert_eq!(without.commit(seq, ty, &FrameCost::UNREAD, b, bits), Verdict::Accept);
     }
 }
 

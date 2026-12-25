@@ -15,7 +15,7 @@ use std::num::NonZeroU16;
 use std::path::PathBuf;
 
 /// The thread counts every cell is encoded with; 1 is the reference.
-pub const THREADS: [u16; 4] = [1, 2, 4, 16];
+pub const THREADS: [u16; 5] = [1, 2, 4, 8, 16];
 
 pub fn encoder(settings: &Settings, threads: u16, w: u32, h: u32) -> Encoder {
     let n = NonZeroU16::new(threads).expect("threads > 0");

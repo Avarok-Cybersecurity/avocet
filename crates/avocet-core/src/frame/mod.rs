@@ -5,6 +5,6 @@ pub mod dpb;
 pub mod picture;
 pub mod plane;
 
-pub use dpb::Dpb;
+pub use dpb::{Dpb, RefEntry, RefMeta};
 pub use picture::{PaddedPlane, RefPicture};
 pub use plane::{Picture, Plane};

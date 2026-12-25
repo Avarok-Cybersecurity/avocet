@@ -14,13 +14,15 @@ categories = ["multimedia::video", "multimedia::encoding"]
 # no unsafe code. Everything else is denied.
 unsafe_code = "deny"
 missing_debug_implementations = "warn"
-# `--cfg loom` builds tests/loom_wavefront.rs (design 2.6, proof plan 4.2).
+# `--cfg loom` builds tests/loom_wavefront.rs and tests/loom_progress.rs (design 2.6 and 20,
+# proof plan 4.2).
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
 
 [dependencies]
 avocet-core = { version = "0.1.0", path = "../avocet-core" }
 avocet-simd = { version = "0.1.0", path = "../avocet-simd", features = ["std"] }
 
-# The model of the wavefront handshake (tests/loom_wavefront.rs), only with `--cfg loom`.
+# The models of the wavefront and row-progress handshakes (tests/loom_*.rs), only with
+# `--cfg loom`.
 [target.'cfg(loom)'.dev-dependencies]
 loom = "=0.7.3"

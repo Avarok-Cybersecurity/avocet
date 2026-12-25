@@ -26,10 +26,12 @@ mod deblock;
 mod entropy;
 mod halfpel;
 mod lookahead;
+pub(crate) mod progress;
 pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 pub(crate) mod wavefront;
+pub(crate) mod workers;
 
 use avocet_core::analysis::MbDecision;
 use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, split_slices};
