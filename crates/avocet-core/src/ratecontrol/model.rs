@@ -32,6 +32,18 @@ pub const CRF_ANCHOR: f64 = 23.0;
 pub const QP_AT_ANCHOR: f64 = 22.0;
 pub const CRF_SLOPE: f64 = 1.0;
 
+/// The CRF from which frame QPs are lifted towards 51: by a share of the distance that grows
+/// linearly from 0 here to 1 at CRF 51, so CRF 51 codes P frames at QP 51 whatever their
+/// complexity, as x264 does, and the lowest bitrates are reachable. Below it nothing changes.
+pub const CRF_RAMP_FROM: f64 = 45.0;
+
+/// The share of the distance to QP 51 a CRF given in hundredths lifts frame QPs by
+/// (`CRF_RAMP_FROM`): 0 up to the ramp, 1 at the top of the scale (CRF 51).
+pub fn crf_lift(crf_hundredths: i16) -> f64 {
+    let top = f64::from(crate::params::Crf::MAX) / 100.0;
+    ((f64::from(crf_hundredths) / 100.0 - CRF_RAMP_FROM) / (top - CRF_RAMP_FROM)).clamp(0.0, 1.0)
+}
+
 /// The QP offset of a frame's complexity.
 pub fn complexity_qp(cost: &FrameCost) -> f64 {
     let per_mb = cost.intra.max(1) as f64 / f64::from(cost.mbs.max(1));
