@@ -124,7 +124,7 @@ win or a loss that this run can tell apart.
   encoder library. Those figures are for the driver as it was, reading the whole clip before its
   loop. The driver now streams its input as x264 does: one frame read into a reused buffer,
   encoded, its NAL units written at once (`bench/drivers/avocet/src/y4m.rs`). The hull-1t job
-  builds the whole-clip driver it replaced (main at `2dc1f54`) beside it and requires
+  builds the whole-clip driver it replaced (the last commit of #10 with it, `0d39bc6`) beside it and requires
   byte-identical streams for every preset at one and four threads, and identical reconstructions
   at one thread (`bench/ci/driver_identity.py`). It also times both drivers' overhead outside the
   encode loop, interleaved; the report prints that per runner (before/after in 22.7).
@@ -198,7 +198,111 @@ win or a loss that this run can tell apart.
 
 ## 22.7 Results
 
-(filled from the first full run on `main`)
+Runs of 2026-12-25 on GitHub-hosted runners. Every ratio is avocet's speed over x264's at equal
+quality (above 1: avocet is faster); a cell lists ultrafast / superfast / veryfast. Raw lines are in
+`bench/results/ci/<run>/` as `.jsonl.gz`; the scripts read them as they are:
+`python3 bench/ci/compare.py bench/results/ci/2026-12-25-before-51824138532
+bench/results/ci/2026-12-25-after-51824141567` and `python3 bench/ci/ab_report.py
+bench/results/ci/2026-12-25-ab-51831978586` print the full tables, with bands and memory.
+
+**Summary.** No clip is won natively, at any thread count. In single-threaded wasm at ultrafast,
+sintel, fourpeople and parkrun are won in both judged modes on both runners, in Node and Chromium;
+sintel only by point estimate (its macOS aq bands reach 0.92). pedestrian is not won. Multi-thread
+wasm does not exist yet, so no clip meets the whole bar.
+
+### Corrected baseline (default mode)
+
+[Run 51809528023](https://github.com/Avarok-Cybersecurity/avocet/actions/runs/51809528023), the first with one external wall clock for both encoders:
+preset defaults on both sides, judged on PSNR-Y and VMAF. Its files predate the modes and groups
+(schema `ci-bench-1` names), so the current scripts do not read them.
+
+| clip | runner | native t1 | native t4 | wasm Node | wasm Chromium |
+|---|---|---|---|---|---|
+| pedestrian | ubuntu-24.04 | 0.41 / 0.19 / 0.14 | 0.36 / 0.18 / 0.12 | 1.24 / 0.58 / 0.35 | 1.31 / 0.65 / 0.41 |
+| pedestrian | macos-15 | 0.69 / 0.31 / 0.19 | 0.57 / 0.29 / 0.15 | 1.23 / 0.60 / 0.36 | 1.23 / 0.59 / 0.36 |
+| sintel | ubuntu-24.04 | 0.45 / 0.33 / 0.25 | 0.36 / 0.31 / 0.20 | 1.30 / 1.00 / 0.66 | 1.37 / 1.06 / 0.72 |
+| sintel | macos-15 | 0.67 / 0.52 / 0.36 | 0.55 / 0.42 / 0.30 | 1.26 / 0.95 / 0.63 | 1.29 / 0.97 / 0.61 |
+| fourpeople | ubuntu-24.04 | 0.46 / 0.30 / 0.27 | 0.42 / 0.32 / 0.26 | 1.54 / 1.09 / 0.85 | 1.62 / 1.16 / 0.93 |
+| fourpeople | macos-15 | 0.85 / 0.54 / 0.41 | 0.75 / 0.47 / 0.39 | 1.51 / 1.10 / 0.81 | 1.75 / 1.13 / 0.86 |
+| parkrun | ubuntu-24.04 | 0.86 / 0.72 / 0.56 | 0.71 / 0.63 / 0.45 | 2.10 / 1.89 / 1.32 | 2.14 / 1.77 / 1.27 |
+| parkrun | macos-15 | 1.20 / 0.79 / 0.61 | 1.05 / 0.81 / 0.54 | 2.11 / 1.80 / 1.24 | 2.13 / 1.68 / 1.12 |
+
+### Before and after the single-thread batch (#10), judged modes
+
+Before: [run 51824138532](https://github.com/Avarok-Cybersecurity/avocet/actions/runs/51824138532); after: [run 51824141567](https://github.com/Avarok-Cybersecurity/avocet/actions/runs/51824141567). Read each
+side against x264. The arrows are NOT the change's effect: the jobs drew six x86_64 CPU models,
+and x264 itself moved by 0.6-1.3x between them; the A/B below measures the effect. t4 exceeds
+macos-15's 3 vCPUs and t16 exceeds both runners'. wasm is "after" only: the earlier package had no AQ option.
+One before job (hull-wasm, Node, ubuntu-24.04, default mode) has no data: the artifact service timed out.
+
+Mode aq (judged on vmaf, xpsnr_y):
+
+| clip | runner | t1 | t4 | t16 | wasm Node (after) | wasm Chromium (after) |
+|---|---|---|---|---|---|---|
+| pedestrian | ubuntu-24.04 | 0.30 / 0.24 / 0.18 → 0.28 / 0.27 / 0.19 | 0.27 / 0.23 / 0.16 → 0.25 / 0.23 / 0.16 | 0.28 / 0.23 / 0.17 → 0.27 / 0.25 / 0.18 | 0.94 / 0.87 / 0.53 | 0.94 / 0.86 / 0.54 |
+| pedestrian | macos-15 | 0.47 / 0.38 / 0.25 → 0.53 / 0.44 / 0.22 | 0.44 / 0.36 / 0.21 → 0.39 / 0.38 / 0.22 | 0.44 / 0.37 / 0.24 → 0.43 / 0.42 / 0.29 | 0.92 / 0.89 / 0.50 | 0.91 / 0.79 / 0.47 |
+| sintel | ubuntu-24.04 | 0.35 / 0.31 / 0.24 → 0.32 / 0.35 / 0.26 | 0.30 / 0.29 / 0.20 → 0.27 / 0.28 / 0.19 | 0.30 / 0.28 / 0.20 → 0.29 / 0.29 / 0.21 | 1.08 / 1.09 / 0.71 | 1.03 / 1.04 / 0.71 |
+| sintel | macos-15 | 0.57 / 0.48 / 0.34 → 0.55 / 0.54 / 0.36 | 0.51 / 0.45 / 0.28 → 0.45 / 0.49 / 0.29 | 0.51 / 0.45 / 0.28 → 0.54 / 0.57 / 0.36 | 1.00 / 1.04 / 0.66 | 1.05 / 1.03 / 0.62 |
+| fourpeople | ubuntu-24.04 | 0.36 / 0.29 / 0.25 → 0.40 / 0.40 / 0.31 | 0.36 / 0.30 / 0.24 → 0.37 / 0.36 / 0.27 | 0.37 / 0.32 / 0.27 → 0.39 / 0.36 / 0.29 | 1.29 / 1.28 / 0.92 | 1.25 / 1.21 / 0.89 |
+| fourpeople | macos-15 | 0.57 / 0.46 / 0.37 → 0.64 / 0.59 / 0.45 | 0.52 / 0.44 / 0.31 → 0.52 / 0.46 / 0.33 | 0.53 / 0.45 / 0.36 → 0.63 / 0.60 / 0.44 | 1.24 / 1.34 / 0.91 | 1.29 / 1.28 / 0.84 |
+| parkrun | ubuntu-24.04 | 0.70 / 0.68 / 0.55 → 0.70 / 0.72 / 0.55 | 0.67 / 0.63 / 0.45 → 0.61 / 0.69 / 0.46 | 0.57 / 0.57 / 0.45 → 0.58 / 0.65 / 0.48 | 1.70 / 1.96 / 1.36 | 1.64 / 1.79 / 1.27 |
+| parkrun | macos-15 | 0.96 / 0.78 / 0.59 → 0.97 / 0.88 / 0.66 | 0.86 / 0.74 / 0.52 → 0.81 / 0.85 / 0.53 | 0.81 / 0.69 / 0.53 → 0.81 / 0.78 / 0.58 | 1.58 / 1.87 / 1.29 | 1.68 / 1.80 / 1.20 |
+
+Mode psnr (judged on psnr_y):
+
+| clip | runner | t1 | t4 | t16 | wasm Node (after) | wasm Chromium (after) |
+|---|---|---|---|---|---|---|
+| pedestrian | ubuntu-24.04 | 0.33 / 0.31 / 0.24 → 0.36 / 0.38 / 0.27 | 0.34 / 0.31 / 0.22 → 0.33 / 0.34 / 0.22 | 0.34 / 0.30 / 0.22 → 0.33 / 0.33 / 0.24 | 1.03 / 1.04 / 0.65 | 1.24 / 1.19 / 0.77 |
+| pedestrian | macos-15 | 0.57 / 0.54 / 0.37 → 0.59 / 0.57 / 0.34 | 0.52 / 0.39 / 0.29 → 0.54 / 0.51 / 0.29 | 0.46 / 0.48 / 0.30 → 0.56 / 0.56 / 0.37 | 1.22 / 0.97 / 0.69 | 1.19 / 1.04 / 0.69 |
+| sintel | ubuntu-24.04 | 0.43 / 0.35 / 0.28 → 0.43 / 0.41 / 0.30 | 0.39 / 0.34 / 0.23 → 0.38 / 0.37 / 0.24 | 0.37 / 0.31 / 0.23 → 0.36 / 0.34 / 0.24 | 1.21 / 1.13 / 0.73 | 1.42 / 1.31 / 0.87 |
+| sintel | macos-15 | 0.74 / 0.56 / 0.37 → 0.74 / 0.64 / 0.42 | 0.62 / 0.51 / 0.35 → 0.61 / 0.56 / 0.32 | 0.48 / 0.52 / 0.29 → 0.59 / 0.55 / 0.33 | 1.35 / 1.23 / 0.80 | 1.34 / 1.22 / 0.74 |
+| fourpeople | ubuntu-24.04 | 0.37 / 0.31 / 0.32 → 0.40 / 0.40 / 0.42 | 0.39 / 0.34 / 0.37 → 0.38 / 0.40 / 0.41 | 0.42 / 0.37 / 0.36 → 0.40 / 0.39 / 0.39 | 1.21 / 1.24 / 1.11 | 1.46 / 1.43 / 1.28 |
+| fourpeople | macos-15 | 0.73 / 0.57 / 0.52 → 0.72 / 0.68 / 0.58 | 0.57 / 0.49 / 0.47 → 0.59 / 0.55 / 0.46 | 0.61 / 0.49 / 0.50 → 0.58 / 0.65 / 0.56 | 1.29 / 1.34 / 1.18 | 1.54 / 1.49 / 1.19 |
+| parkrun | ubuntu-24.04 | 0.75 / 0.70 / 0.55 → 0.73 / 0.85 / 0.61 | 0.65 / 0.66 / 0.46 → 0.59 / 0.75 / 0.45 | 0.60 / 0.61 / 0.47 → 0.60 / 0.69 / 0.49 | 1.54 / 1.93 / 1.25 | 1.81 / 1.99 / 1.34 |
+| parkrun | macos-15 | 1.00 / 0.79 / 0.59 → 0.98 / 0.96 / 0.64 | 0.83 / 0.78 / 0.52 → 0.90 / 0.85 / 0.48 | 0.89 / 0.69 / 0.56 → 0.82 / 0.96 / 0.68 | 1.70 / 2.04 / 1.26 | 1.69 / 1.89 / 1.17 |
+
+Peak memory after #10, ultrafast, aq, MiB, avocet / x264:
+
+| clip | ubuntu-24.04 t1 | ubuntu-24.04 t16 | macos-15 t1 | macos-15 t16 |
+|---|---:|---:|---:|---:|
+| pedestrian | 78 / 56 | 893 / 251 | 113 / 27 | 881 / 184 |
+| sintel | 88 / 56 | 894 / 251 | 128 / 27 | 916 / 185 |
+| fourpeople | 38 / 42 | 433 / 122 | 55 / 14 | 442 / 89 |
+| parkrun | 38 / 42 | 425 / 123 | 56 / 15 | 456 / 91 |
+
+### Same-job A/B of #10
+
+[Run 51831978586](https://github.com/Avarok-Cybersecurity/avocet/actions/runs/51831978586): before is main ahead of #10, after is #10's encoder; 7 rounds, before
+always first (the order swap of 22.8 came later). Streams were byte-identical in all 96 cells.
+Geometric mean over the four clips of each cell's median after/before:
+
+| runner, mode (CPU) | ultrafast t1 | t4 | superfast t1 | t4 | veryfast t1 | t4 |
+|---|---:|---:|---:|---:|---:|---:|
+| ubuntu-24.04, aq (Intel(R) Xeon(R) 6973P-C) | 0.998 | 1.004 | 1.156 | 1.113 | 1.075 | 1.069 |
+| ubuntu-24.04, psnr (AMD EPYC 7763 64-Core Processor) | 0.999 | 1.001 | 1.218 | 1.165 | 1.150 | 1.081 |
+| macos-15, aq (Apple M1 (Virtual)) | 1.012 | 1.000 | 1.128 | 1.116 | 1.081 | 1.068 |
+| macos-15, psnr (Apple M1 (Virtual)) | 0.986 | 1.002 | 1.165 | 1.134 | 1.099 | 1.017 |
+
+superfast and veryfast are faster; ultrafast is unchanged on x86_64. On macos-15 two ultrafast t1
+cells read 3-4 % lower in psnr (sintel 0.963, fourpeople 0.965) and not in aq; that is unexplained.
+
+### 4K, one clip, one round (a smoke run)
+
+[Run 51829575121](https://github.com/Avarok-Cybersecurity/avocet/actions/runs/51829575121), Shaky_Baseball, target 18860.6 kbit/s, ubuntu-24.04, one thread. One
+timed round gives no band, and one soft, shaky clip does not stand for 4K in general. avocet's
+ultrafast cannot reach the target (22.2), so it is a loss; the other presets score below x264's
+ultrafast on every metric the mode judges.
+
+| mode | encoder, preset | kbit/s | PSNR-Y | VMAF | XPSNR-Y | fps |
+|---|---|---:|---:|---:|---:|---:|
+| aq | x264 ultrafast | 18806 | 38.42 | 88.31 | 38.27 | 27.9 |
+| aq | avocet superfast | 18932 | 38.47 | 78.11 | 36.12 | 4.7 |
+| aq | avocet veryfast | 18709 | 38.90 | 80.15 | 36.69 | 3.6 |
+| aq | avocet ultrafast | floor 22975 at CRF 51 | — | — | — | — |
+| psnr | x264 ultrafast | 18716 | 39.05 | 93.91 | 37.29 | 35.2 |
+| psnr | avocet superfast | 19027 | 38.07 | 83.95 | 34.25 | 6.0 |
+| psnr | avocet veryfast | 18634 | 38.40 | 85.22 | 34.76 | 4.8 |
+| psnr | avocet ultrafast | floor 21385 at CRF 51 | — | — | — | — |
 
 ## 22.8 Same-job A/B of two avocet builds
 
