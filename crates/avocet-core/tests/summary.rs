@@ -1,9 +1,12 @@
 //! WP9 round 4: the per-macroblock summary (`MbSummary`) that the slice writer derives once
-//! and carries must equal the decision's own derivations, and the neighbour context gathered
-//! from carried summaries must equal the one gathered from the decisions.
+//! and carries must equal the decision's own derivations, and the neighbour context read
+//! from the slice coder's window (entries carrying the summaries) must equal the one derived
+//! from the decisions (tests/common/gather.rs).
+
+mod common;
 
 use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbDecision};
-use avocet_core::entropy::{MbSummary, NbMb, SliceKind, Summaries, SyntaxCtx};
+use avocet_core::entropy::{MbSummary, SliceKind, SyntaxCtx};
 use avocet_core::inter::{Mv, Partition};
 use avocet_core::params::Geometry;
 use proptest::prelude::*;
@@ -71,29 +74,25 @@ proptest! {
         prop_assert_eq!(s.cbp_luma, d.cbp_luma());
         prop_assert_eq!(s.cbp_chroma, d.cbp_chroma());
         prop_assert_eq!(MbDecision::codes_qp_delta_of(d.is_i16x16(), s.cbp_luma, s.cbp_chroma), d.codes_qp_delta());
-        prop_assert_eq!(NbMb::with(&d, &s), NbMb::of(&d));
         prop_assert_eq!(s.luma_dc_coded, d.is_i16x16() && d.luma_dc.iter().any(|&v| v != 0));
         prop_assert_eq!(s.chroma_dc_coded, d.chroma_dc.map(|dc| dc.iter().any(|&v| v != 0)));
     }
 
     /// Macroblock 4 of a 3-wide picture: A is 3 and B is 1, in one slice or with the slice
-    /// starting at 3 (B unavailable) or at 4 (neither).
+    /// starting at 3 (B, C and D unavailable).
     #[test]
-    fn carried_summaries_give_the_gathered_context(ds in prop::collection::vec(decision(), 5), first in prop_oneof![Just(0usize), Just(3), Just(4)]) {
+    fn windowed_context_gives_the_derived_context(ds in prop::collection::vec(decision(), 5), first in prop_oneof![Just(0usize), Just(3)]) {
         let geo = Geometry::new(48, 32).expect("size");
-        let ctx = MbCtx::new(&geo, 4, first, 0, 26);
         let kind = SliceKind::P { num_ref_idx_active: 2 };
         let ds: Vec<MbDecision> = ds.into_iter().map(|d| *d).collect();
-        let sum: Vec<MbSummary> = ds.iter().map(MbSummary::of).collect();
-        let sums = Summaries {
-            cur: &sum[4],
-            a: ctx.avail.a.then(|| &sum[3]),
-            b: ctx.avail.b.then(|| &sum[1]),
-        };
-        let before = &ds[first..4];
-        prop_assert_eq!(
-            SyntaxCtx::gather_with(kind, before, &ds[4], &ctx, &sums),
-            SyntaxCtx::gather(kind, before, &ds[4], &ctx)
-        );
+        let part = &ds[first..];
+        let mut got = None;
+        common::gather::walk(part, |i| MbCtx::new(&geo, first + i, first, 0, 26), true, |i, _, win| {
+            if first + i == 4 {
+                got = Some(SyntaxCtx::from_window(kind, win, &ds[4], &MbSummary::of(&ds[4])));
+            }
+        });
+        let ctx = MbCtx::new(&geo, 4, first, 0, 26);
+        prop_assert_eq!(got, Some(common::gather::syntax(kind, &ds[first..4], &ds[4], &ctx)));
     }
 }

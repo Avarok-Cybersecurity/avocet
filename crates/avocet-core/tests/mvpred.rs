@@ -1,7 +1,8 @@
-//! Motion vector prediction (8.4.1.3): the encoder's predictor, fed the neighbour motion it
-//! gathers from decisions, against the clause oracle over random pictures of intra, P_Skip
-//! and partitioned macroblocks split into random slices.
+//! Motion vector prediction (8.4.1.3): the encoder's predictor, fed the neighbour motion its
+//! window gives (the decisions' context entries), against the clause oracle over random
+//! pictures of intra, P_Skip and partitioned macroblocks split into random whole-row slices.
 
+mod common;
 mod motion_oracle;
 
 use avocet_core::inter::mvpred::{MotionNb, predict};
@@ -15,11 +16,20 @@ fn vs_clause_8_4_1_3() {
     for _ in 0..300 {
         let pic = Pic::random(&mut rng, 5, 4, 3);
         let decisions: Vec<_> = pic.mbs.iter().map(decision).collect();
+        let mut nbs = Vec::new();
+        common::gather::walk(
+            &decisions,
+            |i| ctx(&pic, i),
+            false,
+            |_, _, win| {
+                nbs.push(MotionNb::from_window(win, 0));
+            },
+        );
         for cur in 0..pic.mbs.len() {
             let Model::P { part, refs, mvs } = pic.mbs[cur] else {
                 continue;
             };
-            let nb = MotionNb::gather(&decisions[..cur], &ctx(&pic, cur));
+            let nb = nbs[cur];
             let mut blocks = [BlockMotion::INTRA; 16];
             for idx in 0..part.count() {
                 for ref_idx in 0..3 {

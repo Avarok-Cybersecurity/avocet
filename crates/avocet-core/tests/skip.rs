@@ -1,5 +1,6 @@
 //! The P_Skip motion vector (8.4.1.1): the encoder's derivation against the clause oracle.
 
+mod common;
 mod motion_oracle;
 
 use avocet_core::inter::Mv;
@@ -14,10 +15,18 @@ fn vs_clause_8_4_1_1() {
     for _ in 0..400 {
         let pic = Pic::random(&mut rng, 5, 4, 2);
         let decisions: Vec<_> = pic.mbs.iter().map(decision).collect();
-        for cur in 0..pic.mbs.len() {
-            let nb = MotionNb::gather(&decisions[..cur], &ctx(&pic, cur));
+        let mut nbs = Vec::new();
+        common::gather::walk(
+            &decisions,
+            |i| ctx(&pic, i),
+            false,
+            |_, _, win| {
+                nbs.push(MotionNb::from_window(win, 0));
+            },
+        );
+        for (cur, nb) in nbs.iter().enumerate() {
             let want = motion_oracle::skip_mv(&pic, cur);
-            assert_eq!(skip_mv(&nb), want, "MB {cur}");
+            assert_eq!(skip_mv(nb), want, "MB {cur}");
             checked += 1;
             nonzero += usize::from(want != Mv::ZERO);
         }

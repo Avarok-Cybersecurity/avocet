@@ -13,9 +13,9 @@ use proptest::prelude::*;
 
 fn mode_nb() -> impl Strategy<Value = ModeNb> {
     prop_oneof![
-        Just(ModeNb::Unavailable),
-        Just(ModeNb::NotIntra4x4),
-        (0u8..9).prop_map(ModeNb::Mode)
+        Just(ModeNb::UNAVAILABLE),
+        Just(ModeNb::NOT_INTRA4X4),
+        (0u8..9).prop_map(ModeNb::mode)
     ]
 }
 
@@ -37,7 +37,7 @@ prop_compose! {
         top_modes in [mode_nb(), mode_nb(), mode_nb(), mode_nb()],
     ) -> Neighbours {
         let avail = Avail { a: flags[0], b: flags[1], c: flags[1] && flags[2], d: flags[0] && flags[1] && flags[3] };
-        let unavail = |n: ModeNb, on: bool| if on { n } else { ModeNb::Unavailable };
+        let unavail = |n: ModeNb, on: bool| if on { n } else { ModeNb::UNAVAILABLE };
         Neighbours {
             ctx: MbCtx { addr: 0, mb_x: 1, mb_y: 1, mb_width: 3, qp, slice: 0, avail },
             top,
