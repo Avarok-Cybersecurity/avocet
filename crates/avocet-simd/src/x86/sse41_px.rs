@@ -10,7 +10,7 @@ use core::arch::x86_64::*;
 
 #[target_feature(enable = "sse4.1")]
 #[inline]
-fn forward(x: [__m128i; 4]) -> [__m128i; 4] {
+pub fn forward(x: [__m128i; 4]) -> [__m128i; 4] {
     let (s03, d03) = (_mm_add_epi16(x[0], x[3]), _mm_sub_epi16(x[0], x[3]));
     let (s12, d12) = (_mm_add_epi16(x[1], x[2]), _mm_sub_epi16(x[1], x[2]));
     [

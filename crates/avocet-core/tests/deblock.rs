@@ -2,6 +2,7 @@
 //! (Tables 8-16, 8-17) against hand-copied entries, and the sample filters (8.7.2.3,
 //! 8.7.2.4) against the equations evaluated directly.
 
+use avocet_core::analysis::LevelCounts;
 use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
 use avocet_core::deblock::filter::{Thresholds, filter_lanes};
 use avocet_core::deblock::strength::{self, EdgeMb, Side};
@@ -25,6 +26,7 @@ fn mb(luma_mode: LumaMode) -> MbDecision {
         luma: [[0; 16]; 16],
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
 }
 
@@ -65,12 +67,14 @@ fn bs_inter_rules() {
     assert_eq!(bs(&intra, &a, &refs, false), 3, "intra inside");
     let mut coded = inter(0, Mv::new(4, -2));
     coded.luma[5][3] = -1; // luma4x4BlkIdx 5 is block (3, 0): not on the edge
+    coded = coded.recounted();
     assert_eq!(
         bs(&a, &coded, &refs, true),
         0,
         "coefficients away from the edge do not count"
     );
     coded.luma[2][0] = 1; // block (0, 1): q0's block
+    coded = coded.recounted();
     assert_eq!(bs(&a, &coded, &refs, true), 2, "q0's block has coefficients");
     assert_eq!(
         bs(&a, &inter(1, Mv::new(4, -2)), &refs, true),

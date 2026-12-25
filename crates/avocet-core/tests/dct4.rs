@@ -1,6 +1,7 @@
 //! The 4x4 transform (8.5.12): the normative inverse against an independent evaluation of
 //! Equations 8-338..8-354, and the forward/quantise/scale/inverse loop within a bound.
 
+use avocet_core::analysis::block;
 use avocet_core::transform::{dct4, quant, scale};
 use proptest::prelude::*;
 
@@ -83,5 +84,46 @@ fn flat_block_is_exact() {
             false,
         ));
         assert_eq!(r, x, "flat {v}");
+    }
+}
+
+/// 8.5.12.1 as printed: rounding right shift below qP 24, left shift from there.
+fn scale_by_equations(c: i32, qp: u8, pos: usize) -> i32 {
+    let (ls, e) = (scale::level_scale(usize::from(qp % 6), pos), i32::from(qp / 6));
+    if e >= 4 {
+        (c * ls) << (e - 4)
+    } else {
+        (c * ls + (1 << (3 - e))) >> (4 - e)
+    }
+}
+
+#[test]
+fn scaling_is_8_5_12_1_at_every_qp() {
+    for qp in 0..=51 {
+        for c in [0, 1, -1, 2, -2, 7, -8, 255, -1506, 2063, -2063] {
+            let want: [i32; 16] = core::array::from_fn(|pos| scale_by_equations(c, qp, pos));
+            assert_eq!(scale::scale4x4(&[c; 16], qp, false), want, "qp {qp} c {c}");
+            assert_eq!(scale::scale16(&[c as i16; 16], qp, None), want, "qp {qp} c {c}");
+            let mut dc = want;
+            dc[0] = c;
+            assert_eq!(scale::scale4x4(&[c; 16], qp, true), dc);
+            assert_eq!(scale::scale16(&[c as i16; 16], qp, Some(c)), dc);
+        }
+    }
+}
+
+proptest! {
+    /// A block with nothing but a scaled DC: the shortcut is the whole reconstruction.
+    #[test]
+    fn dc_only_reconstruction_is_the_inverse_transform(
+        dc in -(1i32 << 16)..(1 << 16),
+        pred in prop::collection::vec(any::<u8>(), 8 * 3 + 4),
+    ) {
+        let mut d = [0; 16];
+        d[0] = dc;
+        let (mut want, mut got) = (pred.clone(), pred.clone());
+        block::idct4x4_add(&mut want, 8, &pred, 8, &d);
+        block::reconstruct_dc(&mut got, &pred, 8, dc);
+        prop_assert_eq!(got, want);
     }
 }

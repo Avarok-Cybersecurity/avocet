@@ -31,6 +31,6 @@ mod x86;
 pub use isa::{ENV_VAR, SelectError};
 pub use isa::{Isa, IsaKind};
 pub use table::{
-    Avg2Fn, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn, Quant4, Quant8x8Out, Sad4Fn, SadFn,
-    Satd4x4Fn, SatdFn, SubQuant8x8Fn, Table,
+    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn, Quant4, Quant8x8Out, Quant16,
+    QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn, Table,
 };

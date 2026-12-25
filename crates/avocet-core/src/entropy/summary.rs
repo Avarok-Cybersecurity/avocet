@@ -1,8 +1,8 @@
-//! What the macroblock syntax and the neighbour contexts read from a decision's levels
-//! (TotalCoeff per block, the coded-block patterns, the DC coded flags), derived once per
-//! macroblock and carried, so the writer does not count the same levels again for every
-//! neighbour that reads them (WP9 round 4). Every value is `MbDecision`'s own derivation.
+//! What the macroblock syntax and the neighbour contexts read about a decision's levels
+//! (TotalCoeff per block, the coded-block patterns, the DC coded flags), taken once per
+//! macroblock from the counts the decision carries, never from the levels.
 
+use crate::analysis::counts::LevelCounts;
 use crate::analysis::decision::MbDecision;
 use crate::analysis::window::{CtxEntry, Window};
 use crate::entropy::nb::{NbMb, PartNb};
@@ -38,16 +38,19 @@ impl MbSummary {
         if d.is_skip() {
             return MbSummary::EMPTY;
         }
-        let luma = core::array::from_fn(|blk| d.luma_total_coeff(blk));
-        let chroma = core::array::from_fn(|c| core::array::from_fn(|blk| d.chroma_total_coeff(c, blk)));
-        let chroma_dc_coded = d.chroma_dc.map(|dc| dc.iter().any(|&v| v != 0));
+        let n = &d.counts;
+        debug_assert_eq!(
+            *n,
+            LevelCounts::of(&d.luma_dc, &d.luma, &d.chroma_dc, &d.chroma_ac),
+            "the counts carried with the levels are not theirs"
+        );
         MbSummary {
-            luma,
-            chroma,
-            cbp_luma: MbDecision::cbp_luma_of(d.is_i16x16(), &luma),
-            cbp_chroma: MbDecision::cbp_chroma_of(&chroma, chroma_dc_coded),
-            luma_dc_coded: d.is_i16x16() && d.luma_dc.iter().any(|&v| v != 0),
-            chroma_dc_coded,
+            luma: n.luma,
+            chroma: n.chroma,
+            cbp_luma: d.cbp_luma(),
+            cbp_chroma: d.cbp_chroma(),
+            luma_dc_coded: d.is_i16x16() && n.luma_dc,
+            chroma_dc_coded: n.chroma_dc,
         }
     }
 }

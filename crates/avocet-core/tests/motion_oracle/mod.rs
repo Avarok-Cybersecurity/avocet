@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use avocet_core::analysis::LevelCounts;
 use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
 use avocet_core::analysis::{Avail, MbCtx};
 use avocet_core::inter::{Mv, Partition};
@@ -213,6 +214,7 @@ pub fn decision(m: &Model) -> MbDecision {
         luma: [[0; 16]; 16],
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
 }
 

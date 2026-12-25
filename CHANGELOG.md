@@ -70,6 +70,12 @@ All notable changes to this project are documented here. The format follows
   request template state that design notes written from a reading of x264's source informed
   parts of the implementation (the macroblock pipeline and threading design); no x264 code was
   copied, and the licence is unchanged.
+- Residual: a macroblock's luma, and its chroma, is transformed and quantised by one 16-bit
+  kernel call (`quant_luma`, `quant_chroma`: portable, NEON, SSE4.1 and AVX2) that returns
+  which blocks have levels (design 23b.3 step 5); the inter residual, Intra_16x16, chroma and
+  the skip test visit only those. `MbDecision::counts` carries the coefficient counts, from
+  which the coded block patterns, the summaries and the deblocking strengths come. Streams
+  unchanged.
 - Motion search: the integer search starts from the best of its candidates (the predicted
   vector, the skip or direct vector, zero, and the left, top, top-right and top-left
   neighbours' vectors) wherever it lies within the stream's limits, and descends within the
