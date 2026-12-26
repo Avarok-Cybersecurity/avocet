@@ -59,7 +59,7 @@ RULES = [
     ("deblock", "file", r"avocet-core/src/deblock/|avocet-simd/src/x86/dbk|avocet-simd/src/neon/(deblock|edges)"
                         r"|avocet/src/pool/deblock\.rs$"),
     ("MC/interpolation", "func", r"\b(avg2|chroma_mc|chroma_body|chroma_h|chroma_v)"),
-    ("transform/quant", "file", r"avocet-simd/src/x86/(sse41_px|sse41_quant|avx2_quant|dct8)\.rs$|avocet-simd/src/dct8"
+    ("transform/quant", "file", r"avocet-simd/src/x86/(sse41_px|sse41_quant|avx2_quant)\.rs$"
                                 r"|avocet-simd/src/neon/(idct|quant|quant16)\.rs$|avocet-core/src/transform/"
                                 r"|avocet-core/src/analysis/(block|inter_code|lossless)\.rs$|avocet-core/src/inter/skip\.rs$"),
     ("SATD/SAD", "file", r"avocet-core/src/kernels/(sad|satd|simd128)\.rs$|avocet-simd/src/x86/(sse41|avx2)\.rs$"
@@ -78,7 +78,7 @@ RULES = [
     # avocet functions by module path, for frames whose file is a library helper.
     ("deblock", "func", r"avocet_(core::deblock|simd::\w+::(dbk|dbk_io|deblock|edges))::"),
     ("MC/interpolation", "func", r"avocet_simd::\w+::sse41_px::(avg2|chroma)|avocet_core::(inter::(interp|chroma_mc|weight)|kernels::mc)::"),
-    ("transform/quant", "func", r"avocet_(core::transform|simd::(\w+::)?(avx2_quant|sse41_quant|sse41_px|idct|quant|dct8))"),
+    ("transform/quant", "func", r"avocet_(core::transform|simd::\w+::(avx2_quant|sse41_quant|sse41_px|idct|quant))"),
     ("SATD/SAD", "func", r"avocet_(simd::\w+::(sse41|avx2|sad|satd)|core::kernels::(sad|satd|simd128))::"),
     ("sub-pel", "func", r"avocet_core::inter::refine::"),
     ("integer ME", "func", r"avocet_core::(inter::(search|mvpred|direct)|analysis::motion)::"),
