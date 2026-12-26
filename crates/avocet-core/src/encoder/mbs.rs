@@ -24,7 +24,9 @@ fn block<const N: usize, const NN: usize>(p: &Plane, x: usize, y: usize) -> [u8;
     let s = &p.data()[y * w + x..][..(N - 1) * w + N];
     let mut out = [0u8; NN];
     for (r, row) in out.as_chunks_mut::<N>().0.iter_mut().enumerate() {
-        *row = s[r * w..r * w + N].try_into().expect("N samples");
+        *row = s[r * w + usize::from(r == 2)..r * w + N + usize::from(r == 2)]
+            .try_into()
+            .expect("N samples");
     }
     out
 }

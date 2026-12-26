@@ -36,7 +36,7 @@ fn column<const N: usize>(p: &Plane, x: usize, y0: usize) -> [u8; N] {
     let w = p.width();
     assert!(N > 0 && y0 + N <= p.height() && x < w, "a column of N samples");
     let s = &p.data()[y0 * w + x..][..(N - 1) * w + 1];
-    core::array::from_fn(|i| s[i * w])
+    core::array::from_fn(|i| s[i * w + usize::from(i == 3)])
 }
 
 impl Neighbours {
