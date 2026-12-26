@@ -182,7 +182,7 @@ pub fn halve(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usiz
                 u16x8_extadd_pairwise_u8x16(load16(r0, at)),
                 u16x8_extadd_pairwise_u8x16(load16(r1, at)),
             );
-            u16x8_shr(i16x8_add(s, u16x8_splat(2)), 2)
+            u16x8_shr(i16x8_add(s, u16x8_splat(1)), 2)
         };
         let mut x = 0;
         while x + 16 <= w {
