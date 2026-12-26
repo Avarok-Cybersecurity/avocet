@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Same-job A/B: avocet before and after a change, interleaved with x264 (docs/design/22-ci-bench.md 22.8).
 
-  AB_AFTER_DRIVER=<after build> bench/ci/ab.py --clips <ids> --rounds 7
+  AB_AFTER_DRIVER=<after build> AB_SAME_STREAMS=true|false bench/ci/ab.py --clips <ids> --rounds 7
 
 This tree's driver is "before"; AB_AFTER_DRIVER is the same driver source built on the "after"
 encoder. Both run at the CRFs of this runner's one sweep (hull.py sweep, before's streams), in one
@@ -10,7 +10,10 @@ the same preset, and so on, so both builds see the same machine. The two builds 
 round (ABBA: before first on even rounds, after first on odd ones), so neither always runs second. Per cell: every timed
 line as mt.py writes it (avocet-after's encoder is "avocet-after"), and one "pair" line with the
 after/before wall-clock ratio of each round, and whether after's streams were byte-identical to
-before's in every round. Any difference exits 1 after the results are written.
+before's in every round. With AB_SAME_STREAMS=true any difference exits 1 after the results are
+written. With AB_SAME_STREAMS=false (a change that alters the bitstream) after is timed at its own
+sweep's CRFs ("avocet-after" in hull.py sweep --with-after), so each build is at the target bitrate,
+and identity is only recorded.
 """
 
 import argparse, os, statistics, sys, tempfile
@@ -24,14 +27,16 @@ SUITE = "ab"
 THREADS = [1, 4]
 
 
-def order(cells, ref):
-    """The timed cells with avocet-after right after each avocet (before) cell, at its points."""
+def order(cells, ref, own):
+    """The timed cells with avocet-after right after each avocet (before) cell: at before's points,
+    or at its own (own: {preset: points or None}; None, a floor, is not timed)."""
     out = []
     for cell in cells:
         out.append(cell)
-        if cell[0] == "avocet":
+        pts = ref[cell] if own is None or cell[0] != "avocet" else own[cell[1]]
+        if cell[0] == "avocet" and pts:
             out.append(("avocet-after", cell[1]))
-            ref[("avocet-after", cell[1])] = ref[cell]
+            ref[("avocet-after", cell[1])] = pts
     return out
 
 
@@ -48,6 +53,7 @@ def swapped(keys):
 def main():
     a = c.args_with_clips(argparse.ArgumentParser()).parse_args()
     c.need("AB_AFTER_DRIVER")
+    same_streams = {"true": True, "false": False}[c.need("AB_SAME_STREAMS")]
     sweep = c.read("hull-1t")
     differ = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -57,7 +63,9 @@ def main():
             _, _, clip_fps = c.y4m_info(path)
             target = c.TARGETS[clip]
             cells, ref = timing.timed_cells(sweep, clip)
-            keys = [(t, cell) for t in THREADS for cell in order(cells, ref)]
+            own = None if same_streams else \
+                {p: timing.timing_points(sweep, "avocet-after", clip, p) for p in c.AVOCET_PRESETS}
+            keys = [(t, cell) for t in THREADS for cell in order(cells, ref, own)]
             fps = {k: [] for k in keys}
             seen, weights, shas = {}, {}, {k: [] for k in keys}
             c.warm_up(path, ref, stream)
@@ -86,7 +94,7 @@ def main():
             for t in THREADS:
                 for preset in c.AVOCET_PRESETS:
                     b, f = (t, ("avocet", preset)), (t, ("avocet-after", preset))
-                    if b not in fps:
+                    if b not in fps or f not in fps:
                         continue
                     ratios = [y[1] / x[1] for x, y in zip(fps[b], fps[f])]
                     same = shas[b] == shas[f]
@@ -96,7 +104,7 @@ def main():
                     print(f"{clip[:12]:12} {preset:9} t{t}: after/before {statistics.median(ratios):.3f} "
                           f"(rounds {', '.join(f'{r:.3f}' for r in ratios)})  streams "
                           f"{'identical' if same else 'DIFFERENT'}", flush=True)
-                    if not same:
+                    if not same and same_streams:
                         differ.append(f"{clip} {preset} t{t}")
     if differ:
         sys.exit("after's streams differ from before's: " + ", ".join(differ))

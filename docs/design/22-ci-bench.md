@@ -316,3 +316,10 @@ neither always runs second. Per cell the report (`bench/ci/ab_report.py`) gives:
 - after/before as the median of the per-round ratios, with their interquartile range;
 - whether the two builds' streams were byte-identical in every round (a difference fails the job);
 - each build against the same job's x264 at equal quality.
+
+A change that alters the bitstream sets `AB_SAME_STREAMS` to `false`: the after build is then swept
+too (`hull.py sweep --with-after`) and timed at its own CRFs, so both builds sit at the target
+bitrate. Streams then differ by design, and the report adds, per cell, each judged metric's
+after - before difference at the target bitrate. It closes with the geometric mean of after/before
+per preset and thread count, and each build's best and worst cell against x264. The workflow checks
+that this tree's encoder and driver are `BEFORE`'s.
