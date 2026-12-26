@@ -81,12 +81,26 @@ pub fn unscan(list: &[i32; 16]) -> [i32; 16] {
 /// Which levels of a raster 8x8 block are not zero, as the bits of its four interleaved 4x4
 /// lists (7.3.5.3.1): bit `i` of list `k` is level `4 * i + k` of the scan.
 pub fn significant8(levels: &[i16; 64]) -> [u16; 4] {
-    let mut out = [0; 4];
-    for (n, &at) in ZIGZAG8.iter().enumerate() {
-        out[n % 4] |= u16::from(levels[at] != 0) << (n / 4);
+    // A select and an OR per raster position, which vectorise (as `significant` does).
+    let map = levels
+        .iter()
+        .zip(&LIST_BIT8)
+        .map(|(&l, &bit)| if l == 0 { 0 } else { bit })
+        .fold(0u64, |a, b| a | b);
+    core::array::from_fn(|k| (map >> (16 * k)) as u16)
+}
+
+/// Per raster position of an 8x8 block, its bit in the four interleaved lists packed as one
+/// word: list `k` in bits `16 k..16 k + 16`.
+const LIST_BIT8: [u64; 64] = {
+    let mut out = [0; 64];
+    let mut n = 0;
+    while n < 64 {
+        out[ZIGZAG8[n]] = 1 << (16 * (n % 4) + n / 4);
+        n += 1;
     }
     out
-}
+};
 
 /// The bits of four interleaved lists as one map: bit `4 * i + k` is bit `i` of `lists[k]`.
 pub fn interleave(lists: [u16; 4]) -> u64 {

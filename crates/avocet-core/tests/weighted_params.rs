@@ -28,6 +28,29 @@ fn baseline_and_fastdecode_turn_it_off() {
     assert!(!ok(&s).params.weighted_pred, "--tune fastdecode");
 }
 
+#[test]
+fn the_setting_overrides_the_row_but_not_the_restrictions() {
+    for r in PRESETS {
+        let mut s = buildable(26);
+        s.preset = r.preset;
+        assert_eq!(
+            ok(&s).params.weighted_pred,
+            r.weighted_pred,
+            "{:?}: the row's value",
+            r.preset
+        );
+        s.weighted_pred = Some(false);
+        assert!(!ok(&s).params.weighted_pred, "{:?}: off", r.preset);
+        s.weighted_pred = Some(true);
+        assert!(ok(&s).params.weighted_pred, "{:?}: on", r.preset);
+        s.profile = Some(ProfileCap::Baseline);
+        assert!(!ok(&s).params.weighted_pred, "{:?}: Baseline has none", r.preset);
+        s.profile = None;
+        s.tune.fastdecode = true;
+        assert!(!ok(&s).params.weighted_pred, "{:?}: fastdecode drops it", r.preset);
+    }
+}
+
 /// Weighted prediction never takes a stream out of Constrained Baseline: it is used where
 /// the stream is Main anyway (B slices, CABAC) and has P pictures.
 #[test]

@@ -143,3 +143,81 @@ impl<'a> BlockMut<'a> {
         unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), at, n) };
     }
 }
+
+/// Six runs of `n` elements read at one common offset: checked once, a group of loads then
+/// checks only the offset.
+#[derive(Clone, Copy, Debug)]
+pub struct Six<'a, T> {
+    p: [&'a [T]; 6],
+    n: usize,
+}
+
+impl<'a, T> Six<'a, T> {
+    #[inline(always)]
+    pub fn new(p: [&'a [T]; 6], n: usize) -> Six<'a, T> {
+        Six {
+            p: p.map(|s| &s[..n]),
+            n,
+        }
+    }
+
+    /// The six runs that start 0..=5 elements into `line`: a 6-tap filter's operands.
+    #[inline(always)]
+    pub fn shifted(line: &'a [T]) -> Six<'a, T> {
+        let n = line.len() - 5;
+        Six {
+            p: core::array::from_fn(|k| &line[k..k + n]),
+            n,
+        }
+    }
+}
+
+impl Six<'_, u8> {
+    /// The 32 bytes from offset `x` of each run.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    pub fn y8(&self, x: usize) -> [__m256i; 6] {
+        assert!(x <= self.n && self.n - x >= 32, "32 bytes at {x} of {}", self.n);
+        let mut v = [_mm256_setzero_si256(); 6];
+        for (v, p) in v.iter_mut().zip(&self.p) {
+            let at = p[x..x + 32].as_ptr();
+            // SAFETY: `at` starts 32 readable bytes; loadu needs no alignment.
+            *v = unsafe { _mm256_loadu_si256(at.cast()) };
+        }
+        v
+    }
+}
+
+impl Six<'_, i16> {
+    /// The 16 values from offset `x` of each run.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    pub fn y16(&self, x: usize) -> [__m256i; 6] {
+        assert!(x <= self.n && self.n - x >= 16, "16 values at {x} of {}", self.n);
+        let mut v = [_mm256_setzero_si256(); 6];
+        for (v, p) in v.iter_mut().zip(&self.p) {
+            let at = p[x..x + 16].as_ptr();
+            // SAFETY: `at` starts 16 readable values of two bytes; loadu needs no alignment.
+            *v = unsafe { _mm256_loadu_si256(at.cast()) };
+        }
+        v
+    }
+}
+
+/// Stores 32 bytes at `out[x..]`.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub fn put_y8(out: &mut [u8], x: usize, v: __m256i) {
+    let to = &mut out[x..x + 32];
+    // SAFETY: `to` is 32 writable bytes; storeu needs no alignment.
+    unsafe { _mm256_storeu_si256(to.as_mut_ptr().cast(), v) };
+}
+
+/// Stores 16 values at `out[x..]`.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub fn put_y16(out: &mut [i16], x: usize, v: __m256i) {
+    let to = &mut out[x..x + 16];
+    // SAFETY: `to` is 16 writable values of two bytes; storeu needs no alignment.
+    unsafe { _mm256_storeu_si256(to.as_mut_ptr().cast(), v) };
+}

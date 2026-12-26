@@ -78,8 +78,8 @@ jobs:
         env:
           AVOCET_SIMD: "off"
 
-      - name: loom model of the row wavefront (own target dir, so --cfg loom does not rebuild the rest)
-        run: cargo test -p avocet --test loom_wavefront --release --locked
+      - name: loom models of the row wavefront and row progress (own target dir, so --cfg loom does not rebuild the rest)
+        run: cargo test -p avocet --test loom_wavefront --test loom_progress --release --locked
         env:
           RUSTFLAGS: --cfg loom
           CARGO_TARGET_DIR: target/loom
