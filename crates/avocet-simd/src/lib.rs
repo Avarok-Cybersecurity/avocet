@@ -17,6 +17,7 @@
 #[cfg(feature = "std")]
 extern crate std;
 
+pub mod dct8;
 mod isa;
 mod table;
 
@@ -31,6 +32,7 @@ mod x86;
 pub use isa::{ENV_VAR, SelectError};
 pub use isa::{Isa, IsaKind};
 pub use table::{
-    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn, Quant4, Quant8x8Out, Quant16,
-    QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn, Table,
+    Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn,
+    Quant4, Quant8, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8,
+    SubQuant8x8Fn, Table,
 };

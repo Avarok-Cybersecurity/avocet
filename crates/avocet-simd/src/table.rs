@@ -75,6 +75,30 @@ pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
 /// conforming stream can scale to (|d| < 2^25, so that no stage overflows).
 pub type IdctAddFn = fn(&mut [u8], usize, &[u8], usize, &[i32; 16]);
 
+/// The quantiser of an 8x8 block, as `Quant4` in 64-bit products: MF per raster position, the
+/// rounding offset, the shift and the largest magnitude.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quant8 {
+    pub mf: &'static [u32; 64],
+    pub f: u64,
+    pub qbits: u32,
+    pub cap: i32,
+}
+
+/// The scaling of an 8x8 block (8.5.13.1): LevelScale8x8 per raster position for qP % 6, and
+/// qP / 6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale8 {
+    pub ls: &'static [i32; 64],
+    pub e: i32,
+}
+
+/// Residual, forward 8x8 transform and quantisation: `(src, pred, quantiser)` to levels.
+pub type Dct8QuantFn = fn(&[u8; 64], &[u8; 64], &Quant8) -> [i32; 64];
+/// Scaling, inverse 8x8 transform and construction: `(pred, levels, scaling)` to samples.
+/// The levels are ones a conforming stream can hold, so that no stage overflows.
+pub type Dct8ReconFn = fn(&[u8; 64], &[i32; 64], &Scale8) -> [u8; 64];
+
 /// One edge's filter (8.7.2.3, 8.7.2.4, bit depth 8): alpha and beta (8-456..8-459), and per
 /// segment of the edge (4 luma sample sets, or 2 of each chroma plane) its bS (0..=4) and
 /// tC0 (Table 8-17 at indexA for that bS; read only where bS is 1..=3).
@@ -111,6 +135,8 @@ pub struct Table {
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
     pub idct4x4_add: Option<IdctAddFn>,
+    pub dct8_quant: Option<Dct8QuantFn>,
+    pub dct8_recon: Option<Dct8ReconFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
     pub deblock_chroma_h: Option<DeblockChromaFn>,

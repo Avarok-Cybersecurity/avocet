@@ -78,6 +78,24 @@ fn exact_pixel_kernels() {
     }
 }
 
+/// The 8x8 transform path, there and back, at the ends of both scaling branches.
+#[test]
+fn exact_dct8() {
+    let all = exact(128, 128, 1, 10);
+    let block = |half: &[u8]| -> Box<[u8; 64]> { half.to_vec().try_into().expect("64 samples") };
+    let (src, pred) = (block(&all[..64]), block(&all[64..]));
+    for (name, k) in every_isa() {
+        for (qp, dz) in [
+            (0, DeadZone::Intra),
+            (35, DeadZone::Inter),
+            (36, DeadZone::Intra),
+            (51, DeadZone::Inter),
+        ] {
+            super::dct8::check(name, &k, &src, &pred, qp, dz, 2063);
+        }
+    }
+}
+
 /// The macroblock kernels take exactly-sized arrays, boxed here so that Miri sees each end.
 #[test]
 fn exact_macroblock_quantisers() {

@@ -5,6 +5,8 @@
 
 use super::dct8::FORWARD;
 use super::scale::{NORM_ADJUST, NORM_ADJUST8, norm_class, norm_class8};
+use avocet_simd::Quant8;
+use avocet_simd::dct8::levels;
 
 /// Gains of the forward core transform per position class, as fractions: 1, 16/25, 4/5.
 const GAIN: [(i64, i64); 3] = [(1, 1), (16, 25), (4, 5)];
@@ -75,17 +77,17 @@ const fn row_norms8() -> [i64; 8] {
 
 /// `MF8[m][pos] = round(2^34 / (n_i n_j v8[m][class(pos)]))`, the reciprocal of the gain of
 /// the forward 8x8 transform at (i, j) times the decoder's LevelScale8x8 / 16.
-const MF8: [[i32; 64]; 6] = derive_mf8();
+static MF8: [[u32; 64]; 6] = derive_mf8();
 
-const fn derive_mf8() -> [[i32; 64]; 6] {
+const fn derive_mf8() -> [[u32; 64]; 6] {
     let n = row_norms8();
-    let mut out = [[0i32; 64]; 6];
+    let mut out = [[0u32; 64]; 6];
     let mut m = 0;
     while m < 6 {
         let mut pos = 0;
         while pos < 64 {
             let den = n[pos / 8] * n[pos % 8] * NORM_ADJUST8[m][norm_class8(pos)] as i64;
-            out[m][pos] = (((1i64 << 34) + den / 2) / den) as i32;
+            out[m][pos] = (((1i64 << 34) + den / 2) / den) as u32;
             pos += 1;
         }
         m += 1;
@@ -94,26 +96,12 @@ const fn derive_mf8() -> [[i32; 64]; 6] {
 }
 
 pub fn mf8(m: usize, pos: usize) -> i32 {
-    MF8[m][pos]
+    MF8[m][pos] as i32
 }
 
-/// The levels of `w` under one quantiser: `min((|W| x MF + f) >> qbits, max_level)` with W's
-/// sign, in u32 x u32 -> u64 products (one widening multiply per lane, which vectorises),
-/// with `f` = 2^qbits / 3 (intra) or / 6 (inter) computed once.
-#[inline(always)]
-fn levels_dz<const N: usize>(
-    w: &[i32; N],
-    mf: impl Fn(usize) -> u32,
-    qbits: u32,
-    max_level: i32,
-    dz: DeadZone,
-) -> [i32; N] {
-    let f = (1u64 << qbits) / dz.divisor() as u64;
-    core::array::from_fn(|pos| {
-        let mag = (((u64::from(w[pos].unsigned_abs()) * u64::from(mf(pos)) + f) >> qbits) as i64)
-            .min(i64::from(max_level)) as i32;
-        if w[pos] < 0 { -mag } else { mag }
-    })
+/// The rounding offset `f` of `dz`: 2^qbits / 3 (intra) or / 6 (inter).
+const fn offset(qbits: u32, dz: DeadZone) -> u64 {
+    (1 << qbits) / dz.divisor() as u64
 }
 
 /// Quantises a forward-transformed 4x4 block (raster order). `max_level` is the largest
@@ -129,14 +117,31 @@ pub fn quant8x8(w: &[i32; 64], qp: u8, max_level: i32) -> [i32; 64] {
 
 /// `quant8x8` with the rounding offset of `dz`.
 pub fn quant8x8_dz(w: &[i32; 64], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 64] {
-    let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
-    levels_dz(w, |pos| MF8[m][pos] as u32, qbits, max_level, dz)
+    let q = quant8(qp, dz, max_level);
+    levels(w, q.mf, q.f, q.qbits, q.cap)
+}
+
+/// The quantiser of `quant8x8_dz` in the form the kernels take.
+pub fn quant8(qp: u8, dz: DeadZone, max_level: i32) -> Quant8 {
+    let qbits = 20 + u32::from(qp / 6);
+    Quant8 {
+        mf: &MF8[usize::from(qp % 6)],
+        f: offset(qbits, dz),
+        qbits,
+        cap: max_level,
+    }
 }
 
 /// Quantises the forward luma DC transform (`hadamard::forward_luma_dc`).
 pub fn quant_luma_dc(wd: &[i32; 16], qp: u8, max_level: i32) -> [i32; 16] {
     let (m, qbits) = (usize::from(qp % 6), 16 + u32::from(qp / 6));
-    levels_dz(wd, |_| MF[m][0] as u32, qbits, max_level, DeadZone::Intra)
+    levels(
+        wd,
+        &[MF[m][0] as u32; 16],
+        offset(qbits, DeadZone::Intra),
+        qbits,
+        max_level,
+    )
 }
 
 /// Quantises the 2x2 chroma DC transform (`hadamard::chroma_dc` of the block DCs).
@@ -229,7 +234,7 @@ pub fn quant4x4_dz_portable(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone)
 /// `quant_chroma_dc` with the rounding offset of `dz`.
 pub fn quant_chroma_dc_dz(wd: &[i32; 4], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 4] {
     let (m, qbits) = (usize::from(qp % 6), 16 + u32::from(qp / 6));
-    levels_dz(wd, |_| MF[m][0] as u32, qbits, max_level, dz)
+    levels(wd, &[MF[m][0] as u32; 4], offset(qbits, dz), qbits, max_level)
 }
 
 /// The smallest |W00| of a 4x4 block that `quant4x4_dz` turns into a non-zero DC level.
