@@ -10,6 +10,7 @@ pub mod controller;
 pub mod keyframe;
 mod lag;
 pub mod lowres;
+mod lowres_intra;
 pub mod math;
 pub mod model;
 pub mod predictor;

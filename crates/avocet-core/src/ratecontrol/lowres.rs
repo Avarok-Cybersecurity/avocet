@@ -85,7 +85,7 @@ impl LowRes {
         Some(y * self.w + x)
     }
 
-    fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B], k: &Kernels) -> u32 {
+    fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B]) -> u32 {
         let top: Option<[u8; B]> = (y0 > 0).then(|| core::array::from_fn(|i| self.at(x0 + i, y0 - 1)));
         let left: Option<[u8; B]> = (x0 > 0).then(|| core::array::from_fn(|i| self.at(x0 - 1, y0 + i)));
         let sum = |e: &[u8; B]| e.iter().map(|&v| u32::from(v)).sum::<u32>();
@@ -94,14 +94,7 @@ impl LowRes {
             (Some(e), None) | (None, Some(e)) => (sum(&e) + 4) >> 3,
             (None, None) => 128,
         } as u8;
-        let mut best = k.satd_n(src, &[dc; B * B], B);
-        if let Some(t) = top {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| t[i % B]), B));
-        }
-        if let Some(l) = left {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| l[i / B]), B));
-        }
-        best
+        super::lowres_intra::intra_cost(src, dc, top.as_ref(), left.as_ref())
     }
 }
 
@@ -190,7 +183,7 @@ pub fn block_cost(
 ) -> BlockCost {
     let (x0, y0) = (bx * B, by * B);
     let src = cur.block(x0, y0);
-    let intra = cur.intra_cost(x0, y0, &src, k);
+    let intra = cur.intra_cost(x0, y0, &src);
     let (inter, mv) = prev.map_or((0, (0, 0)), |p| {
         let (pc, mv) = inter_cost(p, x0, y0, &src, &[(0, 0), left, top], k);
         (pc.min(intra), mv)
