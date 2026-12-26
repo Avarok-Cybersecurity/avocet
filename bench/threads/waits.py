@@ -10,14 +10,14 @@ Needs BENCH_CLIPS.
 import argparse, json, os, statistics, subprocess, sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ci"))
-from clips import cut_name  # noqa: E402
+from clips import FRAMES, cut_name  # noqa: E402
 from common import MODES  # noqa: E402
 
 STREAM = "/dev/shm/waits.264"
 
 
 def run(driver, clip, preset, crf, threads, mode, prefix=()):
-    cmd = [*prefix, driver, os.path.join(os.environ["BENCH_CLIPS"], cut_name(clip)), "300", preset,
+    cmd = [*prefix, driver, os.path.join(os.environ["BENCH_CLIPS"], cut_name(clip)), str(FRAMES), preset,
            f"crf{crf}", STREAM, *MODES[mode]["avocet"]]
     p = subprocess.run(cmd, env=dict(os.environ, AVOCET_THREADS=str(threads)), capture_output=True, text=True)
     if p.returncode:
