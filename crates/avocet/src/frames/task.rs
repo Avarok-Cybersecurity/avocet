@@ -7,7 +7,7 @@ use super::rows::{self, Chain};
 use super::shared::{Publisher, SharedRef};
 use crate::pool::sync::pause;
 use crate::pool::workers::Spawner;
-use avocet_core::analysis::weights::weighted_copy;
+use avocet_core::analysis::weights::weighted_copy_rows;
 use avocet_core::encoder::{Context, FrameTask};
 use avocet_core::frame::RefPicture;
 use avocet_core::inter::ref_rows_needed;
@@ -35,7 +35,10 @@ pub(crate) struct PictureTask {
 
 struct Started {
     offsets: Option<Vec<i8>>,
+    /// The weighted copy of RefPicList0[0] a weighted picture searches, and its macroblock rows
+    /// weighted so far.
     weighted: Option<RefPicture>,
+    weighted_rows: usize,
     chain: Chain,
     /// The next row to code and the rows published so far.
     row: usize,
@@ -104,48 +107,61 @@ impl PictureTask {
             ..
         } = self;
         if started.is_none() {
-            // A weighted picture's search reads RefPicList0[0] weighted: the copy waits for
-            // the whole reference.
-            let mut weighted = None;
-            if !task.weights.is_none() {
-                let first = &lists.0[0];
-                if !ready(first, first.rows()) {
-                    return Stop::Wait(Arc::clone(first), first.rows());
-                }
-                weighted_copy(&first.read(), &task.weights, &mut weighted);
-            }
             let offsets = ctx.aq_offsets(&task.src);
-            let job = ctx.job(task, *qp, offsets.as_deref(), &[], &[], weighted.as_ref());
+            let job = ctx.job(task, *qp, offsets.as_deref(), &[], &[], None);
             let chain = Chain::new(&job);
             *started = Some(Started {
                 offsets,
-                weighted,
+                weighted: None,
+                weighted_rows: 0,
                 chain,
                 row: 0,
                 published: 0,
             });
         }
         let s = started.as_mut().expect("started");
-        let job = ctx.job(task, *qp, s.offsets.as_deref(), &[], &[], s.weighted.as_ref());
-        let (filters, rows) = (job.filters(), job.geometry().mb_height());
+        let rows = ctx.geometry().mb_height();
+        let weighs = !task.weights.is_none();
         while s.row < rows {
             let need = ref_rows_needed(s.row, rows);
             if let Some(r) = lists.0.iter().chain(&lists.1).find(|r| !ready(r, need)) {
                 return Stop::Wait(Arc::clone(r), need);
             }
-            let st = storage.as_mut().expect("storage");
-            let out = (&mut st.recon, &mut st.records[..]);
-            rows::row(
-                &job,
-                &mut s.chain,
-                s.row,
-                lists,
-                out,
-                &filters,
-                publisher.as_mut(),
-                &mut s.published,
-            );
-            s.row += 1;
+            // A weighted picture's search reads RefPicList0[0] weighted: the copy follows the
+            // reference by rows, as far as it is final (the last band once it is complete,
+            // borders included).
+            if weighs && s.weighted_rows < need {
+                let first = &lists.0[0];
+                let to = first.final_rows();
+                weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..to);
+                s.weighted_rows = to;
+            }
+            let job = ctx.job(task, *qp, s.offsets.as_deref(), &[], &[], s.weighted.as_ref());
+            let filters = job.filters();
+            // Rows whose references (and weighted copy) are final already, with this job.
+            loop {
+                let st = storage.as_mut().expect("storage");
+                let out = (&mut st.recon, &mut st.records[..]);
+                rows::row(
+                    &job,
+                    &mut s.chain,
+                    s.row,
+                    lists,
+                    out,
+                    &filters,
+                    publisher.as_mut(),
+                    &mut s.published,
+                );
+                s.row += 1;
+                if s.row == rows {
+                    break;
+                }
+                let need = ref_rows_needed(s.row, rows);
+                let refs_final = lists.0.iter().chain(&lists.1).all(|r| r.has_rows(need));
+                if !refs_final || (weighs && s.weighted_rows < need) {
+                    break;
+                }
+            }
         }
         Stop::Done
     }
