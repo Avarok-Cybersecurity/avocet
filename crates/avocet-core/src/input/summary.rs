@@ -24,10 +24,25 @@ pub struct LumaSums {
 impl LumaSums {
     /// The sums of a luma plane of whole macroblocks.
     pub fn of(luma: &Plane) -> LumaSums {
-        let mb_width = luma.width() / 16;
-        let mut mbs = vec![[0u32; 2]; mb_width * (luma.height() / 16)];
-        for (y, line) in luma.data().chunks_exact(luma.width()).enumerate() {
-            add_line(&mut mbs[mb_width * (y / 16)..][..mb_width], line);
+        let (width, mb_width) = (luma.width(), luma.width() / 16);
+        let mut mbs = Vec::with_capacity(mb_width * (luma.height() / 16));
+        // Per column over the 16 lines of a macroblock row, then per macroblock: element-wise
+        // work on whole lines, which vectorises, and one reduction per macroblock.
+        let (mut sum, mut squares) = (vec![0u32; width], vec![0u32; width]);
+        for band in luma.data().chunks_exact(16 * width) {
+            sum.fill(0);
+            squares.fill(0);
+            for line in band.chunks_exact(width) {
+                add_line(&mut sum, &mut squares, line);
+            }
+            let columns = |v: &[u32]| {
+                v.as_chunks::<16>()
+                    .0
+                    .iter()
+                    .map(|c| c.iter().sum::<u32>())
+                    .collect::<Vec<_>>()
+            };
+            mbs.extend(columns(&sum).into_iter().zip(columns(&squares)).map(|(s, q)| [s, q]));
         }
         LumaSums { mbs }
     }
@@ -42,24 +57,15 @@ impl LumaSums {
     }
 }
 
-/// Adds one line of luma to the sums of the macroblocks it crosses. u32 suffices: a macroblock
-/// sums to at most 256 * 255^2.
-///
-/// Sixteen samples at a time in lanes that halve step by step. A plain sum of sixteen squares
-/// is unrolled before the vectoriser sees it, and compiled to a scalar multiply per sample.
-/// Not inlined, so that the module checks can find it.
+/// Adds one line of luma to the column sums. u32 suffices: a macroblock sums to at most
+/// 256 * 255^2. Not inlined, so that the module checks can find it.
 #[inline(never)]
-fn add_line(row: &mut [[u32; 2]], line: &[u8]) {
-    for (acc, samples) in row.iter_mut().zip(line.as_chunks::<16>().0) {
-        // 255^2 fits u16.
-        let v = samples.map(u16::from);
-        let squares = v.map(|v| v * v);
-        let sum: [u16; 8] = core::array::from_fn(|k| v[k] + v[k + 8]);
-        let sum: [u16; 4] = core::array::from_fn(|k| sum[k] + sum[k + 4]);
-        let q: [u32; 8] = core::array::from_fn(|k| u32::from(squares[k]) + u32::from(squares[k + 8]));
-        let q: [u32; 4] = core::array::from_fn(|k| q[k] + q[k + 4]);
-        acc[0] += sum.iter().map(|&s| u32::from(s)).sum::<u32>();
-        acc[1] += q.iter().sum::<u32>();
+fn add_line(sum: &mut [u32], squares: &mut [u32], line: &[u8]) {
+    for ((s, q), &v) in sum.iter_mut().zip(squares.iter_mut()).zip(line) {
+        // 255^2 fits u16, so the multiply is a 16-bit one.
+        let v = u16::from(v);
+        *s += u32::from(v);
+        *q += u32::from(v * v);
     }
 }
 
