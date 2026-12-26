@@ -17,7 +17,7 @@ fn frame(t: usize) -> LowRes {
             *v = ((u * 7 + w * 3) % 160 + h % 64) as u8;
         }
     }
-    LowRes::new(&p)
+    LowRes::new(&p, true)
 }
 
 #[test]

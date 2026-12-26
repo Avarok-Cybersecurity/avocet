@@ -138,9 +138,9 @@ fn textured(w: usize, h: usize, seed: u32, shift: usize) -> Plane {
 #[test]
 fn metric_separates_cuts_from_motion() {
     let (w, h) = (256, 160);
-    let a = LowRes::new(&textured(w, h, 1, 0));
-    let moved = LowRes::new(&textured(w, h, 1, 6));
-    let other = LowRes::new(&textured(w, h, 9, 0));
+    let a = LowRes::new(&textured(w, h, 1, 0), true);
+    let moved = LowRes::new(&textured(w, h, 1, 6), true);
+    let other = LowRes::new(&textured(w, h, 9, 0), true);
     let first = frame_cost(
         &a,
         None,
