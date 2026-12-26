@@ -21,6 +21,7 @@ pub mod hrd;
 pub mod matrix;
 pub mod matrix_p;
 pub mod rc;
+pub mod recode;
 pub mod stream;
 pub mod threads;
 
