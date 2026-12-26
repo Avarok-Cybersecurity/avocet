@@ -58,6 +58,14 @@ impl SharedRef {
             .unwrap_or_else(|Aborted| panic!("the frame thread of a reference failed"))
     }
 
+    /// How many macroblock rows are final now (all of them: the picture is complete, borders
+    /// included).
+    pub(crate) fn final_rows(&self) -> usize {
+        self.progress
+            .count()
+            .unwrap_or_else(|Aborted| panic!("the frame thread of a reference failed")) as usize
+    }
+
     /// Runs `then` once `rows` macroblock rows are final or the producer has failed (`then`
     /// finds out with `has_rows`).
     pub(crate) fn when_rows(&self, rows: usize, then: Then) {

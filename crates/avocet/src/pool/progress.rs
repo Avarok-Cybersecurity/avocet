@@ -82,6 +82,14 @@ impl Progress {
     }
 
     /// Whether the count is at least `v`.
+    /// The count now.
+    pub(crate) fn count(&self) -> Result<u32, Aborted> {
+        if self.aborted.load(Ordering::Acquire) != 0 {
+            return Err(Aborted);
+        }
+        Ok(self.done.load(Ordering::Acquire))
+    }
+
     pub(crate) fn reached(&self, v: u32) -> Result<bool, Aborted> {
         if self.aborted.load(Ordering::Acquire) != 0 {
             return Err(Aborted);
