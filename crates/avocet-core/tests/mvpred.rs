@@ -7,7 +7,7 @@ mod motion_oracle;
 
 use avocet_core::inter::mvpred::{MotionNb, predict};
 use avocet_core::inter::{BlockMotion, Partition};
-use motion_oracle::{Model, Pic, Rng, ctx, decision, mvp};
+use motion_oracle::{Model, Pic, Rng, ctx, mvp};
 
 #[test]
 fn vs_clause_8_4_1_3() {
@@ -15,10 +15,10 @@ fn vs_clause_8_4_1_3() {
     let mut checked = 0;
     for _ in 0..300 {
         let pic = Pic::random(&mut rng, 5, 4, 3);
-        let decisions: Vec<_> = pic.mbs.iter().map(decision).collect();
+        let heads: Vec<_> = pic.mbs.iter().map(motion_oracle::head).collect();
         let mut nbs = Vec::new();
         common::gather::walk(
-            &decisions,
+            &heads,
             |i| ctx(&pic, i),
             false,
             |_, _, win| {

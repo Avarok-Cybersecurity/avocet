@@ -1,7 +1,7 @@
-//! A macroblock's context entries (window.rs) from its decision record, and the residual
+//! A macroblock's context entries (window.rs) from its head, and the residual
 //! fields from its summary once the slice coder has derived it.
 
-use super::decision::{LumaMode, MbDecision};
+use super::decision::{LumaMode, MbHead};
 use super::window::{CtxEntry, EntryKind, MbEntries, REF_UNUSED, abs_mvd, flag};
 use crate::entropy::summary::MbSummary;
 use crate::inter::{BiMotion, Mv, Partition};
@@ -13,7 +13,7 @@ const BOTTOM: [(usize, usize); 2] = [(0, 3), (2, 3)];
 const RIGHT: [(usize, usize); 2] = [(3, 0), (3, 2)];
 
 /// An entry with `d`'s chroma mode and no motion, mode DC and residual fields zero.
-fn base(d: &MbDecision, kind: EntryKind, flags: u8) -> CtxEntry {
+fn base(d: &MbHead, kind: EntryKind, flags: u8) -> CtxEntry {
     CtxEntry {
         kind,
         flags,
@@ -42,7 +42,7 @@ fn put(e: &mut CtxEntry, q: usize, m: BiMotion) {
 
 impl MbEntries {
     /// The prediction fields of `d`'s entries; the residual fields are zero.
-    pub fn of(d: &MbDecision) -> MbEntries {
+    pub fn of(d: &MbHead) -> MbEntries {
         match &d.luma_mode {
             LumaMode::I16x16 { .. } => same(base(d, EntryKind::I16x16, flag::INTRA)),
             LumaMode::I4x4 { modes } => {
@@ -117,7 +117,7 @@ impl MbEntries {
     /// Intra_16x16, which codes mb_qp_delta without residual).
     pub fn coded(&mut self, s: &MbSummary, i16x16: bool) {
         let mut flags = 0;
-        if MbDecision::codes_qp_delta_of(i16x16, s.cbp_luma, s.cbp_chroma) {
+        if MbHead::codes_qp_delta_of(i16x16, s.cbp_luma, s.cbp_chroma) {
             flags |= flag::QP_DELTA;
         }
         if s.chroma_dc_coded[0] {

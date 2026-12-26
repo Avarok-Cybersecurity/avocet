@@ -6,12 +6,13 @@
 use super::bpred;
 use super::cost::{I16X16_MB_BITS, lambda};
 use super::decide::{AnalysisParams, analyse_mb_with};
-use super::decision::{BPred, InterPred, LumaMode, MbOutcome, SourceMb};
-use super::inter_code::{self, InterCoded};
+use super::decision::{BPred, InterPred, LumaMode};
+use super::inter_code;
 use super::luma16;
 use super::motion::{InterParams, MbSearch};
 use super::neighbours::Neighbours;
-use super::pmb::outcome;
+use super::pmb::head;
+use super::state::{LevelMap, MbState, SourceMb};
 use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::search::mvd_bits;
@@ -49,7 +50,8 @@ pub fn analyse_b_mb(
     src: &SourceMb,
     bp: &BParams,
     ap: &AnalysisParams,
-) -> MbOutcome {
+    out: &mut MbState,
+) {
     let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
@@ -63,9 +65,9 @@ pub fn analyse_b_mb(
         motion: direct,
     };
     if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
-        let pred = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
-        if inter_code::codes_nothing(src, &pred, qp, qpc, ap) {
-            return outcome(skip, qp, InterCoded::nothing(pred));
+        out.recon = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
+        if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
+            return head(skip, qp, LevelMap::default(), out);
         }
     }
     let search = |list: usize, ip: &InterParams| {
@@ -121,7 +123,7 @@ pub fn analyse_b_mb(
     if near_intra && best.1 > skip_bound {
         let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
-            return analyse_mb_with(nb, src, ap, i16);
+            return analyse_mb_with(nb, src, ap, i16, out);
         }
     }
     let luma = match best.0 {
@@ -131,9 +133,10 @@ pub fn analyse_b_mb(
         Some(_) => bi_luma,
     };
     let pred = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
-    let coded = inter_code::code(src, &pred, qp, qpc, ap);
+    inter_code::code(src, &pred, qp, qpc, ap, out);
+    let map = out.head.map;
     let mode = match best.0 {
-        None if coded.is_empty() => skip,
+        None if map.is_empty() => skip,
         None => LumaMode::BDirect {
             skip: false,
             motion: direct,
@@ -146,5 +149,5 @@ pub fn analyse_b_mb(
             })
         }
     };
-    outcome(mode, qp, coded)
+    head(mode, qp, map, out);
 }

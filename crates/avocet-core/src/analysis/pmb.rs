@@ -3,11 +3,12 @@
 
 use super::cost::{I16X16_MB_BITS, lambda};
 use super::decide::{AnalysisParams, analyse_mb_with};
-use super::decision::{InterPred, LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};
-use super::inter_code::{self, InterCoded};
+use super::decision::{InterPred, LumaMode, MbHead};
+use super::inter_code;
 use super::luma16;
 use super::motion::{Candidate, InterParams, MbSearch};
 use super::neighbours::Neighbours;
+use super::state::{LevelMap, MbPixels, MbState, SourceMb};
 use crate::frame::RefPicture;
 use crate::inter::chroma_mc::predict_chroma;
 use crate::inter::interp::predict_luma;
@@ -30,7 +31,8 @@ const PART_BITS: [(Partition, u32); 4] = [
 const INTRA_IN_P_BITS: u32 = I16X16_MB_BITS + 4;
 
 /// The prediction of a whole macroblock at luma (x0, y0), partition by partition, with the
-/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274).
+/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274),
+/// into `out`.
 pub fn predict_mb(
     refs: &[&RefPicture],
     wp: &PredWeights,
@@ -38,12 +40,8 @@ pub fn predict_mb(
     y0: isize,
     p: &InterPred,
     k: &Kernels,
-) -> MbPixels {
-    let mut out = MbPixels {
-        y: [0; 256],
-        cb: [0; 64],
-        cr: [0; 64],
-    };
+    out: &mut MbPixels,
+) {
     for idx in 0..p.part.count() {
         let r = p.part.rect(idx);
         let pic = refs[usize::from(p.ref_idx[idx])];
@@ -75,7 +73,6 @@ pub fn predict_mb(
             }
         }
     }
-    out
 }
 
 fn skip_pred(mv: Mv) -> InterPred {
@@ -87,20 +84,14 @@ fn skip_pred(mv: Mv) -> InterPred {
     }
 }
 
-pub(super) fn outcome(luma_mode: LumaMode, qp: u8, coded: InterCoded) -> MbOutcome {
-    MbOutcome {
-        decision: MbDecision {
-            luma_mode,
-            chroma_mode: 0,
-            qp,
-            luma_dc: [0; 16],
-            luma: coded.luma,
-            chroma_dc: coded.chroma.dc_levels,
-            chroma_ac: coded.chroma.ac_levels,
-            counts: coded.counts,
-        },
-        recon: coded.recon,
-    }
+/// Names `out`'s macroblock, whose map is in place: an inter one has no chroma mode.
+pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, out: &mut MbState) {
+    out.head = MbHead {
+        luma_mode,
+        chroma_mode: 0,
+        qp,
+        map,
+    };
 }
 
 pub fn analyse_p_mb(
@@ -109,7 +100,8 @@ pub fn analyse_p_mb(
     src: &SourceMb,
     ip: &InterParams,
     ap: &AnalysisParams,
-) -> MbOutcome {
+    out: &mut MbState,
+) {
     let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
@@ -119,11 +111,12 @@ pub fn analyse_p_mb(
     // block's DC survives.
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     if ip.motion.early_skip {
-        let pred = predict_mb(ip.refs, &ip.weights, x0, y0, &skip_pred(skip), &ap.kernels);
+        let pred = &mut out.recon;
+        predict_mb(ip.refs, &ip.weights, x0, y0, &skip_pred(skip), &ap.kernels, pred);
         if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
-            && inter_code::codes_nothing(src, &pred, qp, qpc, ap)
+            && inter_code::codes_nothing(src, pred, qp, qpc, ap, &mut out.levels)
         {
-            return outcome(LumaMode::PSkip { mv: skip }, qp, InterCoded::nothing(pred));
+            return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
         }
     }
     let search = MbSearch {
@@ -157,14 +150,15 @@ pub fn analyse_p_mb(
     if best.cost > skip_bound {
         let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
-            return analyse_mb_with(nb, src, ap, i16);
+            return analyse_mb_with(nb, src, ap, i16, out);
         }
     }
-    let pred = predict_mb(ip.refs, &ip.weights, x0, y0, &best.pred, &ap.kernels);
-    let coded = inter_code::code(src, &pred, qp, qpc, ap);
-    let p = best.pred;
-    if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && coded.is_empty() {
-        return outcome(LumaMode::PSkip { mv: skip }, qp, coded);
+    let (p, mut pred) = (best.pred, MbPixels::ZERO);
+    predict_mb(ip.refs, &ip.weights, x0, y0, &p, &ap.kernels, &mut pred);
+    inter_code::code(src, &pred, qp, qpc, ap, out);
+    let map = out.head.map;
+    if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && map.is_empty() {
+        return head(LumaMode::PSkip { mv: skip }, qp, map, out);
     }
-    outcome(LumaMode::Inter(p), qp, coded)
+    head(LumaMode::Inter(p), qp, map, out);
 }

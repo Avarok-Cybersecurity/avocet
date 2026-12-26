@@ -2,7 +2,7 @@
 //! summary and `--verbose` lines), and the raw sums behind PSNR and SSIM. Logarithms need
 //! `std`, so PSNR in dB is computed by the bindings from `plane_sse`.
 
-use crate::analysis::MbDecision;
+use crate::analysis::MbRecord;
 use crate::frame::Plane;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,14 +16,14 @@ pub struct FrameSummary {
 impl FrameSummary {
     /// Counts by macroblock type: intra, coded inter (P16x16..P8x8, B_Direct_16x16 and the
     /// B 16x16 types) and skipped (P_Skip, B_Skip).
-    pub fn of(decisions: &[MbDecision]) -> FrameSummary {
-        let qp_sum: u64 = decisions.iter().map(|d| u64::from(d.qp)).sum();
-        let count = |f: fn(&MbDecision) -> bool| decisions.iter().filter(|d| f(d)).count() as u32;
+    pub fn of(records: &[MbRecord]) -> FrameSummary {
+        let qp_sum: u64 = records.iter().map(|d| u64::from(d.qp)).sum();
+        let count = |f: fn(&MbRecord) -> bool| records.iter().filter(|d| f(d)).count() as u32;
         FrameSummary {
-            intra_mbs: count(MbDecision::is_intra),
+            intra_mbs: count(MbRecord::is_intra),
             inter_mbs: count(|d| !d.is_intra() && !d.is_skip()),
-            skip_mbs: count(MbDecision::is_skip),
-            qp_avg: qp_sum as f64 / decisions.len().max(1) as f64,
+            skip_mbs: count(MbRecord::is_skip),
+            qp_avg: qp_sum as f64 / records.len().max(1) as f64,
         }
     }
 }

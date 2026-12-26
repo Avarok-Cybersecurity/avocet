@@ -5,6 +5,7 @@
 use super::block::{construct, residual};
 use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
+use super::state::level16;
 use crate::intra::modes::{block8_neighbour_modes, predicted_mode};
 use crate::intra::pred8x8::{self, Edge8};
 use crate::kernels::Kernels;
@@ -14,8 +15,9 @@ use crate::transform::{dct8, quant, scale, scan};
 pub struct Intra8x8 {
     pub cost: u32,
     pub modes: [u8; 4],
-    /// Levels per luma4x4BlkIdx: the interleaved 4x4 lists of each 8x8 block (MbDecision).
-    pub levels: [[i32; 16]; 16],
+    /// Levels and which are not zero, as `Levels::luma` and `LevelMap::luma` hold 8x8 blocks.
+    pub levels: [[i16; 16]; 16],
+    pub map: [u16; 16],
     pub recon: [u8; 256],
 }
 
@@ -96,6 +98,7 @@ pub fn encode(
         cost: 0,
         modes: [0; 4],
         levels: [[0; 16]; 16],
+        map: [0; 16],
         recon: [0; 256],
     };
     for b8 in 0..4 {
@@ -116,9 +119,9 @@ pub fn encode(
         let r = dct8::inverse8x8(&scale::scale8x8(&levels, qp));
         put8(&mut out.recon, b8, &construct(&best_pred, &r));
         out.modes[b8] = best;
-        for (k, list) in scan::interleave8x8(&scan::scan8(&levels)).into_iter().enumerate() {
-            out.levels[4 * b8 + k] = list;
-        }
+        let levels = levels.map(level16);
+        out.levels.as_flattened_mut()[64 * b8..64 * b8 + 64].copy_from_slice(&levels);
+        out.map[4 * b8..4 * b8 + 4].copy_from_slice(&scan::significant8(&levels));
         out.cost += best_cost;
         if out.cost >= limit {
             return None;

@@ -4,11 +4,10 @@
 //! from. The rate-control loop is in `drive.rs`, the coding of one picture in `context.rs`.
 
 use super::context::Context;
-use super::mbs::blank_decision;
 use super::recon::Recon;
 use super::reorder::Reorder;
 use super::stats::FrameSummary;
-use crate::analysis::MbDecision;
+use crate::analysis::MbRecord;
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::frame::{Dpb, Picture, RefMeta, RefPicture};
 use crate::input::SourceFrame;
@@ -55,9 +54,9 @@ pub struct CoreEncoder {
     /// Source frames' storage no task holds any more, for the caller's next frames
     /// (`source_storage`).
     pub(super) sources: Vec<Picture>,
-    /// The decision record of every macroblock of the picture being coded (storage reused
+    /// The record of every macroblock of the picture being coded (storage reused
     /// from picture to picture, cut into one part per slice).
-    pub(super) decisions: Vec<MbDecision>,
+    pub(super) records: Vec<MbRecord>,
     pub(super) dpb: Dpb<RefMeta>,
     pub(super) idr_pic_id: u32,
     pub(super) frame_num: u32,
@@ -92,7 +91,7 @@ impl CoreEncoder {
             spare: Vec::new(),
             half_scratch: Vec::new(),
             sources: Vec::new(),
-            decisions: alloc::vec![blank_decision(); geo.mb_count()],
+            records: alloc::vec![MbRecord::BLANK; geo.mb_count()],
             dpb: Dpb::new(ctx.params.dpb_frames(), ctx.sps.log2_max_frame_num),
             idr_pic_id: 0,
             frame_num: 0,

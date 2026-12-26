@@ -1,15 +1,15 @@
 //! One picture's coding as parts that a schedule may run in any order and on any thread
-//! (design 2.6): each slice's analysis and entropy coding, and each macroblock's deblocking.
-//! The parts read only the `PictureJob`; what each one writes is passed to it, so the borrow
-//! checker proves them independent. `Sequential` (schedule.rs) is the reference schedule:
-//! any other must give the same bytes (decision D2).
+//! (design 2.6): each slice's coding, or its analysis and entropy coding apart (handover.rs),
+//! and each macroblock's deblocking. The parts read only the `PictureJob`; what each one
+//! writes is passed to it, so the borrow checker proves them independent. `Sequential`
+//! (schedule.rs) is the reference schedule: any other must give the same bytes (decision D2).
 
 use super::core::FrameKind;
-use super::mbs::{settle_qp, source_mb, store_mb};
+use super::mbs::{source_mb, store_mb};
 use super::slice::{CodedSlice, SliceCoder, SliceSpan};
 use crate::analysis::{
-    AnalysisParams, BParams, InterParams, MbCtx, MbDecision, MbEntries, MbOutcome, MbPixels, NbRow, Neighbours, Window,
-    analyse_b_mb, analyse_mb, analyse_p_mb,
+    AnalysisParams, BParams, InterParams, MbCtx, MbPixels, MbRecord, MbState, NbRow, Neighbours, Window, analyse_b_mb,
+    analyse_mb, analyse_p_mb,
 };
 use crate::deblock::{self, SliceFilter};
 use crate::frame::{Picture, RefPicture};
@@ -67,28 +67,27 @@ impl PictureJob<'_> {
         self.slices
     }
 
-    /// Analyses slice `si` into `recon` and `decisions` (the slice's macroblocks, in order),
-    /// settles their QPs and codes the slice: `analyse` and `store` for every macroblock in
-    /// order, then `settle` and `write`. Analysis reads only the slice's own rows of `recon`
-    /// (neighbours outside the slice are unavailable, 6.4.11), so `recon` may be any picture
-    /// whose rows of this slice nothing else writes meanwhile.
-    pub fn code_slice(&self, si: usize, recon: &mut Picture, decisions: &mut [MbDecision]) -> CodedSlice {
+    /// Codes slice `si` in one pass: each macroblock is analysed into one `MbState`, its
+    /// samples stored in `recon`, its syntax written, and what the rest of the picture's
+    /// coding reads of it kept in `records` (the slice's macroblocks, in order). Analysis
+    /// reads only the slice's own rows of `recon` (neighbours outside the slice are
+    /// unavailable, 6.4.11), so `recon` may be any picture whose rows of this slice nothing
+    /// else writes meanwhile.
+    pub fn code_slice(&self, si: usize, recon: &mut Picture, records: &mut [MbRecord]) -> CodedSlice {
         let span = self.slices[si];
-        assert_eq!(
-            decisions.len(),
-            span.mb_count,
-            "one decision per macroblock of the slice"
-        );
-        let mut row = NbRow::new(self.geo.mb_width());
-        for (i, d) in decisions.iter_mut().enumerate() {
+        assert_eq!(records.len(), span.mb_count, "one record per macroblock of the slice");
+        let (mut row, mut mb) = (NbRow::new(self.geo.mb_width()), MbState::new());
+        let mut coder = self.slice_coder(si);
+        for (i, record) in records.iter_mut().enumerate() {
             let ctx = self.mb_ctx(si, span.first_mb + i);
-            let out = self.analyse(&ctx, recon, &row.window(&ctx));
-            store_mb(recon, &ctx, &out.recon);
-            row.store(ctx.mb_x, &MbEntries::of(&out.decision));
-            *d = out.decision;
+            let win = row.window(&ctx);
+            self.analyse(&ctx, recon, &win, &mut mb);
+            store_mb(recon, &ctx, &mb.recon);
+            let entries = coder.code(&ctx, &win, &mut mb);
+            row.store(ctx.mb_x, &entries);
+            *record = MbRecord::of(&mb.head);
         }
-        self.settle(decisions);
-        self.write(si, decisions)
+        coder.finish()
     }
 
     /// The context of macroblock `addr` of slice `si`: AQ moves a lossy QP within 1..=51;
@@ -100,12 +99,12 @@ impl PictureJob<'_> {
         MbCtx::new(self.geo, addr, self.slices[si].first_mb, si, qp)
     }
 
-    /// Analyses one macroblock. `recon` holds the constructed (not deblocked) samples of its
-    /// available neighbours: the last line of the row above and, to its left, its own row;
-    /// `win` its neighbour window (`NbRow` walked in address order with the entries of the
-    /// macroblocks before it, `MbEntries::of`).
-    pub fn analyse(&self, ctx: &MbCtx, recon: &Picture, win: &Window) -> MbOutcome {
-        self.analyse_with(ctx, recon, win, (self.inter.refs, self.inter1.refs))
+    /// Analyses one macroblock into `out`. `recon` holds the constructed (not deblocked)
+    /// samples of its available neighbours: the last line of the row above and, to its left,
+    /// its own row; `win` its neighbour window (`NbRow` walked in address order with the entries of the
+    /// macroblocks before it, whose prediction fields it reads).
+    pub fn analyse(&self, ctx: &MbCtx, recon: &Picture, win: &Window, out: &mut MbState) {
+        self.analyse_with(ctx, recon, win, (self.inter.refs, self.inter1.refs), out);
     }
 
     /// `analyse` predicting from the pictures `l0` and `l1` (the picture's lists, in order)
@@ -117,7 +116,8 @@ impl PictureJob<'_> {
         recon: &Picture,
         win: &Window,
         (l0, l1): (&[&RefPicture], &[&RefPicture]),
-    ) -> MbOutcome {
+        out: &mut MbState,
+    ) {
         let nb = Neighbours::from_window(recon, win, ctx);
         let mb = source_mb(self.src.picture(), ctx);
         assert_eq!(
@@ -147,8 +147,8 @@ impl PictureJob<'_> {
             },
         );
         match self.kind {
-            FrameKind::Idr | FrameKind::I => analyse_mb(&nb, &mb, self.analysis),
-            FrameKind::P => analyse_p_mb(&nb, &MotionNb::from_window(win, 0), &mb, &inter, self.analysis),
+            FrameKind::Idr | FrameKind::I => analyse_mb(&nb, &mb, self.analysis, out),
+            FrameKind::P => analyse_p_mb(&nb, &MotionNb::from_window(win, 0), &mb, &inter, self.analysis, out),
             FrameKind::B => {
                 let mnb = [0, 1].map(|l| MotionNb::from_window(win, l));
                 let bp = BParams {
@@ -156,7 +156,7 @@ impl PictureJob<'_> {
                     l1: inter1,
                     col: self.col,
                 };
-                analyse_b_mb(&nb, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis)
+                analyse_b_mb(&nb, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis, out)
             }
         }
     }
@@ -166,23 +166,10 @@ impl PictureJob<'_> {
         store_mb(recon, ctx, px);
     }
 
-    /// Gives a slice's macroblocks without mb_qp_delta the QP they have (`settle_qp`), once
-    /// the whole slice is analysed.
-    pub fn settle(&self, decisions: &mut [MbDecision]) {
-        settle_qp(decisions, self.qp);
-    }
-
-    /// `settle` for a run of a slice's macroblocks that follows `prev` (`None` at the
-    /// slice's start): the QP a macroblock without mb_qp_delta gets is its predecessor's.
-    pub fn settle_after(&self, run: &mut [MbDecision], prev: Option<&MbDecision>) {
-        settle_qp(run, prev.map_or(self.qp, |d| d.qp));
-    }
-
-    /// Codes slice `si` from its settled `decisions`.
-    pub fn write(&self, si: usize, decisions: &[MbDecision]) -> CodedSlice {
-        let mut coder = self.slice_coder(si);
-        coder.code(self.geo, decisions);
-        coder.finish()
+    /// Settles the records of a run of a slice's macroblocks taken as analysed
+    /// (`MbRecord::settle`); `prev` is the record before the run, `None` at the slice's start.
+    pub fn settle_after(&self, run: &mut [MbRecord], prev: Option<&MbRecord>) {
+        MbRecord::settle(run, prev.map_or(self.qp, |r| r.qp));
     }
 
     /// A coder for slice `si` that takes its macroblocks as they become available.
@@ -196,7 +183,7 @@ impl PictureJob<'_> {
             deblock: self.deblock,
             weights: self.inter.weights,
         };
-        SliceCoder::new(self.slices[si], si, &header, self.sps, self.pps)
+        SliceCoder::new(self.slices[si], &header, self.sps, self.pps)
     }
 
     /// Whether the picture is deblocked: the loop filter is on (disable_deblocking_filter_idc
@@ -215,35 +202,28 @@ impl PictureJob<'_> {
             .collect()
     }
 
-    /// Deblocks macroblock `addr` of a picture or strip (`deblock::deblock_mb`); `decisions`
+    /// Deblocks macroblock `addr` of a picture or strip (`deblock::deblock_mb`); `records`
     /// cover every macroblock of the picture.
-    pub fn deblock_mb(
-        &self,
-        pic: &mut Picture,
-        y0: usize,
-        filters: &[SliceFilter],
-        decisions: &[MbDecision],
-        addr: usize,
-    ) {
+    pub fn deblock_mb(&self, pic: &mut Picture, y0: usize, filters: &[SliceFilter], records: &[MbRecord], addr: usize) {
         let k = &self.analysis.kernels;
-        deblock::deblock_mb(pic, y0, self.geo, decisions, filters, self.chroma_qp_offset, addr, k);
+        deblock::deblock_mb(pic, y0, self.geo, records, filters, self.chroma_qp_offset, addr, k);
     }
 
     /// Deblocks the whole picture in macroblock order.
-    pub fn deblock_picture(&self, pic: &mut Picture, decisions: &[MbDecision]) {
+    pub fn deblock_picture(&self, pic: &mut Picture, records: &[MbRecord]) {
         let (k, filters) = (&self.analysis.kernels, self.filters());
-        deblock::deblock_picture(pic, self.geo, decisions, &filters, self.chroma_qp_offset, k);
+        deblock::deblock_picture(pic, self.geo, records, &filters, self.chroma_qp_offset, k);
     }
 }
 
-/// `decisions`, one per macroblock of the picture, cut into the slices' parts in order.
-pub fn split_slices<'d>(spans: &[SliceSpan], mut decisions: &'d mut [MbDecision]) -> Vec<&'d mut [MbDecision]> {
+/// `records`, one per macroblock of the picture, cut into the slices' parts in order.
+pub fn split_slices<'d>(spans: &[SliceSpan], mut records: &'d mut [MbRecord]) -> Vec<&'d mut [MbRecord]> {
     let mut parts = Vec::with_capacity(spans.len());
     for span in spans {
-        let (part, rest) = decisions.split_at_mut(span.mb_count);
+        let (part, rest) = records.split_at_mut(span.mb_count);
         parts.push(part);
-        decisions = rest;
+        records = rest;
     }
-    assert!(decisions.is_empty(), "the slices cover the picture");
+    assert!(records.is_empty(), "the slices cover the picture");
     parts
 }

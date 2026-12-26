@@ -6,8 +6,7 @@
 
 #![allow(dead_code)]
 
-use avocet_core::analysis::LevelCounts;
-use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
+use avocet_core::analysis::decision::{InterPred, LumaMode, MbHead};
 use avocet_core::analysis::{Avail, MbCtx};
 use avocet_core::inter::{Mv, Partition};
 
@@ -194,8 +193,8 @@ pub fn skip_mv(pic: &Pic, cur: usize) -> Mv {
     mvp(pic, cur, None, 0, 0)
 }
 
-/// The encoder's decision record for a model macroblock (residual all zero).
-pub fn decision(m: &Model) -> MbDecision {
+/// The encoder's head of a model macroblock (residual all zero).
+pub fn head(m: &Model) -> MbHead {
     let luma_mode = match *m {
         Model::Intra => LumaMode::I16x16 { mode: 2 },
         Model::Skip(mv) => LumaMode::PSkip { mv },
@@ -206,16 +205,7 @@ pub fn decision(m: &Model) -> MbDecision {
             mvd: [Mv::ZERO; 4],
         }),
     };
-    MbDecision {
-        luma_mode,
-        chroma_mode: 0,
-        qp: 26,
-        luma_dc: [0; 16],
-        luma: [[0; 16]; 16],
-        chroma_dc: [[0; 4]; 2],
-        chroma_ac: [[[0; 16]; 4]; 2],
-        counts: LevelCounts::default(),
-    }
+    MbHead::new(luma_mode, 0, 26)
 }
 
 /// The encoder's context of macroblock `cur` (availability as `MbCtx::new` derives it is

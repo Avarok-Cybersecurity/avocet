@@ -7,7 +7,7 @@ mod common;
 
 use avocet_core::inter::weight::PredWeights;
 
-use avocet_core::analysis::{InterPred, LevelCounts, LumaMode, MbCtx, MbDecision};
+use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbHead};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::encoder::CoreEncoder;
 use avocet_core::entropy::cabac::ctxinc;
@@ -17,6 +17,7 @@ use avocet_core::params::{CabacInitIdc, Deblock, Entropy, Fps, FrameSize, Geomet
 use avocet_core::syntax::{PicParams, SliceHeader, SliceType};
 use common::BitReader;
 use common::bins::{nb, syntax_ctx};
+use common::state::{Lists, state};
 
 /// Writes a slice header and reads it back by 7.3.3: cabac_init_idc (when read) and
 /// slice_qp_delta; the reader must then be exactly at the end of the header.
@@ -116,22 +117,12 @@ fn intra_chroma_pred_mode_ignores_inter_neighbours() {
     assert_eq!(ctxinc::intra_chroma_pred_mode(&ctx), 1);
 }
 
-fn mb(luma_mode: LumaMode, cbp_luma_block: Option<usize>) -> MbDecision {
-    let mut luma = [[0; 16]; 16];
+fn mb(luma_mode: LumaMode, cbp_luma_block: Option<usize>) -> MbHead {
+    let mut lists = Lists::default();
     if let Some(blk) = cbp_luma_block {
-        luma[blk][0] = 1;
+        lists.luma[blk][0] = 1;
     }
-    MbDecision {
-        luma_mode,
-        chroma_mode: 0,
-        qp: 26,
-        luma_dc: [0; 16],
-        luma,
-        chroma_dc: [[0; 4]; 2],
-        chroma_ac: [[[0; 16]; 4]; 2],
-        counts: LevelCounts::default(),
-    }
-    .recounted()
+    state(luma_mode, 0, 26, &lists).head
 }
 
 fn mv(x: i16, y: i16) -> Mv {
@@ -147,9 +138,9 @@ fn inter(part: Partition, ref_idx: [u8; 4], mvd: [Mv; 4]) -> LumaMode {
     })
 }
 
-/// The slice coder's context of the last of `ds`, the first macroblocks of a one-slice
-/// 2x2-macroblock picture.
-fn context(kind: SliceKind, ds: &[MbDecision]) -> SyntaxCtx {
+/// Hands `f` the slice coder's context of the last of `ds`, the first macroblocks of a
+/// one-slice 2x2-macroblock picture.
+fn context<T>(kind: SliceKind, ds: &[MbHead], f: impl Fn(&SyntaxCtx) -> T) -> T {
     let geo = Geometry::new(32, 32).expect("size");
     let mut out = None;
     common::gather::walk(
@@ -158,7 +149,7 @@ fn context(kind: SliceKind, ds: &[MbDecision]) -> SyntaxCtx {
         true,
         |i, _, win| {
             if i + 1 == ds.len() {
-                out = Some(SyntaxCtx::from_window(kind, win, &ds[i], &MbSummary::of(&ds[i])));
+                out = Some(f(&SyntaxCtx::from_window(kind, win, &ds[i], &MbSummary::of(&ds[i]))));
             }
         },
     );
@@ -166,9 +157,9 @@ fn context(kind: SliceKind, ds: &[MbDecision]) -> SyntaxCtx {
 }
 
 /// The context of macroblock 3 of a 2x2-macroblock picture with A = 2 and B = 1.
-fn gather(left: MbDecision, top: MbDecision, cur: &MbDecision) -> SyntaxCtx {
-    let decisions = [mb(LumaMode::I4x4 { modes: [2; 16] }, None), top, left, cur.clone()];
-    context(SliceKind::P { num_ref_idx_active: 2 }, &decisions)
+fn gather(left: MbHead, top: MbHead, cur: &MbHead, f: impl Fn(&SyntaxCtx)) {
+    let heads = [mb(LumaMode::I4x4 { modes: [2; 16] }, None), top, left, *cur];
+    context(SliceKind::P { num_ref_idx_active: 2 }, &heads, f);
 }
 
 #[test]
@@ -186,47 +177,54 @@ fn gather_reads_skip_and_inter_neighbours() {
         inter(Partition::P8x8, [1, 0, 1, 0], [mv(-3, 0), mv(7, 1), mv(0, 9), mv(2, 2)]),
         None,
     );
-    let ctx = gather(left, top, &cur);
-    assert_eq!(ctx.mb_a.map(|n| n.kind), Some(NbKind::Inter));
-    assert_eq!(
-        ctx.mb_a.map(|n| n.cbp_luma),
-        Some(1 << 1),
-        "block 5 lies in 8x8 block 1"
-    );
-    assert_eq!(
-        ctx.mb_b.map(|n| (n.kind, n.cbp_luma, n.cbp_chroma)),
-        Some((NbKind::Skip, 0, 0))
-    );
-    let right_of_a = PartNb::Inter {
-        ref_idx: 1,
-        mvd: [5, 40],
-    };
-    assert_eq!(ctx.part_left, [right_of_a; 4], "A's right column is its partition 1");
-    assert_eq!(ctx.part_top, [PartNb::Skip; 4]);
-    let part = |r: u8, x: u8, y: u8| PartNb::Inter {
-        ref_idx: r,
-        mvd: [x, y],
-    };
-    // Partition 0 of P_8x8 at (0, 0): A in macroblock A, B in the skipped macroblock B.
-    assert_eq!(ctx.part_neighbours(0, 0), (right_of_a, PartNb::Skip));
-    // Partition 1 at (2, 0): A is partition 0; partition 2 at (0, 2): B is partition 0.
-    assert_eq!(ctx.part_neighbours(2, 0), (part(1, 3, 0), PartNb::Skip));
-    assert_eq!(ctx.part_neighbours(0, 2), (right_of_a, part(1, 3, 0)));
-    // Partition 3 at (2, 2): A is partition 2, B is partition 1.
-    assert_eq!(ctx.part_neighbours(2, 2), (part(1, 0, 9), part(0, 7, 1)));
+    gather(left, top, &cur, |ctx| {
+        assert_eq!(ctx.mb_a().map(|n| n.kind), Some(NbKind::Inter));
+        assert_eq!(
+            ctx.mb_a().map(|n| n.cbp_luma),
+            Some(1 << 1),
+            "block 5 lies in 8x8 block 1"
+        );
+        assert_eq!(
+            ctx.mb_b().map(|n| (n.kind, n.cbp_luma, n.cbp_chroma)),
+            Some((NbKind::Skip, 0, 0))
+        );
+        let right_of_a = PartNb::Inter {
+            ref_idx: 1,
+            mvd: [5, 40],
+        };
+        let read = common::gather::read(ctx);
+        assert_eq!(
+            read.part_left[0], [right_of_a; 4],
+            "A's right column is its partition 1"
+        );
+        assert_eq!(read.part_top[0], [PartNb::Skip; 4]);
+        let part = |r: u8, x: u8, y: u8| PartNb::Inter {
+            ref_idx: r,
+            mvd: [x, y],
+        };
+        // Partition 0 of P_8x8 at (0, 0): A in macroblock A, B in the skipped macroblock B.
+        assert_eq!(ctx.part_neighbours(0, 0, 0), (right_of_a, PartNb::Skip));
+        // Partition 1 at (2, 0): A is partition 0; partition 2 at (0, 2): B is partition 0.
+        assert_eq!(ctx.part_neighbours(0, 2, 0), (part(1, 3, 0), PartNb::Skip));
+        assert_eq!(ctx.part_neighbours(0, 0, 2), (right_of_a, part(1, 3, 0)));
+        // Partition 3 at (2, 2): A is partition 2, B is partition 1.
+        assert_eq!(ctx.part_neighbours(0, 2, 2), (part(1, 0, 9), part(0, 7, 1)));
+    });
 }
 
 #[test]
 fn gather_marks_intra_and_unavailable_partitions() {
     let cur = mb(inter(Partition::P16x16, [0; 4], [mv(1, 1); 4]), None);
-    let ctx = context(SliceKind::P { num_ref_idx_active: 1 }, std::slice::from_ref(&cur));
+    let kind = SliceKind::P { num_ref_idx_active: 1 };
+    let read = context(kind, std::slice::from_ref(&cur), common::gather::read);
     assert_eq!(
-        (ctx.part_left, ctx.part_top),
+        (read.part_left[0], read.part_top[0]),
         ([PartNb::Unavailable; 4], [PartNb::Unavailable; 4])
     );
-    assert!(ctx.inter);
+    assert!(read.inter);
     let intra = mb(LumaMode::I16x16 { mode: 0 }, None);
-    let ctx = gather(intra.clone(), intra, &cur);
-    assert_eq!(ctx.part_neighbours(0, 0), (PartNb::Intra, PartNb::Intra));
-    assert_eq!(ctx.mb_a.map(|n| n.kind), Some(NbKind::I16x16));
+    gather(intra, intra, &cur, |ctx| {
+        assert_eq!(ctx.part_neighbours(0, 0, 0), (PartNb::Intra, PartNb::Intra));
+        assert_eq!(ctx.mb_a().map(|n| n.kind), Some(NbKind::I16x16));
+    });
 }

@@ -5,7 +5,7 @@
 use super::binarize::{BinCtx, BinSink, ueg_k};
 use super::ctxinc;
 use super::tables::{BLOCK_CAT_OFFSET, SIG_LAST_8X8};
-use crate::entropy::writer::BlockCat;
+use crate::entropy::writer::{Block, BlockCat};
 
 pub const CODED_BLOCK_FLAG: u16 = 85;
 pub const SIGNIFICANT_COEFF_FLAG: u16 = 105;
@@ -33,24 +33,26 @@ fn sig_last(c: usize, sig: u16, last: u16, i: usize) -> (u16, u16) {
     }
 }
 
-/// Codes one block. `coeffs` holds maxNumCoeff levels in coding order; `cbf_inc` is the
-/// ctxIdxInc of its coded_block_flag (9.3.3.1.1.9), unused for an 8x8 block, which is coded
-/// only when its cbp bit is set and so must hold a non-zero level.
-pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, coeffs: &[i32]) {
-    assert_eq!(coeffs.len(), cat.max_num_coeff(), "residual block length for {cat:?}");
+/// Codes one block, visiting its set `sig` bits; `cbf_inc` is the ctxIdxInc of its
+/// coded_block_flag (9.3.3.1.1.9), unused for an 8x8 block, which is coded only when its cbp
+/// bit is set and so must hold a non-zero level.
+pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, b: Block) {
+    let max = b.order.len();
+    assert_eq!(max, cat.max_num_coeff(), "residual block length for {cat:?}");
     let c = ctxinc::ctx_block_cat(cat);
     let [cbf, sig, last, abs] = BLOCK_CAT_OFFSET[c];
-    let end = coeffs.iter().rposition(|&v| v != 0);
     if c == 5 {
-        assert!(end.is_some(), "an 8x8 block is coded only with a non-zero level");
+        assert!(b.sig != 0, "an 8x8 block is coded only with a non-zero level");
     } else {
-        out.bin(BinCtx::Ctx(CODED_BLOCK_FLAG + cbf + cbf_inc), end.is_some());
+        out.bin(BinCtx::Ctx(CODED_BLOCK_FLAG + cbf + cbf_inc), b.sig != 0);
     }
-    let Some(end) = end else { return };
-    for (i, &v) in coeffs[..coeffs.len() - 1].iter().enumerate().take(end + 1) {
+    let Some(end) = b.sig.checked_ilog2() else { return };
+    let end = end as usize;
+    for i in 0..=end.min(max - 2) {
         let (sig_ctx, last_ctx) = sig_last(c, sig, last, i);
-        out.bin(BinCtx::Ctx(sig_ctx), v != 0);
-        if v != 0 {
+        let coded = b.sig >> i & 1 != 0;
+        out.bin(BinCtx::Ctx(sig_ctx), coded);
+        if coded {
             out.bin(BinCtx::Ctx(last_ctx), i == end);
         }
     }
@@ -59,11 +61,13 @@ pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, coeff
     } else {
         COEFF_ABS_LEVEL_MINUS1 + abs
     };
-    let (mut eq1, mut gt1) = (0u16, 0u16);
-    for &v in coeffs[..=end].iter().rev().filter(|&&v| v != 0) {
-        let minus1 = v.unsigned_abs() - 1;
-        let level = i32::try_from(minus1).expect("coefficient level fits i32");
-        ueg_k(out, level, 0, false, 14, |bin| {
+    let (mut eq1, mut gt1, mut left) = (0u16, 0u16, b.sig);
+    while left != 0 {
+        let k = left.ilog2();
+        left ^= 1 << k;
+        let v = b.level(k as usize);
+        let minus1 = v.abs() - 1;
+        ueg_k(out, minus1, 0, false, 14, |bin| {
             BinCtx::Ctx(abs_base + ctxinc::abs_level(c, bin, eq1, gt1))
         });
         out.bin(BinCtx::Bypass, v < 0);

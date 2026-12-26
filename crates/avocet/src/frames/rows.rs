@@ -1,22 +1,22 @@
 //! The row pipeline of an I or P picture, on two threads (design 20). The analyser waits,
 //! before macroblock row r, until each reference has `ref_rows_needed(r)` rows final, then
 //! analyses the row into a picture of its own, which stays unfiltered (what the analysis
-//! of the row below reads), and hands the row's samples and records to the finisher. The
-//! finisher copies them into the output picture, settles and entropy-codes the row,
-//! deblocks the row above and publishes the rows now final to the pictures that predict
-//! from this one. The chain of pictures predicting from each other thus advances at the
-//! speed of the analysis alone.
+//! of the row below reads), and hands the row's samples and syntax to the finisher. The
+//! finisher copies the samples into the output picture, takes the row's settled records,
+//! deblocks the row above, publishes the rows now final to the pictures that predict from
+//! this one, and entropy-codes the row. The chain of pictures predicting from each other
+//! thus advances at the speed of the analysis alone.
 //!
 //! Every step is the core's own function on the inputs `Sequential` gives it: the
-//! analysis reads the context entries of the macroblocks before it (taken from unsettled
-//! records, as `Sequential` settles a slice after analysing it) and the samples unfiltered;
-//! the entropy coder and the loop filter read settled records; deblocking row r - 1 once
-//! row r is in place is deblocking in macroblock order.
+//! analysis reads the prediction fields of the context entries of the macroblocks before it,
+//! which no settled QP changes, and the samples unfiltered; the entropy coder settles QPs as
+//! it codes, the loop filter reads records settled by the same rule; deblocking row r - 1
+//! once row r is in place is deblocking in macroblock order.
 
 use super::code::Storage;
 use super::shared::{Publisher, SharedRef};
-use avocet_core::analysis::{MbCtx, MbDecision, MbEntries, MbOutcome, NbRow, Window};
-use avocet_core::encoder::{CodedSlice, PictureJob};
+use avocet_core::analysis::{MbCtx, MbEntries, MbRecord, MbState, NbRow, Window};
+use avocet_core::encoder::{CodedSlice, PictureJob, RowCoder, RowSyntax};
 use avocet_core::frame::{Picture, Plane, RefPicture};
 use avocet_core::inter::ref_rows_needed;
 use std::sync::Arc;
@@ -27,30 +27,28 @@ use std::sync::mpsc::{Receiver, Sender};
 pub(crate) enum Handoff {
     /// The picture's AQ offsets, before its rows.
     Start { offsets: Option<Vec<i8>> },
-    /// Macroblock row `r`: its luma, Cb and Cr lines and its records, as analysed.
+    /// Macroblock row `r`: its luma, Cb and Cr lines and its syntax, as analysed.
     Row {
         r: usize,
         samples: [Vec<u8>; 3],
-        records: Vec<MbDecision>,
+        syntax: RowSyntax,
     },
     /// Every row is handed over; the analyser's storage comes back with the picture.
-    Done {
-        scratch: Picture,
-        analysed: Vec<MbDecision>,
-    },
+    Done { scratch: Picture },
 }
 
-/// The analyser: every row of `job` into `scratch` and `analysed`, each handed to `to`.
+/// The analyser: every row of `job` into `scratch` and one of `buffers`, each handed to
+/// `to`.
 pub(crate) fn analyse(
     job: &PictureJob<'_>,
     l0: &[Arc<SharedRef>],
     mut scratch: Picture,
-    mut analysed: Vec<MbDecision>,
+    mut buffers: Vec<RowSyntax>,
     to: &Sender<Handoff>,
 ) {
     let (w, rows) = (job.geometry().mb_width(), job.geometry().mb_height());
     let spans = job.slices();
-    let (mut si, mut nb) = (0, NbRow::new(w));
+    let (mut si, mut nb, mut mb) = (0, NbRow::new(w), MbState::new());
     for r in 0..rows {
         while si + 1 < spans.len() && spans[si + 1].first_mb <= r * w {
             si += 1;
@@ -58,41 +56,42 @@ pub(crate) fn analyse(
         for reference in l0 {
             reference.wait_rows(ref_rows_needed(r, rows));
         }
-        for (addr, record) in analysed.iter_mut().enumerate().skip(r * w).take(w) {
-            let mb = job.mb_ctx(si, addr);
-            let out = analyse_mb(job, &mb, &scratch, &nb.window(&mb), l0);
-            job.store(&mut scratch, &mb, &out.recon);
-            nb.store(mb.mb_x, &MbEntries::of(&out.decision));
-            *record = out.decision;
+        let mut syntax = buffers.pop().unwrap_or_default();
+        syntax.clear();
+        for addr in r * w..(r + 1) * w {
+            let ctx = job.mb_ctx(si, addr);
+            analyse_mb(job, &ctx, &scratch, &nb.window(&ctx), l0, &mut mb);
+            job.store(&mut scratch, &ctx, &mb.recon);
+            nb.store(ctx.mb_x, &MbEntries::of(&mb.head));
+            syntax.push(&mb);
         }
         let samples = [
             lines(&scratch.y, 16 * r, 16),
             lines(&scratch.cb, 8 * r, 8),
             lines(&scratch.cr, 8 * r, 8),
         ];
-        let records = analysed[r * w..(r + 1) * w].to_vec();
-        to.send(Handoff::Row { r, samples, records }).expect("the finisher");
+        to.send(Handoff::Row { r, samples, syntax }).expect("the finisher");
     }
-    to.send(Handoff::Done { scratch, analysed }).expect("the finisher");
+    to.send(Handoff::Done { scratch }).expect("the finisher");
 }
 
-/// The finisher: the handed rows into `recon` and `settled`, coded, deblocked and
+/// The finisher: the handed rows into `recon` and `records`, coded, deblocked and
 /// published; returns the coded slices and the storage, the analyser's included.
 pub(crate) fn finish(
     job: &PictureJob<'_>,
     from: &Receiver<Handoff>,
-    (recon, settled): (Picture, Vec<MbDecision>),
+    (mut recon, mut records): (Picture, Vec<MbRecord>),
     mut publisher: Option<&mut Publisher>,
 ) -> (Vec<CodedSlice>, Storage) {
-    let geo = *job.geometry();
+    let geo = job.geometry();
     let (w, rows) = (geo.mb_width(), geo.mb_height());
     let spans = job.slices();
-    let mut coders: Vec<_> = (0..spans.len()).map(|si| job.slice_coder(si)).collect();
+    let mut coders: Vec<_> = (0..spans.len()).map(|si| RowCoder::new(job, si)).collect();
+    let mut spent = Vec::with_capacity(rows);
     let filters = job.filters();
     let (mut published, mut si) = (0, 0);
-    let (mut recon, mut settled) = (recon, settled);
     for expect in 0..rows {
-        let Handoff::Row { r, samples, records } = from.recv().expect("the analyser") else {
+        let Handoff::Row { r, samples, syntax } = from.recv().expect("the analyser") else {
             panic!("row {expect} before the end");
         };
         assert_eq!(r, expect, "rows in order");
@@ -103,12 +102,14 @@ pub(crate) fn finish(
         put_lines(&mut recon.cb, 8 * r, &samples[1]);
         put_lines(&mut recon.cr, 8 * r, &samples[2]);
         let row = r * w..(r + 1) * w;
-        settled[row.clone()].clone_from_slice(&records);
-        let (before, run) = settled.split_at_mut(row.start);
+        let (before, run) = records.split_at_mut(row.start);
+        for (record, head) in run.iter_mut().zip(syntax.heads()) {
+            *record = MbRecord::of(head);
+        }
         let prev = (row.start > spans[si].first_mb).then(|| &before[row.start - 1]);
         job.settle_after(&mut run[..w], prev);
         if job.deblocks() && r > 0 {
-            deblock_row(job, &mut recon, &filters, &settled, r - 1);
+            deblock_row(job, &mut recon, &filters, &records, r - 1);
         }
         // Rows final: below r - 1 with the loop filter (row r - 1's last lines wait for row
         // r's filtering), below r without (r is the row just put in place; the half-sample
@@ -121,19 +122,20 @@ pub(crate) fn finish(
             published = k;
         }
         // Entropy coding last: the pictures waiting for the rows above do not wait for it.
-        coders[si].code(&geo, &settled[spans[si].first_mb..row.end]);
+        coders[si].code(job, &syntax);
+        spent.push(syntax);
     }
     if job.deblocks() {
-        deblock_row(job, &mut recon, &filters, &settled, rows - 1);
+        deblock_row(job, &mut recon, &filters, &records, rows - 1);
     }
-    let Handoff::Done { scratch, analysed } = from.recv().expect("the analyser") else {
+    let Handoff::Done { scratch } = from.recv().expect("the analyser") else {
         panic!("a row after the last");
     };
     let storage = Storage {
         recon,
         scratch,
-        analysed,
-        settled,
+        rows: spent,
+        records,
     };
     (coders.into_iter().map(|c| c.finish()).collect(), storage)
 }
@@ -142,12 +144,12 @@ fn deblock_row(
     job: &PictureJob<'_>,
     recon: &mut Picture,
     filters: &[avocet_core::deblock::SliceFilter<'_>],
-    settled: &[MbDecision],
+    records: &[MbRecord],
     r: usize,
 ) {
     let w = job.geometry().mb_width();
     for addr in r * w..(r + 1) * w {
-        job.deblock_mb(recon, 16 * r, filters, settled, addr);
+        job.deblock_mb(recon, 16 * r, filters, records, addr);
     }
 }
 
@@ -165,17 +167,24 @@ fn put_lines(p: &mut Plane, y: usize, data: &[u8]) {
 
 /// Analyses one macroblock with its references lent for the macroblock only, so a
 /// producer publishing rows waits for one macroblock at most.
-fn analyse_mb(job: &PictureJob<'_>, mb: &MbCtx, recon: &Picture, win: &Window, l0: &[Arc<SharedRef>]) -> MbOutcome {
+fn analyse_mb(
+    job: &PictureJob<'_>,
+    ctx: &MbCtx,
+    recon: &Picture,
+    win: &Window,
+    l0: &[Arc<SharedRef>],
+    out: &mut MbState,
+) {
     match l0 {
-        [] => job.analyse_with(mb, recon, win, (&[], &[])),
+        [] => job.analyse_with(ctx, recon, win, (&[], &[]), out),
         [one] => {
             let g = one.read();
-            job.analyse_with(mb, recon, win, (&[&*g], &[]))
+            job.analyse_with(ctx, recon, win, (&[&*g], &[]), out)
         }
         many => {
             let guards: Vec<_> = many.iter().map(|r| r.read()).collect();
             let pics: Vec<&RefPicture> = guards.iter().map(|g| &**g).collect();
-            job.analyse_with(mb, recon, win, (&pics, &[]))
+            job.analyse_with(ctx, recon, win, (&pics, &[]), out)
         }
     }
 }

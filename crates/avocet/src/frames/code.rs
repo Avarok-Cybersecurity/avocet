@@ -4,10 +4,10 @@
 
 use super::rows::{self, Handoff};
 use super::shared::{Publisher, SharedRef};
-use avocet_core::analysis::MbDecision;
+use avocet_core::analysis::MbRecord;
 use avocet_core::analysis::weights::weighted_copy;
 use avocet_core::bitstream::NalBuffer;
-use avocet_core::encoder::{Context, FrameSummary, FrameTask, Sequential, blank_decision, corner_motion};
+use avocet_core::encoder::{Context, FrameSummary, FrameTask, RowSyntax, Sequential};
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::params::Geometry;
 use std::sync::mpsc::{Receiver, Sender};
@@ -20,20 +20,21 @@ pub(crate) struct Storage {
     pub recon: Picture,
     /// The analyser's unfiltered picture (I and P pictures).
     pub scratch: Picture,
-    /// The records as analysed, and as settled (both one per macroblock).
-    pub analysed: Vec<MbDecision>,
-    pub settled: Vec<MbDecision>,
+    /// The rows' syntax buffers, one per macroblock row once a picture has used them
+    /// (I and P pictures).
+    pub rows: Vec<RowSyntax>,
+    /// One record per macroblock.
+    pub records: Vec<MbRecord>,
 }
 
 impl Storage {
     /// New storage around the output picture `recon` (on the thread that first needs it).
     pub fn new(geo: &Geometry, recon: Picture) -> Storage {
-        let n = geo.mb_count();
         Storage {
             recon,
             scratch: Picture::new(geo),
-            analysed: vec![blank_decision(); n],
-            settled: vec![blank_decision(); n],
+            rows: Vec::new(),
+            records: vec![MbRecord::BLANK; geo.mb_count()],
         }
     }
 }
@@ -58,7 +59,7 @@ pub(crate) fn analyse(
     task: &FrameTask,
     qp: u8,
     l0: &[Arc<SharedRef>],
-    (scratch, analysed): (Picture, Vec<MbDecision>),
+    (scratch, buffers): (Picture, Vec<RowSyntax>),
     to: &Sender<Handoff>,
 ) {
     let offsets = ctx.aq_offsets(&task.src);
@@ -74,7 +75,7 @@ pub(crate) fn analyse(
         weighted_copy(&l0[0].read(), &task.weights, &mut weighted);
     }
     let job = ctx.job(task, qp, offsets.as_deref(), &[], &[], weighted.as_ref());
-    rows::analyse(&job, l0, scratch, analysed, to);
+    rows::analyse(&job, l0, scratch, buffers, to);
 }
 
 /// The finisher of an I or P picture: its rows from `from` coded, filtered and published
@@ -85,7 +86,7 @@ pub(crate) fn finish(
     qp: u8,
     from: &Receiver<Handoff>,
     mut publisher: Option<Publisher>,
-    storage: (Picture, Vec<MbDecision>),
+    storage: (Picture, Vec<MbRecord>),
 ) -> Coded {
     let Handoff::Start { offsets } = from.recv().expect("the analyser") else {
         panic!("rows before the start");
@@ -93,10 +94,10 @@ pub(crate) fn finish(
     let job = ctx.job(task, qp, offsets.as_deref(), &[], &[], None);
     let (coded, storage) = rows::finish(&job, from, storage, publisher.as_mut());
     let spare = publisher.map(|p| {
-        let col = (ctx.params().bframes > 0).then(|| storage.settled.iter().map(corner_motion));
+        let col = (ctx.params().bframes > 0).then(|| storage.records.iter().map(MbRecord::corners));
         p.finish(&storage.recon, col.into_iter().flatten())
     });
-    let (nals, summary) = ctx.assemble(task, coded, &storage.settled);
+    let (nals, summary) = ctx.assemble(task, coded, &storage.records);
     Coded {
         nals,
         summary,
@@ -116,7 +117,7 @@ pub(crate) fn code_b(ctx: &Context, task: &FrameTask, qp: u8, lists: &Lists, mut
         guards.0.iter().map(|g| &**g).collect(),
         guards.1.iter().map(|g| &**g).collect(),
     );
-    let (recon, settled) = (&mut storage.recon, &mut storage.settled);
+    let (recon, records) = (&mut storage.recon, &mut storage.records);
     let (nals, summary) = ctx.code(
         task,
         qp,
@@ -124,7 +125,7 @@ pub(crate) fn code_b(ctx: &Context, task: &FrameTask, qp: u8, lists: &Lists, mut
         (&pics.0, &pics.1),
         &mut Sequential,
         recon,
-        settled,
+        records,
         &mut None,
     );
     Coded {

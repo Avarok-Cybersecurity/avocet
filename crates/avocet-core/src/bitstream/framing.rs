@@ -45,6 +45,17 @@ impl NalBuffer {
         });
     }
 
+    /// Appends `words` cabac_zero_words (7.3.2.10) to the last NAL unit, a coded slice: each
+    /// 0x0000 takes its emulation_prevention_three_byte (7.4.1), so each is three bytes.
+    pub fn append_zero_words(&mut self, words: usize) {
+        let last = self.spans.last_mut().expect("a NAL unit to stuff");
+        assert_ne!(self.bytes.last(), Some(&0), "a slice RBSP ends in its stop bit");
+        for _ in 0..words {
+            self.bytes.extend_from_slice(&[0, 0, 3]);
+        }
+        last.len += 3 * words;
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }

@@ -5,20 +5,20 @@ use super::batch::{self, MbSide};
 pub use super::control::SliceFilter;
 use super::filter::Thresholds;
 use super::strength::EdgeMb;
-use crate::analysis::decision::MbDecision;
+use crate::analysis::MbRecord;
 use crate::frame::Picture;
 use crate::kernels::Kernels;
 use crate::params::Geometry;
 use crate::transform::scale::chroma_qp;
 use alloc::vec::Vec;
 
-/// Deblocks the whole picture. `slices` are in address order; `decisions` cover every MB.
+/// Deblocks the whole picture. `slices` are in address order; `records` cover every MB.
 /// Nothing is done when every slice has the filter off; otherwise each macroblock's `EdgeMb`
 /// is taken once and kept for the macroblocks right of and below it.
 pub fn deblock_picture(
     pic: &mut Picture,
     geo: &Geometry,
-    decisions: &[MbDecision],
+    records: &[MbRecord],
     slices: &[SliceFilter],
     chroma_qp_offset: i8,
     k: &Kernels,
@@ -31,13 +31,13 @@ pub fn deblock_picture(
     let b = super::control::bi(slices);
     for addr in 0..geo.mb_count() {
         let (mx, my) = (addr % w, addr / w);
-        let cur = EdgeMb::of_kind(&decisions[addr], b);
+        let cur = EdgeMb::of_kind(&records[addr], b);
         let nb = Nb {
             cur: &cur,
             above: (my > 0).then(|| &row[mx]),
             left: (mx > 0).then(|| &row[mx - 1]),
         };
-        filter_mb(pic, 16 * my, geo, decisions, slices, chroma_qp_offset, addr, &nb, k);
+        filter_mb(pic, 16 * my, geo, records, slices, chroma_qp_offset, addr, &nb, k);
         if my == 0 {
             row.push(cur);
         } else {
@@ -59,7 +59,7 @@ pub fn deblock_mb(
     pic: &mut Picture,
     y0: usize,
     geo: &Geometry,
-    decisions: &[MbDecision],
+    records: &[MbRecord],
     slices: &[SliceFilter],
     chroma_qp_offset: i8,
     addr: usize,
@@ -72,16 +72,16 @@ pub fn deblock_mb(
     let (mx, my) = (addr % w, addr / w);
     let b = super::control::bi(slices);
     let (cur, above, left) = (
-        EdgeMb::of_kind(&decisions[addr], b),
-        (my > 0).then(|| EdgeMb::of_kind(&decisions[addr - w], b)),
-        (mx > 0).then(|| EdgeMb::of_kind(&decisions[addr - 1], b)),
+        EdgeMb::of_kind(&records[addr], b),
+        (my > 0).then(|| EdgeMb::of_kind(&records[addr - w], b)),
+        (mx > 0).then(|| EdgeMb::of_kind(&records[addr - 1], b)),
     );
     let nb = Nb {
         cur: &cur,
         above: above.as_ref(),
         left: left.as_ref(),
     };
-    filter_mb(pic, y0, geo, decisions, slices, chroma_qp_offset, addr, &nb, k);
+    filter_mb(pic, y0, geo, records, slices, chroma_qp_offset, addr, &nb, k);
 }
 
 /// What bS reads of the macroblock and of its upper and left neighbours (present when they
@@ -104,7 +104,7 @@ fn filter_mb(
     pic: &mut Picture,
     y0: usize,
     geo: &Geometry,
-    decisions: &[MbDecision],
+    records: &[MbRecord],
     slices: &[SliceFilter],
     chroma_qp_offset: i8,
     addr: usize,
@@ -121,9 +121,9 @@ fn filter_mb(
     let same_slice = |n: usize| slice_of(n) == slice_of(addr);
     let left = mx > 0 && (sl.idc != 2 || same_slice(addr - 1));
     let top = my > 0 && (sl.idc != 2 || same_slice(addr - w));
-    let qp = decisions[addr].qp;
+    let qp = records[addr].qp;
     // Largest QP gives alpha 0 (Table 8-16, monotone, as chroma QP): nothing filters (8-460).
-    let nb_qp = |on: bool, n: usize| if on { decisions[n].qp } else { qp };
+    let nb_qp = |on: bool, n: usize| if on { records[n].qp } else { qp };
     let q = qp
         .max(nb_qp(left, addr.wrapping_sub(1)))
         .max(nb_qp(top, addr.wrapping_sub(w)));
@@ -165,10 +165,10 @@ fn filter_mb(
         } else {
             (top, addr.wrapping_sub(w))
         };
-        let qp_p = if mb_edge { decisions[nb_addr].qp } else { qp };
+        let qp_p = if mb_edge { records[nb_addr].qp } else { qp };
         for (e, &seg) in bs[d].iter().enumerate() {
             // With the 8x8 transform only the 8x8 block edges are filtered (8.7).
-            if (e == 0 && !mb_edge) || (e % 2 == 1 && decisions[addr].transform_8x8()) {
+            if (e == 0 && !mb_edge) || (e % 2 == 1 && records[addr].transform_8x8()) {
                 continue;
             }
             let Some(f) = luma_t(if e == 0 { qp_p } else { qp }).edge(seg) else {

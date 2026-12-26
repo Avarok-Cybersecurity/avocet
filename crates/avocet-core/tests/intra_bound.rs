@@ -4,7 +4,8 @@
 
 use avocet_core::analysis::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
 use avocet_core::analysis::{
-    AnalysisParams, Avail, LumaMode, MbCtx, MbPixels, Neighbours, analyse_mb, luma4, luma8, luma16, search_limit,
+    AnalysisParams, Avail, LumaMode, MbCtx, MbPixels, MbState, Neighbours, analyse_mb, luma4, luma8, luma16,
+    search_limit,
 };
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::intra::modes::ModeNb;
@@ -117,8 +118,9 @@ proptest! {
                 _ if cost4 < cost16 => LumaMode::I4x4 { modes: i4.modes },
                 _ => LumaMode::I16x16 { mode: mode16 },
             };
-            let got = analyse_mb(&nb, &src, &params(k, intra8x8));
-            prop_assert_eq!(got.decision.luma_mode, want);
+            let mut got = MbState::new();
+            analyse_mb(&nb, &src, &params(k, intra8x8), &mut got);
+            prop_assert_eq!(got.head.luma_mode, want);
         }
     }
 
