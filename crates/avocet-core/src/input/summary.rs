@@ -24,26 +24,12 @@ pub struct LumaSums {
 impl LumaSums {
     /// The sums of a luma plane of whole macroblocks.
     pub fn of(luma: &Plane) -> LumaSums {
-        let (width, mb_width) = (luma.width(), luma.width() / 16);
-        let mut mbs = Vec::with_capacity(mb_width * (luma.height() / 16));
-        // Per column over the 16 lines of a macroblock row, then per macroblock: element-wise
-        // work on whole lines, which vectorises, and one reduction per macroblock.
-        let (mut sum, mut squares) = (vec![0u32; width], vec![0u32; width]);
-        for band in luma.data().chunks_exact(16 * width) {
-            sum.fill(0);
-            squares.fill(0);
-            for line in band.chunks_exact(width) {
-                add_line(&mut sum, &mut squares, line);
-            }
-            let columns = |v: &[u32]| {
-                v.as_chunks::<16>()
-                    .0
-                    .iter()
-                    .map(|c| c.iter().sum::<u32>())
-                    .collect::<Vec<_>>()
-            };
-            mbs.extend(columns(&sum).into_iter().zip(columns(&squares)).map(|(s, q)| [s, q]));
-        }
+        let width = luma.width();
+        let mbs = luma
+            .data()
+            .chunks_exact(16 * width)
+            .flat_map(|band| (0..width / 16).map(move |mx| mb_sums(band, width, 16 * mx)))
+            .collect();
         LumaSums { mbs }
     }
 
@@ -57,16 +43,29 @@ impl LumaSums {
     }
 }
 
-/// Adds one line of luma to the column sums. u32 suffices: a macroblock sums to at most
-/// 256 * 255^2. Not inlined, so that the module checks can find it.
+/// Sum and sum of squares of the macroblock at column `x` of a band of 16 lines of `width`.
+/// The sixteen columns stay in lanes over the lines and are added up once: sums in u16 (at
+/// most 16 * 255), squares two columns per u32 lane (at most 32 * 255^2), each a pair of
+/// products that fit 16 bits added, which is one multiply-add instruction where there is one.
+/// Not inlined, so that the module checks can find it.
 #[inline(never)]
-fn add_line(sum: &mut [u32], squares: &mut [u32], line: &[u8]) {
-    for ((s, q), &v) in sum.iter_mut().zip(squares.iter_mut()).zip(line) {
-        // 255^2 fits u16, so the multiply is a 16-bit one.
-        let v = u16::from(v);
-        *s += u32::from(v);
-        *q += u32::from(v * v);
+#[allow(clippy::needless_range_loop, reason = "lanes by index, which vectorise")]
+fn mb_sums(band: &[u8], width: usize, x: usize) -> [u32; 2] {
+    let (mut sum, mut squares) = ([0u16; 16], [0i32; 8]);
+    for line in band.chunks_exact(width) {
+        let v: &[u8; 16] = line[x..x + 16].try_into().expect("16 samples");
+        for k in 0..16 {
+            sum[k] += u16::from(v[k]);
+        }
+        for k in 0..8 {
+            let (a, b) = (i32::from(v[2 * k]), i32::from(v[2 * k + 1]));
+            squares[k] += a * a + b * b;
+        }
     }
+    [
+        sum.iter().map(|&s| u32::from(s)).sum(),
+        squares.iter().sum::<i32>() as u32,
+    ]
 }
 
 /// The sums of one source picture.
