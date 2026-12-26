@@ -1,7 +1,6 @@
-//! What every form of the 2x2 box average (`HalveFn`) shares, `avocet-core`'s portable and
-//! simd128 ones included: the row loop, which cuts each output row and its two source rows to
-//! their extent (the only bounds the vector code then relies on), and the scalar outputs. It
-//! is here, in safe code, because `avocet-core` depends on this crate and not the reverse.
+//! What the `HalveFn` kernels of every architecture share: the row loop, which cuts each
+//! output row and its two source rows to their extent (the only bounds the vector code then
+//! relies on), and the scalar form of a row's last outputs.
 
 /// Calls `row(out, r0, r1)` for each of the `h` output rows: `out` its `w` samples, `r0` and
 /// `r1` the 2w samples of source rows 2y and 2y + 1.

@@ -17,7 +17,8 @@
 #[cfg(feature = "std")]
 extern crate std;
 
-pub mod halve_rows;
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+mod halve_rows;
 mod isa;
 mod table;
 
