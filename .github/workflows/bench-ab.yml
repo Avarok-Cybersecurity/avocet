@@ -7,6 +7,13 @@ name: bench-ab
 # that alters the bitstream) each build is swept and timed at its own CRFs. Every round visits
 # both builds (swapping which goes first each round) and x264 in turn, at threads 1 and 4. Branches named bench-ab/** run
 # it on push; one ending in -<group> runs that clip group (bench/ci/clips.json).
+#
+# With AB_SAME_STREAMS "false" the gate jobs also run bench/ci/gate.py on the three standard clips,
+# whatever the branch's group: AFTER against x264 at each preset in AB_GATE_PRESETS (the presets the
+# change declares, stream-changes/README.md), BD-rate over CRF 18 to 34 for every metric each mode
+# judges. Any value above 0, a missing cell, or a preset other than ultrafast and superfast fails the
+# run, so a green run is a passed gate. The gate decides quality only: whether the change is fast
+# enough is a merge judgement on this run's timing (the ab jobs).
 
 on:
   push:
@@ -28,6 +35,8 @@ env:
   BEFORE: e94f029d98a110a39cca2fac9224159c9b0b1362
   AFTER: 863ae352c215cb121f76f1fe93c4e6bc51b3a7af
   AB_SAME_STREAMS: "false"
+  # With AB_SAME_STREAMS "false": the presets whose streams the change alters, e.g. "ultrafast".
+  AB_GATE_PRESETS: ""
   ROUNDS: "7"
 
 jobs:
@@ -87,6 +96,77 @@ jobs:
           name: ci-ab-${{ matrix.mode }}-${{ matrix.runner }}
           path: bench/results/ci-*-${{ matrix.mode }}-*-${{ matrix.runner }}.jsonl
           if-no-files-found: error
+
+  gate:
+    name: gate ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aq, psnr]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BENCH_RUNNER: ubuntu-24.04
+      BENCH_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Presets and the standard clips' group
+        if: env.AB_SAME_STREAMS == 'false'
+        run: |
+          python3 -c 'import sys; sys.path.insert(0, "bench/ci"); import gate; gate.presets(sys.argv[1])' "$AB_GATE_PRESETS"
+          group=$(python3 bench/ci/clips.py groups "$(python3 bench/ci/clips.py standard-ids)" | python3 -c 'import json, sys; g = json.load(sys.stdin); assert len(g) == 1, g; print(g[0])')
+          echo "BENCH_GROUP=$group" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/bench-setup
+        if: env.AB_SAME_STREAMS == 'false'
+        with:
+          wasm: "false"
+          group: ${{ env.BENCH_GROUP }}
+      - name: Build the after driver (AFTER's tree)
+        if: env.AB_SAME_STREAMS == 'false'
+        run: |
+          git fetch -q --depth 1 origin "$AFTER"
+          git worktree add -q "$RUNNER_TEMP/after" "$AFTER"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml"
+          echo "AB_AFTER_DRIVER=$RUNNER_TEMP/after/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
+      - name: Encode and score, x264 and after, CRF 18 to 34
+        if: env.AB_SAME_STREAMS == 'false'
+        run: python3 bench/ci/gate.py run --presets "$AB_GATE_PRESETS" --out "gate-${BENCH_MODE}.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.AB_SAME_STREAMS == 'false'
+        with:
+          name: gate-${{ matrix.mode }}
+          path: gate-*.jsonl
+          if-no-files-found: error
+
+  gate-verdict:
+    needs: gate
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.AB_SAME_STREAMS == 'false'
+        with:
+          pattern: gate-*
+          path: gate
+          merge-multiple: true
+      - name: Quality gate
+        if: env.AB_SAME_STREAMS == 'false'
+        run: |
+          set -o pipefail
+          python3 bench/ci/gate.py verdict gate --presets "$AB_GATE_PRESETS" | tee gate.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && env.AB_SAME_STREAMS == 'false'
+        with:
+          name: gate-report
+          path: |
+            gate.md
+            gate
 
   report:
     needs: ab
