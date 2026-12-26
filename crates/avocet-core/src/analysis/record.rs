@@ -15,7 +15,8 @@ pub struct MbRecord {
     flags: u8,
     /// QPY, once settled (`settle`).
     pub qp: u8,
-    /// Which 4x4 luma blocks have levels (AC levels for Intra_16x16): bit 4 * by + bx.
+    /// Which 4x4 luma blocks have levels (AC levels for Intra_16x16), as the loop filter asks
+    /// (8.7.2.1): with the 8x8 transform, all four of an 8x8 block that has one. Bit 4 * by + bx.
     pub coded: u16,
     /// The motion of each 8x8 quadrant in both lists: no partition coded here is smaller.
     pub motion: [BiMotion; 4],
@@ -35,13 +36,12 @@ impl MbRecord {
         if h.codes_qp_delta() {
             flags |= CODES_QP_DELTA;
         }
+        if h.transform_8x8() {
+            flags |= TRANSFORM_8X8;
+        }
         let motion = match &h.luma_mode {
-            LumaMode::I16x16 { .. } | LumaMode::I4x4 { .. } => {
+            LumaMode::I16x16 { .. } | LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. } => {
                 flags |= INTRA;
-                [BiMotion::INTRA; 4]
-            }
-            LumaMode::I8x8 { .. } => {
-                flags |= INTRA | TRANSFORM_8X8;
                 [BiMotion::INTRA; 4]
             }
             LumaMode::PSkip { mv } => {
@@ -71,7 +71,7 @@ impl MbRecord {
         MbRecord {
             flags,
             qp: h.qp,
-            coded: raster_coded(&h.map.luma),
+            coded: raster_coded(&h.map.luma, h.transform_8x8()),
             motion,
         }
     }
@@ -110,11 +110,13 @@ impl MbRecord {
     }
 }
 
-/// The blocks with levels, from bits by luma4x4BlkIdx to bits by raster position.
-fn raster_coded(luma: &[u16; 16]) -> u16 {
+/// The blocks with levels, from bits by luma4x4BlkIdx to bits by raster position; with the
+/// 8x8 transform (`t8`) an 8x8 block's four entries are one block's interleaved lists.
+fn raster_coded(luma: &[u16; 16], t8: bool) -> u16 {
     let (quads, _) = luma.as_chunks::<4>();
     quads.iter().enumerate().fold(0, |m, (q, b)| {
-        let bit = |k: usize| u16::from(b[k] != 0);
+        let any = t8 && b.iter().any(|&sig| sig != 0);
+        let bit = |k: usize| u16::from(any || b[k] != 0);
         let quad = bit(0) | bit(1) << 1 | bit(2) << 4 | bit(3) << 5;
         m | quad << (2 * (q % 2) + 8 * (q / 2))
     })

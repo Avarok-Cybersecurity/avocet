@@ -62,6 +62,7 @@ fn kernels() -> Vec<Kernels> {
 fn params(k: Kernels, intra8x8: bool) -> AnalysisParams {
     AnalysisParams {
         intra4x4: true,
+        transform_8x8_mode: intra8x8,
         intra8x8,
         intra_nxn_inter: true,
         metric: Metric::Satd,
