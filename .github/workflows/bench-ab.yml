@@ -32,11 +32,11 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   # Set all three on the bench-ab/** branch that runs the comparison. Both commits must hold the
   # streaming bench driver.
-  BEFORE: e94f029d98a110a39cca2fac9224159c9b0b1362
-  AFTER: 863ae352c215cb121f76f1fe93c4e6bc51b3a7af
+  BEFORE: 2c1350048886a3007142e471eadb42441420a0f3
+  AFTER: 3e6a20d68de5f0ba1d0318a50cbd9b00b308c425
   AB_SAME_STREAMS: "false"
   # With AB_SAME_STREAMS "false": the presets whose streams the change alters, e.g. "ultrafast".
-  AB_GATE_PRESETS: ""
+  AB_GATE_PRESETS: "ultrafast"
   ROUNDS: "7"
 
 jobs:
