@@ -98,13 +98,11 @@ fn chroma_mc_of_the_extremes_at_every_fraction() {
         .collect();
     let r = reference();
     for (name, k) in every_isa() {
-        for xf in 0..8 {
-            for yf in 0..8 {
-                let (mut got, mut want) = ([0u8; 128], [0u8; 128]);
-                (k.chroma_mc)(&mut got, 8, &src, 16, 8, 16, xf, yf);
-                (r.chroma_mc)(&mut want, 8, &src, 16, 8, 16, xf, yf);
-                assert_eq!(got, want, "{name} {xf} {yf}");
-            }
+        for (w, xf, yf) in (0..8).flat_map(|xf| (0..8).flat_map(move |yf| [(8, xf, yf), (4, xf, yf)])) {
+            let (mut got, mut want) = ([0u8; 128], [0u8; 128]);
+            (k.chroma_mc)(&mut got, 8, &src, 16, w, 16, xf, yf);
+            (r.chroma_mc)(&mut want, 8, &src, 16, w, 16, xf, yf);
+            assert_eq!(got, want, "{name} {w} wide, fraction {xf} {yf}");
         }
     }
 }
