@@ -4,7 +4,7 @@
 
 use super::chroma::ChromaQuant;
 use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
-use super::decision::{LumaMode, MbHead};
+use super::decision::{LumaMode, MbHead, TransformSize};
 use super::neighbours::Neighbours;
 use super::state::{MbState, SourceMb};
 use super::{chroma, lossless, luma4, luma8, luma16};
@@ -17,6 +17,8 @@ use crate::transform::scale::chroma_qp;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnalysisParams {
     pub intra4x4: bool,
+    /// transform_8x8_mode_flag: macroblocks may use the 8x8 transform.
+    pub transform_8x8_mode: bool,
     /// Intra_8x8 may be chosen (the 8x8 transform is on and the partition allowed).
     pub intra8x8: bool,
     /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
@@ -42,6 +44,20 @@ impl AnalysisParams {
             ..*self
         }
     }
+}
+
+/// The luma transform of each of k inter macroblocks, from its source and predicted luma.
+/// `may_8x8[i]` is `TransformSize::may_be_8x8` of macroblock i; where it is false the answer
+/// is `T4x4`. Every macroblock uses the 4x4 transform.
+pub fn inter_transforms(
+    _src: &[&[u8; 256]],
+    _pred: &[&[u8; 256]],
+    _qp: &[u8],
+    _may_8x8: &[bool],
+    _ap: &AnalysisParams,
+    out: &mut [TransformSize],
+) {
+    out.fill(TransformSize::T4x4);
 }
 
 pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, out: &mut MbState) {

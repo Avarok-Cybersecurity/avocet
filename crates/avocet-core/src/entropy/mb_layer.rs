@@ -85,7 +85,7 @@ pub fn write<W: EntropyWriter>(
     let (d, l) = (&mb.head, &mb.levels);
     assert!(
         cfg.transform_8x8_mode || !d.transform_8x8(),
-        "Intra_8x8 needs transform_8x8_mode_flag"
+        "the 8x8 transform needs transform_8x8_mode_flag"
     );
     if ctx.slice != SliceKind::I {
         let skipped = d.is_skip();
@@ -142,9 +142,9 @@ pub fn write<W: EntropyWriter>(
         w.cbp(ctx, cbp_l, cbp_c);
     }
     // An inter macroblock's partitions are all 8x8 or larger (B_Direct_16x16 with
-    // direct_8x8_inference_flag 1): it codes its 4x4 transform choice.
+    // direct_8x8_inference_flag 1): it codes its transform choice.
     if !d.is_intra() && cfg.transform_8x8_mode && cbp_l > 0 {
-        w.transform_8x8_flag(ctx, false);
+        w.transform_8x8_flag(ctx, d.transform_8x8());
     }
     if MbHead::codes_qp_delta_of(i16, cbp_l, cbp_c) {
         w.qp_delta(ctx, qp_delta);

@@ -52,6 +52,7 @@ impl Context {
         let pps = PicParams::derive(&params);
         let analysis = AnalysisParams {
             intra4x4: params.intra4x4 && (params.lossless_intra4x4 || !sps.transform_bypass),
+            transform_8x8_mode: params.transform8x8,
             intra8x8: params.transform8x8 && params.intra8x8,
             intra_nxn_inter: params.intra_nxn_inter,
             metric: params.decision_metric,

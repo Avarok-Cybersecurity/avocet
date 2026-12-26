@@ -11,7 +11,7 @@ use super::inter_code;
 use super::luma16;
 use super::motion::{InterParams, MbSearch};
 use super::neighbours::Neighbours;
-use super::pmb::head;
+use super::pmb::{head, inter_transform};
 use super::state::{LevelMap, MbState, SourceMb};
 use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;
@@ -67,7 +67,7 @@ pub fn analyse_b_mb(
     if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
         out.recon = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
         if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
-            return head(skip, qp, LevelMap::default(), out);
+            return head(skip, qp, LevelMap::default(), false, out);
         }
     }
     let search = |list: usize, ip: &InterParams| {
@@ -140,10 +140,7 @@ pub fn analyse_b_mb(
         Some(_) => bi_luma,
     };
     out.recon = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
-    inter_code::code(src, qp, qpc, ap, out);
-    let map = out.head.map;
     let mode = match best.0 {
-        None if map.is_empty() => skip,
         None => LumaMode::BDirect {
             skip: false,
             motion: direct,
@@ -156,5 +153,8 @@ pub fn analyse_b_mb(
             })
         }
     };
-    head(mode, qp, map, out);
+    inter_code::code(src, qp, qpc, ap, inter_transform(&mode, src, qp, ap, out), out);
+    let (map, t8) = (out.head.map, out.head.inter_8x8);
+    let mode = if best.0.is_none() && map.is_empty() { skip } else { mode };
+    head(mode, qp, map, t8, out);
 }
