@@ -2,8 +2,8 @@
 //! to code, otherwise the cheapest of the searched partitionings and Intra, then the residual.
 
 use super::cost::{I16X16_MB_BITS, lambda};
-use super::decide::{AnalysisParams, analyse_mb_with, inter_transforms};
-use super::decision::{InterPred, LumaMode, MbHead, TransformSize};
+use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
+use super::decision::{InterPred, LumaMode, MbHead};
 use super::inter_code;
 use super::luma16;
 use super::motion::{Candidate, InterParams, MbSearch};
@@ -145,20 +145,6 @@ pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, inter_8x8: bool, 
         map,
         inter_8x8,
     };
-}
-
-/// `inter_transforms` of the one macroblock of mode `mode` that `out.recon` predicts.
-pub(super) fn inter_transform(
-    mode: &LumaMode,
-    src: &SourceMb,
-    qp: u8,
-    ap: &AnalysisParams,
-    out: &MbState,
-) -> TransformSize {
-    let mut size = [TransformSize::T4x4];
-    let may = TransformSize::may_be_8x8(mode, ap);
-    inter_transforms(&[&src.y], &[&out.recon.y], &[qp], &[may], ap, &mut size);
-    size[0]
 }
 
 pub fn analyse_p_mb(

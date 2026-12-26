@@ -5,13 +5,13 @@
 
 use super::bpred;
 use super::cost::{I16X16_MB_BITS, lambda};
-use super::decide::{AnalysisParams, analyse_mb_with};
+use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
 use super::decision::{BPred, InterPred, LumaMode};
 use super::inter_code;
 use super::luma16;
 use super::motion::{InterParams, MbSearch};
 use super::neighbours::Neighbours;
-use super::pmb::{head, inter_transform};
+use super::pmb::head;
 use super::state::{LevelMap, MbState, SourceMb};
 use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;

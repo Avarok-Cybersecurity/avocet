@@ -60,6 +60,20 @@ pub fn inter_transforms(
     out.fill(TransformSize::T4x4);
 }
 
+/// `inter_transforms` of the one macroblock of mode `mode` that `out.recon` predicts.
+pub(super) fn inter_transform(
+    mode: &LumaMode,
+    src: &SourceMb,
+    qp: u8,
+    ap: &AnalysisParams,
+    out: &MbState,
+) -> TransformSize {
+    let mut size = [TransformSize::T4x4];
+    let may = TransformSize::may_be_8x8(mode, ap);
+    inter_transforms(&[&src.y], &[&out.recon.y], &[qp], &[may], ap, &mut size);
+    size[0]
+}
+
 pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, out: &mut MbState) {
     if ap.transform_bypass {
         // The lossless path chooses by its own cost; the SATD choice would be discarded.
