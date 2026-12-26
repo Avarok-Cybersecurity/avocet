@@ -51,7 +51,7 @@ pub fn sad16(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
         let d = absdiff(load16(a, r * sa), load16(b, r * sb));
         acc = i16x8_add(acc, u16x8_extadd_pairwise_u8x16(d));
     }
-    sum_u16(acc)
+    sum_u16(acc) + 1
 }
 
 /// The 4-point vertical Hadamard of four rows of differences, lane by lane.
