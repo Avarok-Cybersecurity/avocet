@@ -16,13 +16,20 @@ and any explanation below them.
 - Only files this change adds count (`git diff -M --diff-filter=A` against the merge base).
   Files already on the base branch are history and grant nothing; editing or renaming one
   grants nothing.
-- The named run must be a `bench.yml` run on the named SHA, or a `bench-ab.yml` run whose
-  `AFTER` is the named SHA, and must have concluded `success`; and the codec sources
-  (`crates/` and `bench/drivers/`) must be the same at that SHA and at the head. A change to
-  them after the measurement needs a new run and a new SHA in the file.
+- Only ultrafast and superfast may be declared.
+- The named run must be a `bench-ab.yml` run whose `AFTER` is the named SHA, with
+  `AB_SAME_STREAMS: "false"` and every declared preset in `AB_GATE_PRESETS`. It must have
+  concluded `success`, and so must its `gate-verdict` job: that job is the quality gate. A
+  `bench.yml` run, or a bench-ab run from before the gate, proves nothing.
+- What the gate ran must be the merge base's: `bench/ci/gate.py`, `bdrate.py`, `common.py`,
+  `clips.py`, `clips.json`, `bench/wp9.py`, the bench-setup action and bench-ab.yml's gate jobs,
+  byte-equal at the run's commit and at the merge base. If main changes them, measure again.
+- The codec sources (`crates/` and `bench/drivers/`) must be the same at that SHA and at the
+  head. A change to them after the measurement needs a new run and a new SHA in the file.
 - The declared presets must still give one stream per cell across 1, 2, 4, 8 and 16 threads
   and every table, and must differ from the base in at least one cell; every other preset must
   equal the base.
 
-`bench/ci/declared-changes.sh` checks the declarations and `bench/ci/identity-compare.sh`
+`bench/ci/declared-changes.sh` checks the declarations (its controls:
+`bench/ci/test-declared-changes.sh`, the identity workflow's declarations job) and `bench/ci/identity-compare.sh`
 applies the rules.
