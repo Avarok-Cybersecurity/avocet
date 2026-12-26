@@ -135,10 +135,14 @@ impl Isa {
             IsaKind::Portable => Table::default(),
             #[cfg(target_arch = "aarch64")]
             IsaKind::Neon => crate::neon::table(),
+            #[cfg(target_arch = "aarch64")]
+            IsaKind::NeonDot => crate::neon::dot_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Sse41 => crate::x86::sse41_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Avx2 => crate::x86::avx2_table(),
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx512 => crate::x86::avx512_table(),
         }
     }
 }
