@@ -52,6 +52,15 @@ fn every_kernel_refuses_a_short_buffer() {
                 (k.half_row)(&mut h, &mut v, &mut c, &mut mid, rows)
             });
         }
+        // 3 rows of 40 outputs at stride 48 from 6 rows of 80 samples at stride 96.
+        let (src, mut out) = (vec![0u8; 5 * 96 + 80], vec![0u8; 2 * 48 + 40]);
+        let mut short_out = vec![0u8; 2 * 48 + 39];
+        refuses(&format!("{name} halve dst"), || {
+            (k.halve)(&mut short_out, 48, &src, 96, 40, 3)
+        });
+        refuses(&format!("{name} halve src"), || {
+            (k.halve)(&mut out, 48, &src[..5 * 96 + 79], 96, 40, 3)
+        });
         let mut dst = vec![0u8; 16 * 3 + 3];
         refuses(&format!("{name} idct4x4_add"), || {
             (k.idct4x4_add)(&mut dst, 16, &full, 16, &[0; 16])

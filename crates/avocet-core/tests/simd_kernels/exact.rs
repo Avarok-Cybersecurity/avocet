@@ -114,3 +114,21 @@ fn exact_half_row() {
         }
     }
 }
+
+/// Rows of every kind: narrower than any step, one step, a step and one, two steps and one.
+#[test]
+fn exact_halve() {
+    let r = reference();
+    for (w, h) in [(1, 1), (7, 2), (15, 1), (16, 3), (17, 2), (33, 3), (40, 1)] {
+        let (ss, ds) = (2 * w + 1, w + 2);
+        let src = exact(2 * w, ss, 2 * h, 11);
+        let run = |f: avocet_simd::HalveFn| {
+            let mut dst = vec![7; (h - 1) * ds + w];
+            f(&mut dst, ds, &src, ss, w, h);
+            dst
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.halve), run(r.halve), "{name} {w}x{h}");
+        }
+    }
+}
