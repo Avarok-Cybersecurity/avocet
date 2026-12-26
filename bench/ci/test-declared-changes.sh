@@ -6,7 +6,10 @@
 # AFTER 3e6a20d; bench.yml run 51824141567 measured fac0610; bench-ab run 51858688976 (commit
 # 2934169) predates the gate. GitHub deletes runs after the retention period (90 days here), so
 # their API answers are recorded in declared-changes-runs.json and a stand-in `gh` serves them; the
-# commits are kept by the tags fixture/declared-changes/*.
+# commits are kept by the tags fixture/declared-changes/*. To pin another run: tag its commit and
+# its AFTER there, and add to the file, under its id, "run" (conclusion, head_sha and path of
+# `gh api repos/<repo>/actions/runs/<id>`) and "jobs" (name and conclusion of each of its jobs,
+# from the same path with /jobs).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 GATED_RUN=52000169485 GATED_COMMIT=43a0abda62b4ebf9d596a11a89b2a7a6f5f905d6
@@ -28,6 +31,7 @@ set -euo pipefail
 path=${2#*/actions/runs/}
 part=run
 case "$path" in */jobs*) part=jobs ;; esac
+jq -e --arg id "${path%%/*}" 'has($id)' "$RUNS" > /dev/null || { echo "stand-in gh: no recorded run ${path%%/*}" >&2; exit 1; }
 jq -er --arg id "${path%%/*}" --arg part "$part" '.[$id][$part]' "$RUNS" | jq -r "$4"
 STUB
 chmod +x "$tmp/bin/gh"
@@ -76,6 +80,8 @@ head=$(case_of "$GATED_COMMIT" ultrafast "$OLD_RUN" "$OLD_AFTER")
 expect "a bench-ab run from before the gate" "$GATED_COMMIT" "$head" "has no successful gate-verdict job"
 head=$(case_of "$GATED_COMMIT" superfast "$GATED_RUN" "$GATED_AFTER")
 expect "a run gated on another preset" "$GATED_COMMIT" "$head" "gated ultrafast only, not superfast"
+head=$(case_of "$GATED_COMMIT" ultrafast 1 "$GATED_AFTER")
+expect "a run GitHub no longer has" "$GATED_COMMIT" "$head" "run 1 cannot be read"
 base=$(edited_base)
 head=$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")
 expect "a gate that is not the merge base's" "$base" "$head" "is not the merge base's"

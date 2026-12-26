@@ -40,7 +40,12 @@ while IFS= read -r f; do
   [ "$bad" = 0 ] || continue
   # The run: a green bench-ab run (only it carries the quality gate) whose AFTER is the measured
   # SHA, read from the workflow at the run's commit.
-  info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.conclusion) \(.head_sha) \(.path)"') || info="missing - -"
+  info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.conclusion) \(.head_sha) \(.path)"') || info=""
+  if [ -z "$info" ]; then
+    echo "::error::$f: run $run cannot be read: GitHub has deleted it (runs go after the retention period) or did not answer; if it is gone, measure again and name the new run" >&2
+    bad=1 fail=1
+    continue
+  fi
   read -r conclusion run_sha wf <<< "$info"
   if [ "$wf" != .github/workflows/bench-ab.yml ]; then
     echo "::error::$f: run $run is a run of ${wf:-nothing}; only a bench-ab.yml run carries the quality gate" >&2
