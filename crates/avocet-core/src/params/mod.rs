@@ -5,6 +5,7 @@ mod error;
 pub mod geometry;
 pub mod level;
 mod level_name;
+mod motion;
 #[allow(clippy::module_inception)]
 pub mod params;
 pub mod presets;
@@ -21,8 +22,8 @@ pub mod warnings;
 pub use geometry::Geometry;
 pub use level::Level;
 pub use params::{
-    CabacInitIdc, ColourDescription, Deblock, Entropy, Fps, FrameSize, Keyint, LevelChoice, MinKeyint, Motion, Params,
-    SearchPattern, SubpelRing, VideoSignal,
+    CabacInitIdc, ColourDescription, Deblock, Entropy, Fps, FrameSize, Keyint, LevelChoice, Metric, MinKeyint, Motion,
+    Params, SearchPattern, SubpelRing, VideoSignal,
 };
 pub use presets::{PRESETS, Preset, PresetRow};
 pub use presets::{X264_DEFAULT_ANNEXB, X264_DEFAULT_CRF, X264_DEFAULT_FPS, X264_DEFAULT_PRESET};
