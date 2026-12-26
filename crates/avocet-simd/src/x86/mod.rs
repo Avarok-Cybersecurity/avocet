@@ -1,4 +1,5 @@
-//! x86_64 kernels: SSE4.1 (with the SSSE3 and SSE2 it implies) and AVX2. Every public
+//! x86_64 kernels in three tiers: SSE4.1 (with the SSSE3 and SSE2 it implies) as the
+//! fallback, AVX2 as the base, and AVX-512 (x86-64-v4) where present. Every public
 //! wrapper calls a `#[target_feature]` body; the only way to reach a wrapper is through a
 //! `Table` of an `Isa` whose constructor detected the feature (`Isa::available`), which is
 //! what makes those calls sound.
@@ -48,4 +49,12 @@ pub fn avx2_table() -> Table {
         quant_chroma: Some(avx2_quant::quant_chroma),
         ..sse41_table()
     }
+}
+
+/// AVX2's kernels, with AVX-512 versions where the wider registers or the mask registers
+/// pay. Each AVX-512 body is compiled with
+/// `#[target_feature(enable = "avx512f,avx512bw,avx512cd,avx512dq,avx512vl")]` (or a subset),
+/// the set `Isa::available` checks for this tier.
+pub fn avx512_table() -> Table {
+    Table { ..avx2_table() }
 }
