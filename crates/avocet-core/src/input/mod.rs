@@ -4,6 +4,7 @@
 pub mod convert;
 pub mod csp;
 pub mod layout;
+pub mod summary;
 
 pub use convert::check_planes;
 pub use csp::{Layout, PlaneShape, PlaneShapes};
