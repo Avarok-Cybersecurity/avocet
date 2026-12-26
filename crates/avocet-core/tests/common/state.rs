@@ -139,8 +139,8 @@ impl Schedule for Recorder {
         coded
     }
 
-    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>) {
-        Sequential.half_planes(r, scratch);
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>, k: &Kernels) {
+        Sequential.half_planes(r, scratch, k);
     }
 
     fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
