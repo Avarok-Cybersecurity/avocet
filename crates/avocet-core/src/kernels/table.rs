@@ -7,8 +7,9 @@ use super::{halve, mc, sad, satd};
 use crate::deblock::edge;
 use crate::params::Metric;
 use avocet_simd::{
-    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, HalveFn, IdctAddFn, Isa,
-    Quant4, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn,
+    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, HalveFn, IdctAddFn,
+    Intra4x4SatdFn, Isa, Quant4, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn,
+    SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -52,6 +53,8 @@ slots! {
     sad8_x4: Sad4Fn = sad::sad_x4::<8>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
     satd: SatdFn = satd::satd, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32;
     satd4x4: Satd4x4Fn = crate::analysis::cost::satd4x4_of, fn(s: &[u8; 16], p: &[u8; 16]) -> u32;
+    intra4x4_satd: Intra4x4SatdFn = crate::intra::pred4x4::satd_all,
+        fn(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9];
     sub_quant8x8: SubQuant8x8Fn = crate::transform::quant::sub_quant8x8_portable,
         fn(src: &[u8], ss: usize, pred: &[u8], ps: usize, q: &Quant4) -> Quant8x8Out;
     quant_luma: QuantLumaFn = crate::transform::quant16::quant_luma,

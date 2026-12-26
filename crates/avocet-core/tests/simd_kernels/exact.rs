@@ -41,6 +41,10 @@ fn exact_sad_and_satd() {
             core::array::from_fn(|i| (i * 91) as u8),
         );
         assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name} satd4x4");
+        let v: [u8; 48] = core::array::from_fn(|i| (i * 53) as u8);
+        let taps: [[u8; 16]; 9] = core::array::from_fn(|m| core::array::from_fn(|n| ((m * 7 + n * 3) % 48) as u8));
+        let want = taps.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)])));
+        assert_eq!(k.intra4x4_satd(&s, &v, &taps), want, "{name} intra4x4_satd");
     }
 }
 
