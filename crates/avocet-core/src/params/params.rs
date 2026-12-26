@@ -3,6 +3,7 @@
 //! rate, rate control), and is then changed field by field and checked by `validate`.
 
 use super::level::Level;
+pub use super::motion::{Metric, Motion, SearchPattern, SubpelRing};
 use super::presets::{Preset, lookup};
 use super::rate::{RateControl, RcKnobs};
 use core::num::{NonZeroU16, NonZeroU32};
@@ -111,41 +112,6 @@ pub enum MinKeyint {
     Frames(NonZeroU32),
 }
 
-/// The integer motion search pattern.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SearchPattern {
-    /// Small diamond (four neighbours, step 1) until the centre is best.
-    Diamond,
-    /// Hexagon (six neighbours, radius 2) until the centre is best, then one small diamond.
-    Hexagon,
-}
-
-/// The neighbours each sub-sample refinement step tries around the current best vector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SubpelRing {
-    /// The four horizontal and vertical neighbours.
-    Cross,
-    /// All eight neighbours.
-    Square,
-}
-
-/// Motion estimation and inter mode decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Motion {
-    pub method: SearchPattern,
-    /// Integer search range around the predicted vector, in luma samples.
-    pub range: u16,
-    /// Sub-sample refinement: 0 integer only, 1 half-sample, 2 half then quarter-sample,
-    /// 3 like 2 with each step repeated until it stops improving.
-    pub subpel: u8,
-    /// The neighbours each refinement step tries.
-    pub subpel_ring: SubpelRing,
-    /// Whether P16x8, P8x16 and P8x8 are tried besides P16x16.
-    pub partitions: bool,
-    /// Whether a macroblock whose P_Skip prediction leaves no coded residual stops there.
-    pub early_skip: bool,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Params {
     pub size: FrameSize,
@@ -160,6 +126,11 @@ pub struct Params {
     pub transform8x8: bool,
     /// Whether mode decision may choose Intra_8x8; effective only with `transform8x8`.
     pub intra8x8: bool,
+    /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
+    /// too (with `intra4x4` and `intra8x8`).
+    pub intra_nxn_inter: bool,
+    /// How mode decision measures distortion: intra modes, and inter against intra candidates.
+    pub decision_metric: Metric,
     pub deblock: Deblock,
     /// Slices per picture, laid out as whole macroblock rows.
     pub slices: NonZeroU16,
@@ -201,6 +172,8 @@ impl Params {
             lossless_intra4x4: row.lossless_intra4x4,
             transform8x8: row.transform8x8,
             intra8x8: row.intra8x8,
+            intra_nxn_inter: row.intra_nxn_inter,
+            decision_metric: row.decision_metric,
             deblock: row.deblock,
             slices: row.slices,
             chroma_qp_offset: row.chroma_qp_offset,

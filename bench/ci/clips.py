@@ -25,6 +25,11 @@ def in_group(group):
     return [k for k, c in CLIPS.items() if c["group"] == group]
 
 
+def headline(kind):
+    """The profile headline's clips: "standard" (its geometric mean) or "extra" (a row of their own)."""
+    return [k for k, c in CLIPS.items() if c["headline"] == kind]
+
+
 def held_out(clip):
     return CLIPS[clip]["held_out"]
 
@@ -34,11 +39,14 @@ def cut_name(clip, frames=FRAMES):
 
 
 def main(argv):
-    """The plan job's questions: ids; smoke-ids; of-branch <ref> <clips>; groups <clips>; wasm-groups <clips> (JSON arrays)."""
+    """The plan job's questions: ids; smoke-ids; headline-ids; headline-smoke-ids; of-branch <ref> <clips>; groups <clips>; wasm-groups <clips> (JSON arrays)."""
     if argv == ["ids"]:
         print(",".join(CLIPS))
     elif argv == ["smoke-ids"]:
         print(",".join(k for k, c in CLIPS.items() if c["smoke"]))
+    elif argv in (["headline-ids"], ["headline-smoke-ids"]):
+        print(json.dumps([k for k in headline("standard") + headline("extra")
+                          if argv == ["headline-ids"] or CLIPS[k]["smoke"]]))
     elif len(argv) == 2 and argv[0] in ("groups", "wasm-groups"):
         picked = [CLIPS[k] for k in argv[1].split(",")]
         print(json.dumps([g for g in GROUPS if any(c["group"] == g and (argv[0] == "groups" or c["wasm"])
@@ -52,22 +60,23 @@ def main(argv):
     elif argv == ["markdown"]:
         print(markdown())
     else:
-        raise SystemExit("usage: clips.py ids | smoke-ids | of-branch <ref> <clips> | groups <clips> | wasm-groups <clips> | markdown")
+        raise SystemExit("usage: clips.py ids | smoke-ids | headline-ids | headline-smoke-ids | of-branch <ref> <clips> | "
+                         "groups <clips> | wasm-groups <clips> | markdown")
 
 
 def markdown():
     """docs/bench/clips.md's tables, from clips.json."""
     def kbps(v):
         return "—" if v is None else f"{v:g}"
-    rows = ["| clip | group | content | size | frames used | held out | wasm | target kbit/s (historical) | "
-            "target kbit/s (rule) | SHA-256 of the cut |", "|---|---|---|---|---|---|---|---:|---:|---|"]
+    rows = ["| clip | group | content | size | frames used | held out | wasm | profile headline | target kbit/s (historical) | "
+            "target kbit/s (rule) | SHA-256 of the cut |", "|---|---|---|---|---|---|---|---|---:|---:|---|"]
     lic = ["| clip | source | licence | attribution | licence text |", "|---|---|---|---|---|"]
     for k, c in CLIPS.items():
         first = c["first_frame"]
         rows.append(f"| {k} | {c['group']} | {c['content']} | {c['width']}x{c['height']} | {first}–{first + FRAMES - 1} | "
-                    f"{'**yes**' if c['held_out'] else 'no'} | {'yes' if c['wasm'] else 'no'} | "
+                    f"{'**yes**' if c['held_out'] else 'no'} | {'yes' if c['wasm'] else 'no'} | {c['headline'] or 'no'} | "
                     f"{kbps(c['target_kbps'])} | {kbps(c['rule_kbps'])} | `{c['sha256']}` |")
-        lic.append(f"| {k} | {c['url']} | {c['licence']} | {c['attribution']} | {c['licence_source']} |")
+        lic.append(f"| {k} | {c['url'] or c['generator']} | {c['licence']} | {c['attribution']} | {c['licence_source']} |")
     return "\n".join(rows + [""] + lic)
 
 
