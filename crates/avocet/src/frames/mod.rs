@@ -38,8 +38,7 @@ struct Flying {
 
 #[derive(Debug)]
 pub(crate) struct Frames {
-    /// Twice as many threads as pictures in flight: an I or P picture's finisher waits for
-    /// its analyser most of the time, so the threads computing stay about one per picture.
+    /// Twice as many threads as pictures in flight (the lookahead's jobs run here too).
     workers: Workers,
     /// Pictures in flight at most.
     threads: usize,
@@ -162,9 +161,7 @@ impl Frames {
                 nals,
                 summary,
                 mut storage,
-                spare,
             } = coded;
-            self.spare_refs.extend(spare);
             let recon = std::mem::replace(&mut storage.recon, core.picture());
             self.spare.push(storage);
             let frame = EncodedFrame {

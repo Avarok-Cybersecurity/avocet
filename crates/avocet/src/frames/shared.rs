@@ -7,13 +7,12 @@
 //!   of a later picture needs), and `rows` (the picture's macroblock rows) means everything
 //!   is, borders and co-located motion included.
 //!
-//! The producer builds the rows in a picture of its own (`Publisher::local`): the
-//! half-sample planes need three luma rows past the band they compute, so it copies luma
-//! rows up to 16k + 3 (final already: deblocking changes no line of a row above its last
-//! three once the row below has been analysed). It then copies the new rows into the shared
-//! picture under the write lock (a few dozen microseconds), so readers, which hold the read
-//! lock for one macroblock at a time, wait only for that copy. At the end it swaps the
-//! whole picture in.
+//! The producer builds the rows straight into the shared picture under its write lock (23.3:
+//! one write per row, no copy): the samples it has, then the half-sample band, which needs
+//! three luma rows past the band it computes; it copies luma rows up to 16k + 3 (final
+//! already: deblocking changes no line of a row above its last three once the row below has
+//! been coded). Readers hold the read lock for one macroblock at a time, so they wait for
+//! one row's build at most, and the producer for one macroblock.
 
 use crate::pool::progress::{Aborted, Progress};
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
@@ -99,12 +98,10 @@ impl SharedRef {
     }
 }
 
-/// The producer's side of a `SharedRef`: what it has built and published so far.
+/// The producer's side of a `SharedRef`: how far it has built the shared picture.
 #[derive(Debug)]
 pub(crate) struct Publisher {
     shared: Arc<SharedRef>,
-    /// The rows built so far (`None` once `finish` has moved them into the shared picture).
-    local: Option<RefPicture>,
     /// Luma picture rows, chroma picture rows and padded half-sample rows built so far.
     luma: usize,
     chroma: usize,
@@ -115,13 +112,13 @@ pub(crate) struct Publisher {
 }
 
 impl Publisher {
-    /// `local` is storage of the picture's size for the rows as they are built.
-    pub(crate) fn new(shared: Arc<SharedRef>, mut local: RefPicture) -> Publisher {
-        (local.frame_num, local.id, local.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
-        local.col.clear();
+    pub(crate) fn new(shared: Arc<SharedRef>) -> Publisher {
+        let mut pic = shared.pic.write().expect("reference lock");
+        (pic.frame_num, pic.id, pic.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
+        pic.col.clear();
+        drop(pic);
         Publisher {
             shared,
-            local: Some(local),
             luma: 0,
             chroma: 0,
             half: 0,
@@ -134,41 +131,41 @@ impl Publisher {
     /// chroma row 8k).
     pub(crate) fn publish(&mut self, recon: &Picture, k: usize) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
-        let pad = self.local().luma.pad();
+        let shared = Arc::clone(&self.shared);
+        let mut pic = shared.pic.write().expect("reference lock");
+        let pad = pic.luma.pad();
         let luma = self.luma..(16 * k + 3).min(h);
         let chroma = self.chroma..(8 * k).min(ch);
         let half = self.half..pad + (16 * k).min(h);
-        self.build(recon, luma.clone(), chroma.clone(), half.clone());
-        let mut shared = self.shared.pic.write().expect("reference lock");
-        copy_rows(self.local(), &mut shared, (luma, chroma, half));
-        drop(shared);
+        self.build(&mut pic, recon, luma, chroma, half);
+        drop(pic);
         self.shared.progress.publish(k as u32);
     }
 
-    /// Publishes the whole picture, borders and co-located motion `col` included, and gives
-    /// back the storage the shared picture held until now.
-    pub(crate) fn finish(mut self, recon: &Picture, col: impl Iterator<Item = [BlockMotion; 4]>) -> RefPicture {
+    /// Publishes the whole picture, borders and co-located motion `col` included.
+    pub(crate) fn finish(mut self, recon: &Picture, col: impl Iterator<Item = [BlockMotion; 4]>) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
-        let padded = self.local().luma.data().len() / self.local().luma.stride();
-        self.build(recon, self.luma..h, self.chroma..ch, self.half..padded);
-        let mut local = self.local.take().expect("not finished");
-        local.col.extend(col);
-        let mut shared = self.shared.pic.write().expect("reference lock");
-        std::mem::swap(&mut *shared, &mut local);
-        drop(shared);
+        let shared = Arc::clone(&self.shared);
+        let mut pic = shared.pic.write().expect("reference lock");
+        let padded = pic.luma.data().len() / pic.luma.stride();
+        self.build(&mut pic, recon, self.luma..h, self.chroma..ch, self.half..padded);
+        pic.col.extend(col);
+        drop(pic);
         self.done = true;
         self.shared.progress.publish(self.shared.rows);
         self.shared.completed();
-        local
     }
 
-    fn local(&self) -> &RefPicture {
-        self.local.as_ref().expect("not finished")
-    }
-
-    /// Builds the rows in `local`: luma and chroma from `recon`, then the half-sample band.
-    fn build(&mut self, recon: &Picture, luma: Range<usize>, chroma: Range<usize>, half: Range<usize>) {
-        let l = self.local.as_mut().expect("not finished");
+    /// Builds the rows in the shared picture `l`, under its write lock: luma and chroma from
+    /// `recon`, then the half-sample band. Readers read only rows already published.
+    fn build(
+        &mut self,
+        l: &mut RefPicture,
+        recon: &Picture,
+        luma: Range<usize>,
+        chroma: Range<usize>,
+        half: Range<usize>,
+    ) {
         l.luma.fill_rows(&recon.y, luma.clone());
         l.cb.fill_rows(&recon.cb, chroma.clone());
         l.cr.fill_rows(&recon.cr, chroma.clone());
@@ -186,34 +183,6 @@ impl Publisher {
             &mut self.scratch,
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
-    }
-}
-
-/// Copies the picture rows `luma` and `chroma` (with their side borders, and the top border
-/// with row 0) and the padded half-sample rows `half` from `from` to `to`.
-fn copy_rows(from: &RefPicture, to: &mut RefPicture, (luma, chroma, half): (Range<usize>, Range<usize>, Range<usize>)) {
-    let padded = |p: &avocet_core::frame::PaddedPlane, r: &Range<usize>| {
-        let s = p.stride();
-        let top = if r.start == 0 && !r.is_empty() {
-            0
-        } else {
-            p.pad() + r.start
-        };
-        top * s..(p.pad() + r.end) * s
-    };
-    let copy = |a: &avocet_core::frame::PaddedPlane, b: &mut avocet_core::frame::PaddedPlane, span: Range<usize>| {
-        b.data_mut()[span.clone()].copy_from_slice(&a.data()[span]);
-    };
-    copy(&from.luma, &mut to.luma, padded(&from.luma, &luma));
-    copy(&from.cb, &mut to.cb, padded(&from.cb, &chroma));
-    copy(&from.cr, &mut to.cr, padded(&from.cr, &chroma));
-    let s = from.luma.stride();
-    for (a, b) in [
-        (&from.half_h, &mut to.half_h),
-        (&from.half_v, &mut to.half_v),
-        (&from.half_c, &mut to.half_c),
-    ] {
-        copy(a, b, half.start * s..half.end * s);
     }
 }
 
