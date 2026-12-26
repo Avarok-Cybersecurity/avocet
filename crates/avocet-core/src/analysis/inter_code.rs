@@ -22,6 +22,19 @@ const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const QUAD_LIMIT: u32 = 4;
 const MB_LIMIT: u32 = 6;
 
+/// A chroma component of an inter macroblock whose residual energy (sum of squared
+/// differences) is below this many sixteenths of the luma lambda squared codes nothing: at
+/// high QP, where the chroma QP saturates (39 at QP 51), chroma levels otherwise cost more
+/// bits than the luma lambda pays for them. Measured on five clips at ultrafast to veryfast:
+/// 8 changes nothing measurable, 16 costs chroma quality (PSNR-U/V) more than it saves.
+pub const CHROMA_ENERGY_LAMBDA2_X16: u32 = 12;
+
+/// `CHROMA_ENERGY_LAMBDA2_X16` at luma QP `qp`.
+pub fn chroma_limit(qp: u8) -> u32 {
+    let l = super::cost::lambda(qp);
+    CHROMA_ENERGY_LAMBDA2_X16 * l * l / 16
+}
+
 /// The coefficient cost of a block whose levels are all ±1, at the coding-order positions
 /// set in `sig`.
 pub fn ones_cost(sig: u16) -> u32 {
@@ -93,7 +106,7 @@ pub fn codes_nothing(
         && chroma::codes_nothing(
             [&src.cb, &src.cr],
             [&pred.cb, &pred.cr],
-            &ChromaQuant::new(qpc, ap, DeadZone::Inter),
+            &ChromaQuant::new(qpc, ap, (DeadZone::Inter, chroma_limit(qp))),
             levels,
         )
 }
@@ -118,7 +131,7 @@ pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParam
     chroma::encode_pred(
         [&src.cb, &src.cr],
         [&pred.cb, &pred.cr],
-        &ChromaQuant::new(qpc, ap, DeadZone::Inter),
+        &ChromaQuant::new(qpc, ap, (DeadZone::Inter, chroma_limit(qp))),
         out,
     );
 }

@@ -60,6 +60,7 @@ fn the_largest_dc_levels_are_kept_whole() {
                 qpc: 0,
                 max_level: COEFF_MAX,
                 dz: DeadZone::Intra,
+                limit: 0,
                 kernels: &k,
             };
             chroma::encode_pred([&[sample; 64]; 2], [&[edge; 64]; 2], &q, &mut mb);

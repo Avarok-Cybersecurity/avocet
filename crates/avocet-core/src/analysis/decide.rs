@@ -81,7 +81,7 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         }
         _ => luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels, out),
     }
-    chroma::encode(nb, csrc, cmode, &ChromaQuant::new(qpc, ap, DeadZone::Intra), out);
+    chroma::encode(nb, csrc, cmode, &ChromaQuant::new(qpc, ap, (DeadZone::Intra, 0)), out);
 }
 
 /// The running cost at which an intra search stops: the least sum of block costs whose

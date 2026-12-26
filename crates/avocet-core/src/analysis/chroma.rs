@@ -44,34 +44,60 @@ pub struct ChromaQuant<'a> {
     /// Largest DC level magnitude the entropy coder can represent.
     pub max_level: i32,
     pub dz: DeadZone,
+    /// A component whose residual energy (sum of squared differences) is below this codes
+    /// nothing (0: no limit).
+    pub limit: u32,
     pub kernels: &'a Kernels,
 }
 
 impl<'a> ChromaQuant<'a> {
-    pub fn new(qpc: u8, ap: &'a AnalysisParams, dz: DeadZone) -> ChromaQuant<'a> {
+    pub fn new(qpc: u8, ap: &'a AnalysisParams, (dz, limit): (DeadZone, u32)) -> ChromaQuant<'a> {
         ChromaQuant {
             qpc,
             max_level: ap.max_level,
             dz,
+            limit,
             kernels: &ap.kernels,
         }
     }
 
     /// Both components' levels against their predictions, into `levels.chroma` (entry 0 of
     /// each block is its DC coefficient, not a level) and `levels.chroma_dc`; returns which
-    /// blocks have AC levels worth coding.
+    /// blocks have AC levels worth coding. A component below the energy limit has none and
+    /// DC levels 0; when both are, nothing is transformed.
     fn levels(&self, src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], levels: &mut Levels) -> u16 {
+        let gated = [0, 1].map(|c| self.limit > 0 && energy(src[c], preds[c]) < self.limit);
+        if gated == [true, true] {
+            levels.chroma_dc = [[0; 4]; 2];
+            return 0;
+        }
         let ac = &mut levels.chroma;
         let mask = self.kernels.quant_chroma(ac, src, preds, quant16(self.qpc, self.dz));
         for (c, dc) in levels.chroma_dc.iter_mut().enumerate() {
             let w = [0, 1, 2, 3].map(|b| i32::from(ac[4 * c + b][0]));
             *dc = quant::quant_chroma_dc_dz(&hadamard::chroma_dc(&w), self.qpc, self.max_level, self.dz).map(level16);
         }
-        match self.dz {
+        let mut kept = match self.dz {
             DeadZone::Intra => mask.nonzero,
             DeadZone::Inter => chroma_ac_kept(ac, mask, 0) | chroma_ac_kept(ac, mask, 1),
+        };
+        for c in (0..2).filter(|&c| gated[c]) {
+            kept &= !(0xF << (4 * c));
+            levels.chroma_dc[c] = [0; 4];
         }
+        kept
     }
+}
+
+/// The sum of squared differences between a component and its prediction.
+fn energy(src: &[u8; 64], pred: &[u8; 64]) -> u32 {
+    src.iter()
+        .zip(pred)
+        .map(|(&a, &b)| {
+            let d = u32::from(a.abs_diff(b));
+            d * d
+        })
+        .sum()
 }
 
 /// Codes both components predicted with intra_chroma_pred_mode `mode` (`encode_pred`).
