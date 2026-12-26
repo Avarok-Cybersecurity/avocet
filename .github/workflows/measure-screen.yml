@@ -1,0 +1,35 @@
+name: measure-screen
+# Temporary: the generated screen clip's SHA-256 on two runners and its rule bitrate (never merged).
+on:
+  push:
+    branches: ["measure-screen-clip"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate twice, compare
+        run: |
+          python3 --version
+          time python3 bench/ci/gen_screen.py a.y4m 120
+          python3 bench/ci/gen_screen.py b.y4m 120
+          cmp a.y4m b.y4m
+          ls -l a.y4m
+          head -c 60 a.y4m | head -1
+          shasum -a 256 a.y4m
+      - name: Rule bitrate (x264 package, veryfast CRF 23, one thread)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q x264
+          x264 --version | head -1
+          x264 --preset veryfast --crf 23 --threads 1 --frames 120 -o r.264 a.y4m 2>&1 | tail -2
+          PYTHONPATH=bench python3 -c 'import os; from wp9r3_hull import kbps_of; print("rule_kbps", round(kbps_of(os.path.getsize("r.264"), 120, 30.0), 1))'
+          for p in ultrafast superfast; do x264 --preset $p --crf 23 --threads 1 --frames 120 -o u.264 a.y4m 2>&1 | tail -1; done
