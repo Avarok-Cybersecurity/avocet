@@ -88,7 +88,7 @@ impl Context {
     /// The AQ offsets of `src`'s macroblocks, where the rate mode applies AQ.
     pub fn aq_offsets(&self, src: &SourceFrame) -> Option<Vec<i8>> {
         self.aq_strength_x100
-            .map(|s| aq::offsets(&src.picture().y, &self.geo, s))
+            .map(|s| aq::offsets(&src.summary().luma, &self.geo, s))
     }
 
     /// The half-resolution picture of `src`, which the lookahead costs are computed from.

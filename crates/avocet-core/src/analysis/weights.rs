@@ -10,7 +10,8 @@
 //! absolute difference over a sample of rows by at least 1/16, so pictures whose statistics
 //! differ for other reasons (motion, new content) stay unweighted.
 
-use crate::frame::{PaddedPlane, Picture, Plane, RefPicture};
+use crate::frame::{PaddedPlane, Plane, RefPicture};
+use crate::input::SourceFrame;
 use crate::inter::weight::{PredWeights, Weight, weigh};
 
 /// luma_log2_weight_denom and chroma_log2_weight_denom of a weighted picture: weights up to
@@ -20,7 +21,7 @@ const DENOM: u8 = 6;
 const ROW_STEP: usize = 4;
 
 /// Sums over one component: sample count, sums and sums of squares of source and reference.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Stats {
     n: u64,
     s: u64,
@@ -29,24 +30,17 @@ struct Stats {
     rr: u64,
 }
 
-fn stats(src: &Plane, r: &Plane) -> Stats {
-    let mut st = Stats::default();
-    for y in 0..src.height() {
-        let (a, b) = (src.row(y), r.row(y));
-        let (mut s, mut rs, mut ss, mut rr) = (0u64, 0u64, 0u64, 0u64);
-        for (&x, &p) in a.iter().zip(b) {
-            let (x, p) = (u64::from(x), u64::from(p));
-            (s, rs, ss, rr) = (s + x, rs + p, ss + x * x, rr + p * p);
-        }
-        st = Stats {
-            n: st.n + a.len() as u64,
-            s: st.s + s,
-            r: st.r + rs,
-            ss: st.ss + ss,
-            rr: st.rr + rr,
-        };
+/// Component `k`'s statistics, from the sums each source picture carries.
+fn stats(src: &SourceFrame, r: &SourceFrame, k: usize) -> Stats {
+    let (a, b) = (src.summary().planes[k], r.summary().planes[k]);
+    assert_eq!(a.n, b.n, "source and reference of one size");
+    Stats {
+        n: a.n,
+        s: a.sum,
+        r: b.sum,
+        ss: a.squares,
+        rr: b.squares,
     }
-    st
 }
 
 /// The weight (in 1/64) and offset that map the reference's mean and spread onto the
@@ -97,14 +91,17 @@ fn worth(plain: u64, weighted: u64) -> bool {
     16 * weighted < 15 * plain
 }
 
-/// The weights of a P picture with source `src` predicted from the reference whose source
-/// is `r` (RefPicList0[0]).
-pub fn estimate(src: &Picture, r: &Picture) -> PredWeights {
-    let luma = fit(stats(&src.y, &r.y)).filter(|&w| w != IDENTITY).filter(|&w| {
-        let (plain, weighted) = differences(&src.y, &r.y, w);
-        worth(plain, weighted)
-    });
-    let fits = [(&src.cb, &r.cb), (&src.cr, &r.cr)].map(|(s, p)| fit(stats(s, p)));
+/// The weights of a P picture with source `source` predicted from the reference whose source
+/// is `reference` (RefPicList0[0]).
+pub fn estimate(source: &SourceFrame, reference: &SourceFrame) -> PredWeights {
+    let (src, r) = (source.picture(), reference.picture());
+    let luma = fit(stats(source, reference, 0))
+        .filter(|&w| w != IDENTITY)
+        .filter(|&w| {
+            let (plain, weighted) = differences(&src.y, &r.y, w);
+            worth(plain, weighted)
+        });
+    let fits = [1, 2].map(|k| fit(stats(source, reference, k)));
     let chroma = match fits {
         [Some(cb), Some(cr)] if [cb, cr] != [IDENTITY; 2] => {
             let (pb, wb) = differences(&src.cb, &r.cb, cb);
