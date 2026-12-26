@@ -1,0 +1,191 @@
+{
+ "52000169485": {
+  "run": {
+   "conclusion": "success",
+   "head_sha": "43a0abda62b4ebf9d596a11a89b2a7a6f5f905d6",
+   "path": ".github/workflows/bench-ab.yml"
+  },
+  "jobs": {
+   "jobs": [
+    {
+     "name": "gate psnr",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab aq (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab psnr (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "gate aq",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab psnr (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab aq (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "gate-verdict",
+     "conclusion": "success"
+    },
+    {
+     "name": "report",
+     "conclusion": "success"
+    }
+   ]
+  }
+ },
+ "51824141567": {
+  "run": {
+   "conclusion": "success",
+   "head_sha": "fac06104e5400288172d5fb2be11f3d540d6f9ac",
+   "path": ".github/workflows/bench.yml"
+  },
+  "jobs": {
+   "jobs": [
+    {
+     "name": "plan",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t aq spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t aq spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t psnr spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t default spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t psnr spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-1t default spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt psnr spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt default spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt aq spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt aq spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt psnr spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "mt default spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm chromium spec07 (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "hull-wasm node spec07 (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "report",
+     "conclusion": "success"
+    }
+   ]
+  }
+ },
+ "51858688976": {
+  "run": {
+   "conclusion": "success",
+   "head_sha": "2934169aa9d90d5d38a50b09957fc520f71f5f0a",
+   "path": ".github/workflows/bench-ab.yml"
+  },
+  "jobs": {
+   "jobs": [
+    {
+     "name": "ab aq (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab psnr (ubuntu-24.04)",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab aq (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "ab psnr (macos-15)",
+     "conclusion": "success"
+    },
+    {
+     "name": "report",
+     "conclusion": "success"
+    }
+   ]
+  }
+ }
+}

@@ -131,10 +131,10 @@ impl Schedule for Traced {
         coded
     }
 
-    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>) {
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>, k: &Kernels) {
         let coded_last = self.pictures.checked_sub(1).expect("a reference follows its picture");
         self.timed(coded_last, None, Stage::HalfPlanes, || {
-            Sequential.half_planes(r, scratch)
+            Sequential.half_planes(r, scratch, k)
         });
     }
 

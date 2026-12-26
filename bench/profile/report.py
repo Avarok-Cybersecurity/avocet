@@ -17,6 +17,7 @@ import collections, glob, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "ci")]
 import clips  # noqa: E402
+import closures  # noqa: E402
 from areas import AREAS  # noqa: E402
 
 SYNC = "threading sync and idle"
@@ -120,6 +121,8 @@ def main():
         print(table(sel, "time", "s") + "\n")
     print("## Cells\n")
     print(cells_table(cells) + "\n")
+    print("## Closures of avocet_simd compiled as separate functions (one thread, mean over cells)\n")
+    print(closures.table(cells) + "\n")
     for enc in ("avocet", "x264"):
         for src in ("callgrind", "perf"):
             print(f"## Top functions, {enc}, {src} (all cells)\n")
