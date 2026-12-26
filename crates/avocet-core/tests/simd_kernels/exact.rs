@@ -115,11 +115,12 @@ fn exact_half_row() {
     }
 }
 
-/// Rows of every kind: narrower than any step, one step, a step and one, two steps and one.
+/// Rows of every kind the native forms take: one 16-wide step, a step and one, one short of
+/// a 32-wide step, one such step, a step and one, and more.
 #[test]
 fn exact_halve() {
     let r = reference();
-    for (w, h) in [(1, 1), (7, 2), (15, 1), (16, 3), (17, 2), (33, 3), (40, 1)] {
+    for (w, h) in [(16, 3), (17, 2), (31, 1), (32, 2), (33, 3), (40, 1)] {
         let (ss, ds) = (2 * w + 1, w + 2);
         let src = exact(2 * w, ss, 2 * h, 11);
         let run = |f: avocet_simd::HalveFn| {

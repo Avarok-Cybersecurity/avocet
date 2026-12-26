@@ -65,6 +65,8 @@ slots! {
         fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize, xf: u8, yf: u8);
     half_row: HalfRowFn = mc::half_row,
         fn(h: &mut [u8], v: &mut [u8], c: &mut [u8], mid: &mut [i16], rows: [&[u8]; 6]);
+    /// Widths of `HALVE_MIN_WIDTH` and up (`halve::halve` takes any, and is called for
+    /// narrower directly).
     halve: HalveFn = halve::halve, fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize);
     idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
         fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);

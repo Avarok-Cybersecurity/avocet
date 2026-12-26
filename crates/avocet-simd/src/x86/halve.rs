@@ -1,10 +1,10 @@
 //! The 2x2 box average (`HalveFn`): each source row's pair sums by `maddubs` with weights of
 //! one (at most 510, so it never saturates), the two rows' sums added, `(s + 2) >> 2`, and
 //! packed. The SSE4.1 table takes 16 outputs a step, AVX2 32. The last step of a row ends at
-//! its last output and rewrites a few outputs with the same values; a row narrower than a
-//! step goes to the narrower kernel, and below 16 outputs it is scalar.
+//! its last output and rewrites a few outputs with the same values; AVX2 gives a row of 16 to
+//! 31 outputs to the SSE4.1 kernel.
 
-use crate::halve_rows::{rows, tail};
+use crate::halve_rows::rows;
 use core::arch::x86_64::*;
 
 /// `(s + 2) >> 2` in 16 bits of outputs x..x + 8, from 16 samples of each row.
@@ -38,9 +38,6 @@ fn sixteen(r0: &[u8], r1: &[u8], x: usize) -> __m256i {
 #[target_feature(enable = "sse4.1")]
 fn row16(out: &mut [u8], r0: &[u8], r1: &[u8]) {
     let w = out.len();
-    if w < 16 {
-        return tail(out, r0, r1, 0);
-    }
     let mut x = 0;
     loop {
         let v = _mm_packus_epi16(eight(r0, r1, x), eight(r0, r1, x + 8));

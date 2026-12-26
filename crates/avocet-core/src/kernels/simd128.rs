@@ -1,6 +1,6 @@
 //! Hand-written WebAssembly simd128 versions of the hottest kernels (WP9 round 3): SAD and
-//! SATD, and the lookahead's 2x2 box average. Each returns exactly what its portable counterpart returns (`tests/simd128.rs`); only
-//! the wasm32 build with simd128 compiles them.
+//! SATD, and the lookahead's 2x2 box average. Each returns exactly what its portable
+//! counterpart returns (`tests/simd128.rs`); only the wasm32 build with simd128 compiles them.
 //!
 //! Everything is safe Rust: vectors are built from fixed-size arrays (`u8x16(..)`, which LLVM
 //! folds into one `v128.load`) and every operation is a safe `core::arch::wasm32` function.

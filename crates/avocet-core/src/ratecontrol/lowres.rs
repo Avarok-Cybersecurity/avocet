@@ -7,9 +7,10 @@
 
 use super::types::FrameCost;
 use crate::frame::Plane;
-use crate::kernels::Kernels;
+use crate::kernels::{Kernels, halve};
 use alloc::vec;
 use alloc::vec::Vec;
+use avocet_simd::HALVE_MIN_WIDTH;
 
 const B: usize = 8;
 /// Search range in half-resolution samples (±16 full-resolution samples).
@@ -45,11 +46,16 @@ fn histogram_of(px: &[u8]) -> [u32; 32] {
 
 impl LowRes {
     /// From the (macroblock-padded) source luma, with its histogram if `histogram`: each
-    /// sample the rounded average of a 2x2 block (the `halve` kernel).
+    /// sample the rounded average of a 2x2 block (the `halve` kernel, whose native forms take
+    /// rows of `HALVE_MIN_WIDTH` outputs or more).
     pub fn new(luma: &Plane, histogram: bool, k: &Kernels) -> LowRes {
         let (w, h) = (luma.width() / 2, luma.height() / 2);
         let mut px = vec![0u8; w * h];
-        k.halve(&mut px, w, luma.data(), luma.width(), w, h);
+        if w >= HALVE_MIN_WIDTH {
+            k.halve(&mut px, w, luma.data(), luma.width(), w, h);
+        } else {
+            halve::halve(&mut px, w, luma.data(), luma.width(), w, h);
+        }
         let histogram = histogram.then(|| histogram_of(&px));
         LowRes { w, h, px, histogram }
     }

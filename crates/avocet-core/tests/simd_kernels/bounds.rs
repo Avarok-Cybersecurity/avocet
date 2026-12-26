@@ -61,6 +61,13 @@ fn every_kernel_refuses_a_short_buffer() {
         refuses(&format!("{name} halve src"), || {
             (k.halve)(&mut out, 48, &src[..5 * 96 + 79], 96, 40, 3)
         });
+        if k.isa() != avocet_core::kernels::Isa::portable() {
+            // A native form refuses a row narrower than it takes, on buffers that would fit it.
+            let w = avocet_simd::HALVE_MIN_WIDTH - 1;
+            refuses(&format!("{name} halve width {w}"), || {
+                (k.halve)(&mut out, 48, &src, 96, w, 3)
+            });
+        }
         let mut dst = vec![0u8; 16 * 3 + 3];
         refuses(&format!("{name} idct4x4_add"), || {
             (k.idct4x4_add)(&mut dst, 16, &full, 16, &[0; 16])
