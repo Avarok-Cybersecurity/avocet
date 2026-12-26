@@ -4,7 +4,9 @@
 # Usage: test-declared-changes.sh   (in a full clone; GH_TOKEN and GITHUB_REPOSITORY set)
 # Fixtures: bench-ab run 52000169485 (branch bench-ab/gate-pass-screen, commit 43a0abd) passed the
 # gate on ultrafast with AFTER 3e6a20d; bench.yml run 51824141567 measured fac0610; bench-ab run
-# 51858688976 (commit 2934169) predates the gate.
+# 51858688976 (commit 2934169) predates the gate. Only run and job metadata (workflow path,
+# conclusion, head SHA, jobs' conclusions) and files at commits are read, never logs or artifacts,
+# which expire; the commits are kept by the tags fixture/declared-changes/*.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 GATED_RUN=52000169485 GATED_COMMIT=43a0abda62b4ebf9d596a11a89b2a7a6f5f905d6
