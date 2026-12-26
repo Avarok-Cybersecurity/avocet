@@ -94,11 +94,11 @@ def perf_profile(cmd, env, binary, base):
     return parse.perf_areas(base + ".perf-script.txt.gz", [binary], PERIOD_NS)
 
 
-def callgrind(cmd, env, base, threads):
+def callgrind(cmd, env, binary, base, threads):
     out = base + ".callgrind.out"
     run(cmd, env, ["valgrind", "--tool=callgrind", f"--callgrind-out-file={out}", "--dump-instr=no",
                    *(["--fair-sched=yes"] if threads > 1 else [])])
-    s = parse.callgrind_areas(out)
+    s = parse.callgrind_areas(out, [binary])
     with open(out, "rb") as f, gzip.open(out + ".gz", "wb") as g:
         shutil.copyfileobj(f, g)
     os.remove(out)
@@ -127,6 +127,10 @@ def main():
     ap.add_argument("--reps", type=int, required=True)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    for name, binary in (("avocet-bench-driver", DRIVER), ("x264", a.x264)):
+        with open(os.path.join(a.out, f"{name}.nm.txt"), "w") as f:
+            f.write(subprocess.run(["nm", "-n", "--defined-only", binary], check=True, capture_output=True,
+                                   text=True).stdout)
     caps = re.search(r"using cpu capabilities: (.*)", run(*command("x264", a, "aq", 23.0, 1, 2)).stderr)
     for mode in a.modes.split(","):
         for encoder in ("avocet", "x264"):
@@ -146,7 +150,7 @@ def main():
                         "blocked": blocked(cmd, env, base) if threads > 1 else None}
                 os.remove(base + ".time")
                 cg_cmd, _ = command(encoder, a, mode, crf, threads, a.cg_frames)
-                cell["callgrind"] = callgrind(cg_cmd, env, base, threads)
+                cell["callgrind"] = callgrind(cg_cmd, env, binary, base, threads)
                 cell["callgrind"]["frames"] = a.cg_frames
                 with open(base + ".json", "w") as f:
                     json.dump(cell, f, indent=1)

@@ -1,11 +1,11 @@
 """Readers of the raw profiles: callgrind out files and `perf script` text, both reduced to self
 cost per frame chain and then to areas (bench/profile/areas.py).
 
-  parse.py callgrind <callgrind.out>              (prints the area table)
+  parse.py callgrind <callgrind.out> [binary]     (prints the area table)
   parse.py perf <perf-script.txt[.gz]> <binary>   (the same, from cpu-clock samples)
 """
 
-import collections, gzip, re, subprocess, sys
+import bisect, collections, gzip, re, subprocess, sys
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from areas import AREAS, classify  # noqa: E402
@@ -74,11 +74,45 @@ def callgrind_self(path):
     return cost, total if total is not None else measured
 
 
-def callgrind_areas(path):
+# Valgrind maps a position-independent executable at this address on amd64 Linux.
+PIE_BASE = 0x108000
+
+
+def text_symbols(binary):
+    """Sorted [(address, name)] of every code symbol, those of size 0 included (valgrind drops
+    them, so assembly entry points without a size show up in callgrind as bare addresses)."""
+    out = []
+    for line in subprocess.run(["nm", "-n", "--defined-only", binary], check=True, capture_output=True,
+                               text=True).stdout.splitlines():
+        parts = line.split(maxsplit=2)
+        if len(parts) == 3 and parts[1] in "tTwW":
+            out.append((int(parts[0], 16), parts[2]))
+    return out
+
+
+def unnamed_resolver(binary):
+    """Names callgrind's bare addresses in binary by the nearest code symbol at or below them."""
+    syms = text_symbols(binary)
+    starts = [a for a, _ in syms]
+    elf = open(binary, "rb").read(18)
+    bias = PIE_BASE if int.from_bytes(elf[16:18], "little") == 3 else 0  # e_type ET_DYN
+
+    def resolve(fn):
+        if not re.fullmatch(r"0x[0-9a-f]+", fn):
+            return fn
+        i = bisect.bisect_right(starts, int(fn, 16) - bias) - 1
+        return syms[i][1] if i >= 0 else fn
+    return resolve
+
+
+def callgrind_areas(path, binaries=()):
     cost, total = callgrind_self(path)
+    resolvers = {b.rsplit("/", 1)[-1]: unnamed_resolver(b) for b in binaries}
     areas = collections.Counter()
     top = collections.Counter()
     for (ob, fl, cur, fn), ir in cost.items():
+        if ob.rsplit("/", 1)[-1] in resolvers:
+            fn = resolvers[ob.rsplit("/", 1)[-1]](fn)
         area = classify([(fn, cur), (fn, fl)], ob)
         areas[area] += ir
         top[(area, fn[:140], short(cur))] += ir
@@ -207,7 +241,7 @@ def print_summary(s):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["callgrind"]:
-        print_summary(callgrind_areas(sys.argv[2]))
+        print_summary(callgrind_areas(sys.argv[2], sys.argv[3:]))
     elif sys.argv[1:2] == ["perf"]:
         print_summary(perf_areas(sys.argv[2], sys.argv[3:], 0))
     else:

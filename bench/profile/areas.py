@@ -75,6 +75,17 @@ RULES = [
                                        r"|avocet/src/pool/lookahead\.rs$|avocet/src/frames/look\.rs$"),
     ("integer ME", "file", r"avocet-core/src/inter/mod\.rs$"),
     ("SATD/SAD", "file", r"avocet-core/src/kernels/mod\.rs$"),
+    # avocet functions by module path, for frames whose file is a library helper.
+    ("deblock", "func", r"avocet_(core::deblock|simd::\w+::(dbk|dbk_io|deblock|edges))::"),
+    ("MC/interpolation", "func", r"avocet_simd::\w+::sse41_px::(avg2|chroma)|avocet_core::(inter::(interp|chroma_mc|weight)|kernels::mc)::"),
+    ("transform/quant", "func", r"avocet_(core::transform|simd::\w+::(avx2_quant|sse41_quant|sse41_px|idct|quant))"),
+    ("SATD/SAD", "func", r"avocet_(simd::\w+::(sse41|avx2|sad|satd)|core::kernels::(sad|satd|simd128))::"),
+    ("sub-pel", "func", r"avocet_core::inter::refine::"),
+    ("integer ME", "func", r"avocet_core::(inter::(search|mvpred|direct)|analysis::motion)::"),
+    ("intra decision", "func", r"avocet_core::(intra|analysis::(luma4|luma8|luma16|decide|chroma))::"),
+    ("mode decision", "func", r"avocet_core::analysis::(pmb|bmb|cost|decision)::"),
+    ("entropy", "func", r"avocet_core::(entropy|bitstream)::"),
+    ("lookahead/rate control", "func", r"avocet_core::(ratecontrol|analysis::(aq|weights))::"),
     ("frame I/O and plumbing", "file", r"avocet-(core|simd)/src/|avocet/src/|bench/drivers/avocet/"),
     # --- x264, by symbol name ---------------------------------------------------------------
     ("lookahead/rate control", "func", r"slicetype|lowres|lookahead|ratecontrol|rc_analyse|x264_8_rc_|"
@@ -122,17 +133,19 @@ _RULES = [(a, f, re.compile(p)) for a, f, p in RULES]
 assert all(a in AREAS for a, _, _ in RULES), "every rule names an area of AREAS"
 
 
-def _neutral(func, path):
-    return any((func if f == "func" else path) and rx.search(func if f == "func" else path) for f, rx in _NEUTRAL)
+def _hit(field, value):
+    return any(f == field and value and rx.search(value) for f, rx in _NEUTRAL)
 
 
 def classify(chain, obj=""):
-    """chain: [(function, file path)], innermost first; obj: the binary or library. -> area."""
-    frames = [(fn or "", fl or "") for fn, fl in chain]
-    useful = [fr for fr in frames if not _neutral(*fr)] or frames
-    for func, path in useful:
+    """chain: [(function, file path)], innermost first; obj: the binary or library. -> area.
+    A frame whose file is a library helper is matched by its function name only, and one whose
+    function is a library function by its file only."""
+    for fn, fl in chain:
+        func, path = fn or "", fl or ""
+        use_func, use_file = not _hit("func", func), not _hit("file", path)
         for area, field, rx in _RULES:
-            if field == "obj":
+            if field == "obj" or (field == "func" and not use_func) or (field == "file" and not use_file):
                 continue
             value = func if field == "func" else path
             if value and rx.search(value):
