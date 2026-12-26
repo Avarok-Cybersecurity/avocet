@@ -144,9 +144,10 @@ jobs:
             mkdir "$RUNNER_TEMP/sde"
             tar xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
             sudo sysctl -w kernel.yama.ptrace_scope=0
-            # Pin aborts when a randomised mmap lands on its own mappings.
+            # Pin aborts when an application mmap lands on its own mappings: no ASLR, and
+            # Pin kept to one range the application does not use.
             sudo sysctl -w kernel.randomize_va_space=0
-            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/sde/sde64 -spr --" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/sde/sde64 -pin_memory_range 0x10000000000:0x20000000000 -spr --" >> "$GITHUB_ENV"
             # Not the crates whose tests start other processes (the CLI, FFmpeg): those run
             # outside the emulator. The encoder's own tests run every kernel.
             echo "AVX512_SCOPE=-p avocet-simd -p avocet-core -p avocet" >> "$GITHUB_ENV"
