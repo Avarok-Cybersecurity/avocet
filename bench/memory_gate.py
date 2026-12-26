@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The memory gate of 23a.4: peak resident set of the CLI, FourPeople 720p, ultrafast.
 
-  AVOCET_MEDIA_DIR=<dir> bench/memory_gate.py <cli> --frames 120 --threads 1 --limit-mb 45 --runs 5
+  AVOCET_MEDIA_DIR=<dir> bench/memory_gate.py <cli> --frames 120 --threads 1 --limit-mb 32 --runs 5
 
 Runs the CLI (`crates/avocet-cli`, release) --runs times and reads its peak resident set
 from `/usr/bin/time` (`-l` on macOS, bytes; `-v` on Linux, kilobytes). Fails if the median is

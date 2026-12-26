@@ -10,7 +10,7 @@ use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink, fixed_length, trunc
 use avocet_core::entropy::cabac::residual::residual_block;
 use avocet_core::entropy::cabac::stuffing::cabac_zero_words;
 use avocet_core::entropy::cabac::tables::BLOCK_CAT_OFFSET;
-use avocet_core::entropy::cabac::{Contexts, Engine, InitSet};
+use avocet_core::entropy::cabac::{Coder, Contexts, InitSet};
 use common::bins::{B, ctx_bins, record};
 use common::cabac_decoder::CabacDecoder;
 use common::state::with_block;
@@ -30,15 +30,45 @@ fn binarisations() {
     // UEG0, uCoff 14, value 20: 14 ones, then EG0 of 6 = 1 1 0 1 1.
     let mut want = vec![(7, 1); 14];
     want.extend([(B, 1), (B, 1), (B, 0), (B, 1), (B, 1)]);
-    assert_eq!(record(|r| ueg_k(r, 20, 0, false, 14, c)), ctx_bins(&want));
+    assert_eq!(record(|r| ueg_k(r, 20, 0, None, 14, c)), ctx_bins(&want));
     // At uCoff exactly the suffix is the single 0 of EG0(0).
     let mut want = vec![(7, 1); 14];
     want.push((B, 0));
-    assert_eq!(record(|r| ueg_k(r, 14, 0, false, 14, c)), ctx_bins(&want));
+    assert_eq!(record(|r| ueg_k(r, 14, 0, None, 14, c)), ctx_bins(&want));
     assert_eq!(
-        record(|r| ueg_k(r, 13, 0, false, 14, c)).len(),
+        record(|r| ueg_k(r, 13, 0, None, 14, c)).len(),
         14,
         "13 ones and the TU zero"
+    );
+}
+
+/// The UEGk suffix and sign, which go out as groups, against Equation 9-6 bin by bin.
+#[test]
+fn exp_golomb_suffix_bins_follow_equation_9_6() {
+    let near_powers = (0..31).flat_map(|p| [(1u32 << p) - 1, 1 << p, (1 << p) + 1]);
+    for suffix in near_powers.chain(0..200).chain([u32::MAX - 20]) {
+        for (k, u_coff) in [(0, 14), (3, 9)] {
+            for sign in [None, Some(false), Some(true)] {
+                let mut want = vec![(7, 1); u_coff as usize];
+                let (mut suf, mut order) = (u64::from(suffix), k);
+                while suf >= 1 << order {
+                    want.push((B, 1));
+                    suf -= 1 << order;
+                    order += 1;
+                }
+                want.push((B, 0));
+                want.extend((0..order).rev().map(|bit| (B, (suf >> bit & 1) as u8)));
+                want.extend(sign.map(|negative| (B, u8::from(negative))));
+                let got = record(|r| ueg_k(r, u_coff + suffix, k, sign, u_coff, |_| BinCtx::Ctx(7)));
+                assert_eq!(got, ctx_bins(&want), "suffix {suffix}, k {k}, sign {sign:?}");
+            }
+        }
+    }
+    let below = record(|r| ueg_k(r, 2, 3, Some(true), 9, |_| BinCtx::Ctx(7)));
+    assert_eq!(
+        below,
+        ctx_bins(&[(7, 1), (7, 1), (7, 0), (B, 1)]),
+        "no suffix below uCoff"
     );
 }
 
@@ -52,21 +82,6 @@ fn cabac_zero_word_count() {
     // 3 * (32000 - 30720) / 1024 = 3.75 -> 4; Ceil(4 / 3) = 2.
     assert_eq!(cabac_zero_words(1000, 10, 0), 2);
     assert_eq!(cabac_zero_words(1000, 11, 0), 0, "within RawMbBits * PicSizeInMbs");
-}
-
-struct Coder {
-    engine: Engine,
-    ctxs: Contexts,
-}
-
-impl BinSink for Coder {
-    fn bin(&mut self, ctx: BinCtx, val: bool) {
-        match ctx {
-            BinCtx::Ctx(i) => self.engine.decision(self.ctxs.state_mut(i), val),
-            BinCtx::Bypass => self.engine.bypass(val),
-            BinCtx::Terminate => self.engine.terminate(val),
-        }
-    }
 }
 
 const CATS: [BlockCat; 5] = [
@@ -129,15 +144,12 @@ fn decode_block(d: &mut CabacDecoder, ctxs: &mut Contexts, cat: usize, max: usiz
 }
 
 fn roundtrip(blocks: &[(usize, u16, Vec<i32>)], qp: u8) {
-    let mut coder = Coder {
-        engine: Engine::new(BitWriter::new()),
-        ctxs: Contexts::new(InitSet::I, qp),
-    };
+    let mut coder = Coder::new(BitWriter::new(), InitSet::I, qp);
     for (cat, inc, coeffs) in blocks {
-        with_block(coeffs, |b| residual_block(&mut coder, CATS[*cat], *inc, b));
+        with_block(coeffs, |b| coder.code(|out| residual_block(out, CATS[*cat], *inc, b)));
     }
-    coder.engine.terminate(true);
-    let rbsp = coder.engine.finish();
+    coder.code(|out| out.bin(BinCtx::Terminate, true));
+    let rbsp = coder.finish();
     let mut d = CabacDecoder::new(&rbsp);
     let mut ctxs = Contexts::new(InitSet::I, qp);
     for (k, (cat, inc, coeffs)) in blocks.iter().enumerate() {

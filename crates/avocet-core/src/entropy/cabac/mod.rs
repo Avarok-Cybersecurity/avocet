@@ -2,17 +2,20 @@
 //! (9.3.3.1), the arithmetic encoding engine (9.3.4) and the `EntropyWriter` built on them.
 
 pub mod binarize;
+pub mod coder;
 pub mod contexts;
 pub mod ctxinc;
 pub mod elements;
 pub mod engine;
 pub mod init;
 pub mod inter;
+pub mod output;
 pub mod residual;
 pub mod stuffing;
 pub mod tables;
 pub mod writer;
 
+pub use coder::Coder;
 pub use contexts::{Contexts, CtxState, InitSet};
 pub use engine::Engine;
 pub use writer::Cabac;

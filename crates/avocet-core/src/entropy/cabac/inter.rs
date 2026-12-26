@@ -119,10 +119,12 @@ pub fn mvd_inc(a: PartNb, b: PartNb, comp: usize) -> u16 {
 }
 
 /// mvd_l0 component `comp` (UEG3, signedValFlag 1, uCoff 9; Table 9-39 rows 40 and 47).
+#[inline(always)]
 pub fn mvd(out: &mut impl BinSink, value: i32, comp: usize, a: PartNb, b: PartNb) {
     let offset = if comp == 0 { MVD_X } else { MVD_Y };
     let inc0 = mvd_inc(a, b, comp);
-    ueg_k(out, value, 3, true, 9, |bin| {
+    let sign = (value != 0).then_some(value < 0);
+    ueg_k(out, value.unsigned_abs(), 3, sign, 9, |bin| {
         BinCtx::Ctx(
             offset
                 + match bin {

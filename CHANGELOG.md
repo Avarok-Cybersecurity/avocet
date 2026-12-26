@@ -81,6 +81,12 @@ All notable changes to this project are documented here. The format follows
   level. The loop filter, the statistics and later B pictures read a compact `MbRecord`;
   threaded drivers hand entropy coding a row's syntax in recycled buffers (`RowSyntax`,
   `RowCoder`). Emulation prevention is one pass over the finished slice. Streams unchanged.
+- CABAC engine (design 23b.3 step 7): each syntax element's bins are coded with the engine's
+  state in local variables, bytes leave 32 bits at a time, a context's state indexes one row
+  with its LPS ranges and both successors, Exp-Golomb suffixes and signs are coded as groups
+  of bypass bins, and the significance map visits the levels of the `LevelMap`. The one-thread
+  memory gate is 32 MB. `CtxState` is packed (`CtxState::new`, `p_state_idx()`, `val_mps()`),
+  and `Engine::bypass` takes a group. Streams unchanged.
 - Motion search: the integer search starts from the best of its candidates (the predicted
   vector, the skip or direct vector, zero, and the left, top, top-right and top-left
   neighbours' vectors) wherever it lies within the stream's limits, and descends within the

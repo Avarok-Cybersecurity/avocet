@@ -2,7 +2,7 @@
 //! and from the position in a residual block (9.3.3.1.3). The derivations only P slices
 //! use (skip, motion) live in `inter.rs`.
 
-use crate::analysis::window::COUNT_UNAVAILABLE;
+use crate::analysis::window::{COUNT_UNAVAILABLE, CtxEntry, flag};
 use crate::entropy::ctx::SyntaxCtx;
 use crate::entropy::nb::{NbKind, NbMb};
 use crate::entropy::writer::BlockCat;
@@ -57,38 +57,48 @@ pub fn cbp_chroma(ctx: &SyntaxCtx, bin: usize) -> u16 {
 /// macroblock and 0 for an inter one; an available one counts its block's
 /// coded_block_flag, 0 when that block is not coded (skipped macroblocks code none).
 /// Block counts are zero exactly where the neighbour's coded_block_pattern leaves the block
-/// uncoded, so a count above zero is the flag.
+/// uncoded, so a count above zero is the flag; the flags of DC blocks are zero likewise
+/// (that of an Intra16x16DCLevel block also where the neighbour is not Intra_16x16).
+#[inline(always)]
 pub fn coded_block_flag(ctx: &SyntaxCtx, cat: BlockCat, blk: u8) -> u16 {
     let unavailable = u16::from(!ctx.inter);
     let count = |n: u8| match n {
         COUNT_UNAVAILABLE => unavailable,
         n => u16::from(n > 0),
     };
-    let (a, b) = match cat {
-        BlockCat::LumaDc => {
-            let f = |n: Option<NbMb>| n.map_or(unavailable, |n| u16::from(n.kind == NbKind::I16x16 && n.luma_dc_coded));
-            (f(ctx.mb_a()), f(ctx.mb_b()))
+    let dc = |e: &CtxEntry, coded: u8| {
+        if e.available() {
+            u16::from(e.flags & coded != 0)
+        } else {
+            unavailable
         }
+    };
+    let (a, b) = match cat {
+        BlockCat::LumaDc => (dc(ctx.a, flag::LUMA_DC), dc(ctx.b, flag::LUMA_DC)),
         BlockCat::LumaAc | BlockCat::Luma4x4 => {
             let (a, b) = ctx.luma_neighbours(usize::from(blk));
             // Beside an 8x8 macroblock transBlockN is its 8x8 block, whose coded_block_flag
             // is inferred 1 when its cbp bit is set (7.4.5.3.3): block counts do not apply.
             let (xo, yo) = block_origin(usize::from(blk));
-            let eight = |n: Option<NbMb>, b8: usize| {
-                n.filter(|n| n.transform_8x8)
-                    .map(|n| u16::from((n.cbp_luma >> b8) & 1 != 0))
+            let eight = |e: &CtxEntry, n: u8, b8: usize| {
+                if e.flags & flag::TRANSFORM_8X8 != 0 {
+                    u16::from(e.cbp >> b8 & 1)
+                } else {
+                    count(n)
+                }
             };
-            let a8 = if xo == 0 {
-                eight(ctx.mb_a(), 2 * (yo / 8) + 1)
-            } else {
-                None
-            };
-            let b8 = if yo == 0 { eight(ctx.mb_b(), 2 + xo / 8) } else { None };
-            (a8.unwrap_or(count(a)), b8.unwrap_or(count(b)))
+            (
+                if xo == 0 {
+                    eight(ctx.a, a, 2 * (yo / 8) + 1)
+                } else {
+                    count(a)
+                },
+                if yo == 0 { eight(ctx.b, b, 2 + xo / 8) } else { count(b) },
+            )
         }
         BlockCat::ChromaDc { comp } => {
-            let f = |n: Option<NbMb>| n.map_or(unavailable, |n| u16::from(n.chroma_dc_coded[usize::from(comp)]));
-            (f(ctx.mb_a()), f(ctx.mb_b()))
+            let coded = [flag::CB_DC, flag::CR_DC][usize::from(comp)];
+            (dc(ctx.a, coded), dc(ctx.b, coded))
         }
         BlockCat::ChromaAc { comp } => {
             let (a, b) = ctx.chroma_neighbours(usize::from(comp), usize::from(blk));
@@ -111,18 +121,66 @@ pub fn ctx_block_cat(cat: BlockCat) -> usize {
     }
 }
 
-/// significant_coeff_flag and last_significant_coeff_flag at levelListIdx `idx`
-/// (Equations 9-21, 9-22 with NumC8x8 = 1 for 4:2:0).
-pub fn significance(cat: usize, idx: usize) -> u16 {
-    if cat == 3 { idx.min(2) as u16 } else { idx as u16 }
+/// significant_coeff_flag and last_significant_coeff_flag at levelListIdx `idx` of a block
+/// other than an 8x8 one (Equations 9-21, 9-22): levelListIdx itself. For ctxBlockCat 3 the
+/// standard has Min(levelListIdx / NumC8x8, 2), NumC8x8 being 1 in 4:2:0, and codes neither
+/// flag past levelListIdx 2.
+#[inline(always)]
+pub const fn significance(idx: usize) -> u16 {
+    idx as u16
 }
 
 /// coeff_abs_level_minus1 bin `bin_idx`, after `eq1` levels equal to 1 and `gt1` levels
-/// above 1 in the block (9.3.3.1.3).
-pub fn abs_level(cat: usize, bin_idx: usize, eq1: u16, gt1: u16) -> u16 {
-    if bin_idx == 0 {
-        if gt1 != 0 { 0 } else { (1 + eq1).min(4) }
+/// above 1 in the block (9.3.3.1.3). For ctxBlockCat 3 the standard limits `gt1` to 3
+/// instead of 4: the same, as a block of four levels has at most 3 before its last.
+const fn abs_level(bin_idx: usize, eq1: u8, gt1: u8) -> u8 {
+    if bin_idx > 0 {
+        5 + if gt1 < 4 { gt1 } else { 4 }
+    } else if gt1 != 0 {
+        0
+    } else if eq1 < 3 {
+        1 + eq1
     } else {
-        5 + gt1.min(4 - u16::from(cat == 3))
+        4
     }
 }
+
+/// `abs_level` for the next level of a block, with where the levels coded so far have led.
+#[derive(Clone, Copy, Debug)]
+pub struct LevelCtx {
+    /// ctxIdxInc of binIdx 0, and of every later bin.
+    pub first: u8,
+    pub rest: u8,
+    /// The entry after a level of magnitude 1, and after a larger one.
+    pub after_one: u8,
+    pub after_more: u8,
+}
+
+/// Entry `e` is 0..=3 levels equal to 1 and none above, or 1..=4 above (e - 3); further
+/// levels change no ctxIdxInc.
+pub static LEVEL_CTX: [LevelCtx; 8] = {
+    let mut out = [LevelCtx {
+        first: 0,
+        rest: 0,
+        after_one: 0,
+        after_more: 0,
+    }; 8];
+    let mut e = 0;
+    while e < 8 {
+        let (eq1, gt1) = if e < 4 { (e, 0) } else { (0, e - 3) };
+        out[e as usize] = LevelCtx {
+            first: abs_level(0, eq1, gt1),
+            rest: abs_level(1, eq1, gt1),
+            after_one: if e < 3 { e + 1 } else { e },
+            after_more: if e < 4 {
+                4
+            } else if e < 7 {
+                e + 1
+            } else {
+                7
+            },
+        };
+        e += 1;
+    }
+    out
+};
