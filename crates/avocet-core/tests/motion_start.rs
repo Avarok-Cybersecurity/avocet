@@ -62,6 +62,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
             range: 16,
             subpel: 2,
             subpel_ring: SubpelRing::Square,
+            subpel_metric: Metric::Satd,
             partitions: false,
             early_skip: true,
         },

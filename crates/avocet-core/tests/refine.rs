@@ -51,14 +51,13 @@ fn refine(target: Mv, level: u8, ring: SubpelRing) -> Mv {
         },
         mvp: Mv::new(0, 0),
         lambda: 0,
-        metric: Metric::Satd,
         window: Window {
             lo: Mv::new(-32, -32),
             hi: Mv::new(32, 32),
         },
         k: &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
     };
-    s.refine(Mv::new(0, 0), level, ring).0
+    s.refine(Mv::new(0, 0), level, ring, Metric::Satd).0
 }
 
 #[test]

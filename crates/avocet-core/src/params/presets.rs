@@ -34,7 +34,7 @@ pub struct PresetRow {
     pub intra8x8: bool,
     /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
     pub intra_nxn_inter: bool,
-    pub metric: Metric,
+    pub decision_metric: Metric,
     pub deblock: Deblock,
     pub slices: NonZeroU16,
     pub chroma_qp_offset: i8,
@@ -97,7 +97,7 @@ const SEARCH_RANGE: u16 = 32;
 
 const fn motion(
     method: SearchPattern,
-    (subpel, subpel_ring): (u8, SubpelRing),
+    (subpel, subpel_ring, subpel_metric): (u8, SubpelRing, Metric),
     partitions: bool,
     early_skip: bool,
 ) -> Motion {
@@ -106,6 +106,7 @@ const fn motion(
         range: SEARCH_RANGE,
         subpel,
         subpel_ring,
+        subpel_metric,
         partitions,
         early_skip,
     }
@@ -124,14 +125,8 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         lossless_intra4x4: !matches!(preset, Preset::Ultrafast),
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
-        // ultrafast: intra macroblocks of P and B pictures try Intra_16x16 only, and every
-        // decision compares by SAD, for speed; x264 ultrafast has neither I4x4 nor SATD.
-        intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
-        metric: if matches!(preset, Preset::Ultrafast) {
-            Metric::Sad
-        } else {
-            Metric::Satd
-        },
+        intra_nxn_inter: true,
+        decision_metric: Metric::Satd,
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
             Deblock::Off
@@ -162,23 +157,50 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
 }
 
 use Entropy::Cavlc;
+use Metric::{Sad, Satd};
 use SearchPattern::{Diamond, Hexagon};
 use SubpelRing::{Cross, Square};
 
 /// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
-/// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
-/// codes without AQ or deblocking (`row`).
+/// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). It compares the
+/// sub-sample vectors by SAD, for speed; mode decision measures the chosen one by SATD.
+/// ultrafast also codes without AQ or deblocking (`row`).
 pub const PRESETS: [PresetRow; 10] = [
-    row(Preset::Ultrafast, Cavlc, 1, motion(Diamond, (2, Cross), false, true)),
-    row(Preset::Superfast, CABAC, 1, motion(Diamond, (2, Square), false, true)),
-    row(Preset::Veryfast, CABAC, 1, motion(Hexagon, (2, Square), true, true)),
-    row(Preset::Faster, CABAC, 2, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Fast, CABAC, 2, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, CABAC, 3, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Slow, CABAC, 5, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Slower, CABAC, 8, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Veryslow, CABAC, 16, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Placebo, CABAC, 16, motion(Hexagon, (3, Square), true, false)),
+    row(
+        Preset::Ultrafast,
+        Cavlc,
+        1,
+        motion(Diamond, (2, Cross, Sad), false, true),
+    ),
+    row(
+        Preset::Superfast,
+        CABAC,
+        1,
+        motion(Diamond, (2, Square, Satd), false, true),
+    ),
+    row(
+        Preset::Veryfast,
+        CABAC,
+        1,
+        motion(Hexagon, (2, Square, Satd), true, true),
+    ),
+    row(Preset::Faster, CABAC, 2, motion(Hexagon, (3, Square, Satd), true, true)),
+    row(Preset::Fast, CABAC, 2, motion(Hexagon, (3, Square, Satd), true, true)),
+    row(Preset::Medium, CABAC, 3, motion(Hexagon, (3, Square, Satd), true, true)),
+    row(Preset::Slow, CABAC, 5, motion(Hexagon, (3, Square, Satd), true, true)),
+    row(Preset::Slower, CABAC, 8, motion(Hexagon, (3, Square, Satd), true, true)),
+    row(
+        Preset::Veryslow,
+        CABAC,
+        16,
+        motion(Hexagon, (3, Square, Satd), true, true),
+    ),
+    row(
+        Preset::Placebo,
+        CABAC,
+        16,
+        motion(Hexagon, (3, Square, Satd), true, false),
+    ),
 ];
 
 pub fn lookup(preset: Preset) -> &'static PresetRow {

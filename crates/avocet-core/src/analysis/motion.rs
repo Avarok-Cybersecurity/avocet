@@ -50,7 +50,7 @@ pub struct MbSearch<'a> {
     pub nb: &'a MotionNb,
     pub ip: &'a InterParams<'a>,
     pub lambda: u32,
-    /// How sub-sample refinement measures distortion.
+    /// How the costs returned are measured, whatever the refinement compared by.
     pub metric: Metric,
     pub k: &'a Kernels,
 }
@@ -86,7 +86,6 @@ impl MbSearch<'_> {
             mvp,
             lambda: self.lambda,
             window: bounds,
-            metric: self.metric,
             k: self.k,
         };
         let mut cands = [Mv::ZERO; 8];
@@ -107,7 +106,12 @@ impl MbSearch<'_> {
         let start = s.start(&cands[..n]);
         s.window = Window::around(bounds, start.0, m.range);
         let (int_mv, _) = s.descend_from(start, m.method);
-        let (mv, cost) = s.refine(int_mv, m.subpel, m.subpel_ring);
+        let (mv, refined) = s.refine(int_mv, m.subpel, m.subpel_ring, m.subpel_metric);
+        let cost = if m.subpel_metric == self.metric {
+            refined
+        } else {
+            s.subpel_cost(mv, self.metric)
+        };
         let rate = self.lambda * ref_bits(ref_idx, self.ip.refs.len());
         (mv, mvp, cost + rate)
     }
