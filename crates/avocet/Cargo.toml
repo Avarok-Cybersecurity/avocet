@@ -26,6 +26,7 @@ avocet-simd = { version = "0.1.0", path = "../avocet-simd", features = ["std"] }
 # one-thread driver, read through `Encoder::row_trace`. Unix only (CLOCK_THREAD_CPUTIME_ID).
 [features]
 trace = ["dep:rustix"]
+waits = []
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.7", default-features = false, features = ["time"], optional = true }

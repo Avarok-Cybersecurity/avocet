@@ -128,7 +128,13 @@ impl Publisher {
     pub(crate) fn publish(&mut self, recon: &Picture, records: &[MbRecord], k: usize) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
-        let mut pic = shared.pic.write().expect("reference lock");
+        let t0 = std::time::Instant::now();
+        let mut pic = {
+            let _l = crate::waits::enter(crate::waits::State::PublishLock);
+            shared.pic.write().expect("reference lock")
+        };
+        crate::waits::slept(crate::waits::State::PublishLock);
+        crate::waits::parked(crate::waits::State::PublishLock, t0.elapsed());
         let pad = pic.luma.pad();
         let luma = self.luma..(16 * k + 3).min(h);
         let chroma = self.chroma..(8 * k).min(ch);
@@ -143,7 +149,13 @@ impl Publisher {
     pub(crate) fn finish(mut self, recon: &Picture, records: &[MbRecord]) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
-        let mut pic = shared.pic.write().expect("reference lock");
+        let t0 = std::time::Instant::now();
+        let mut pic = {
+            let _l = crate::waits::enter(crate::waits::State::PublishLock);
+            shared.pic.write().expect("reference lock")
+        };
+        crate::waits::slept(crate::waits::State::PublishLock);
+        crate::waits::parked(crate::waits::State::PublishLock, t0.elapsed());
         let padded = pic.luma.data().len() / pic.luma.stride();
         self.build(&mut pic, recon, self.luma..h, self.chroma..ch, self.half..padded);
         self.motion(&mut pic, records, records.len());

@@ -31,6 +31,7 @@ pub(crate) struct PictureTask {
     pub spawner: Spawner,
     /// Set when the task first runs.
     started: Option<Started>,
+    parked: Option<std::time::Instant>,
 }
 
 struct Started {
@@ -73,6 +74,7 @@ impl PictureTask {
             done,
             spawner,
             started: None,
+            parked: None,
         })
     }
 
@@ -85,8 +87,14 @@ impl PictureTask {
     /// Codes rows until a reference holds the next one back (then parks) or the picture is
     /// done (then sends it).
     fn run(mut self: Box<Self>) {
+        let _s = crate::waits::enter(crate::waits::State::Analyse);
+        if let Some(t) = self.parked.take() {
+            crate::waits::parked(crate::waits::State::RefRows, t.elapsed());
+        }
         match self.rows() {
             Stop::Wait(reference, need) => {
+                crate::waits::slept(crate::waits::State::RefRows);
+                self.parked = Some(std::time::Instant::now());
                 let target = (need + SLACK_ROWS).min(reference.rows());
                 let then = Box::new(move || self.queue());
                 reference.when_rows(target, then);
@@ -133,7 +141,17 @@ impl PictureTask {
             if weighs && s.weighted_rows < need {
                 let first = &lists.0[0];
                 let to = first.final_rows();
-                weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..to);
+                let t0 = std::time::Instant::now();
+                let g = {
+                    let _l = crate::waits::enter(crate::waits::State::RefLock);
+                    first.read()
+                };
+                let t1 = std::time::Instant::now();
+                weighted_copy_rows(&g, &task.weights, &mut s.weighted, s.weighted_rows..to);
+                drop(g);
+                crate::waits::slept(crate::waits::State::Weighted);
+                crate::waits::parked(crate::waits::State::RefLock, t1 - t0);
+                crate::waits::parked(crate::waits::State::Weighted, t1.elapsed());
                 s.weighted_rows = to;
             }
             let job = ctx.job(task, *qp, s.offsets.as_deref(), &[], &[], s.weighted.as_ref());
