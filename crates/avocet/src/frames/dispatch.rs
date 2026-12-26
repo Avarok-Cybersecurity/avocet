@@ -44,11 +44,13 @@ impl Frames {
             let (a_ctx, a_task) = (Arc::clone(&ctx), task.clone());
             // The analyser first: the finisher waits for it (workers.rs).
             self.workers.spawn(move || {
+                let _s = crate::waits::enter(crate::waits::State::Analyse);
                 let own = mine.unwrap_or_else(|| (Picture::new(&geo), Vec::new()));
                 code::analyse(&a_ctx, &a_task, qp, &lists.0, own, &rows_tx);
             });
             let job_task = task.clone();
             self.workers.spawn(move || {
+                let _s = crate::waits::enter(crate::waits::State::Finish);
                 let (w, h) = (16 * geo.mb_width(), 16 * geo.mb_height());
                 let publisher = publisher
                     .map(|(shared, local)| Publisher::new(shared, local.unwrap_or_else(|| RefPicture::blank(w, h))));
@@ -66,6 +68,7 @@ impl Frames {
             let later = Arc::clone(lists.1.first().expect("a B picture has RefPicList1"));
             later.when_complete(move || {
                 spawner.spawn(move || {
+                    let _s = crate::waits::enter(crate::waits::State::CodeB);
                     let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
                     let _ = tx.send(code::code_b(&ctx, &job_task, qp, &lists, storage));
                 });

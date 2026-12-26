@@ -77,6 +77,11 @@ impl SharedRef {
     /// # Panics
     /// If the producer failed.
     pub(crate) fn wait_rows(&self, rows: usize) {
+        let _w = crate::waits::enter(if rows as u32 >= self.rows {
+            crate::waits::State::RefWhole
+        } else {
+            crate::waits::State::RefRows
+        });
         let need = u32::try_from(rows).expect("macroblock rows fit u32");
         self.progress
             .wait(need)
@@ -90,6 +95,11 @@ impl SharedRef {
 
     /// The picture, for reading the final rows.
     pub(crate) fn read(&self) -> std::sync::RwLockReadGuard<'_, RefPicture> {
+        if let Ok(g) = self.pic.try_read() {
+            return g;
+        }
+        let _w = crate::waits::enter(crate::waits::State::RefLock);
+        crate::waits::slept(crate::waits::State::RefLock);
         self.pic.read().expect("reference lock")
     }
 
@@ -139,7 +149,7 @@ impl Publisher {
         let chroma = self.chroma..(8 * k).min(ch);
         let half = self.half..pad + (16 * k).min(h);
         self.build(recon, luma.clone(), chroma.clone(), half.clone());
-        let mut shared = self.shared.pic.write().expect("reference lock");
+        let mut shared = lock_for_publish(&self.shared.pic);
         copy_rows(self.local(), &mut shared, (luma, chroma, half));
         drop(shared);
         self.shared.progress.publish(k as u32);
@@ -187,6 +197,15 @@ impl Publisher {
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
     }
+}
+
+fn lock_for_publish(pic: &RwLock<RefPicture>) -> std::sync::RwLockWriteGuard<'_, RefPicture> {
+    if let Ok(g) = pic.try_write() {
+        return g;
+    }
+    let _w = crate::waits::enter(crate::waits::State::PublishLock);
+    crate::waits::slept(crate::waits::State::PublishLock);
+    pic.write().expect("reference lock")
 }
 
 /// Copies the picture rows `luma` and `chroma` (with their side borders, and the top border

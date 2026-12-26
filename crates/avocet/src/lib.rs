@@ -36,6 +36,7 @@ mod stats;
 mod times;
 #[cfg(all(feature = "trace", unix))]
 pub mod trace;
+pub mod waits;
 
 pub use colorspace::{Colorspace, Encoding, Modifier};
 pub use data::{Data, Unit};

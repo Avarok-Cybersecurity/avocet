@@ -91,7 +91,7 @@ pub(crate) fn finish(
     let filters = job.filters();
     let (mut published, mut si) = (0, 0);
     for expect in 0..rows {
-        let Handoff::Row { r, samples, syntax } = from.recv().expect("the analyser") else {
+        let Handoff::Row { r, samples, syntax } = recv(from) else {
             panic!("row {expect} before the end");
         };
         assert_eq!(r, expect, "rows in order");
@@ -138,6 +138,16 @@ pub(crate) fn finish(
         records,
     };
     (coders.into_iter().map(|c| c.finish()).collect(), storage)
+}
+
+/// The analyser's next hand-over.
+fn recv(from: &Receiver<Handoff>) -> Handoff {
+    if let Ok(h) = from.try_recv() {
+        return h;
+    }
+    let _w = crate::waits::enter(crate::waits::State::Handoff);
+    crate::waits::slept(crate::waits::State::Handoff);
+    from.recv().expect("the analyser")
 }
 
 fn deblock_row(

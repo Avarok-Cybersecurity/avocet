@@ -80,6 +80,7 @@ impl Frames {
     /// Takes the next frame in input order; reports the pictures finished meanwhile, in
     /// coding order.
     pub(crate) fn push(&mut self, core: &mut CoreEncoder, src: SourceFrame, out: &mut impl FnMut(Output<'_>)) {
+        let _c = crate::waits::enter(crate::waits::State::Caller);
         let src = Arc::new(src);
         if core.reads_costs() {
             let costs = self.look.queue(&self.workers, &self.ctx, &src);
@@ -94,6 +95,7 @@ impl Frames {
 
     /// Codes every frame still waiting and reports the rest of the pictures.
     pub(crate) fn flush(&mut self, core: &mut CoreEncoder, out: &mut impl FnMut(Output<'_>)) {
+        let _c = crate::waits::enter(crate::waits::State::Caller);
         self.admit(core, true);
         let mut tasks = Vec::new();
         core.drain(&mut tasks);
@@ -106,6 +108,7 @@ impl Frames {
     fn admit(&mut self, core: &mut CoreEncoder, all: bool) {
         while let Some((_, costs)) = self.looking.front() {
             let cost = if all || self.looking.len() > self.threads {
+                let _w = crate::waits::enter(crate::waits::State::Cost);
                 costs.recv().expect("a lookahead thread failed")
             } else {
                 match costs.try_recv() {
@@ -146,6 +149,7 @@ impl Frames {
         let mut any = false;
         while let Some(f) = self.flying.front() {
             let coded = if wait {
+                let _w = crate::waits::enter(crate::waits::State::Collect);
                 f.done.recv().expect("a frame thread failed")
             } else {
                 match f.done.try_recv() {

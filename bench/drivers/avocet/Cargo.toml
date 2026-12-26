@@ -15,6 +15,8 @@ avocet = { path = "../../../crates/avocet" }
 [features]
 # AVOCET_TRACE=<file.tsv> writes the row trace (avocet's `trace` feature, design 23a.2).
 trace = ["avocet/trace"]
+# Prints who waited on whom to stderr at the end (`avocet::waits`).
+waits = ["avocet/waits"]
 
 [profile.release]
 codegen-units = 1
