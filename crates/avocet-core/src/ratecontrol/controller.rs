@@ -149,6 +149,12 @@ impl RateController {
         !matches!(self.mode, Mode::Cqp { .. })
     }
 
+    /// Whether the bit predictors serve anything: ABR plans from them, and a VBV caps the QP
+    /// with them. CRF alone plans from the intra cost (`model::complexity_qp`).
+    pub fn predicts_bits(&self) -> bool {
+        matches!(self.mode, Mode::Abr(_)) || self.cpb.is_some()
+    }
+
     /// The frame QP for a frame of type `ty` with costs `cost`.
     pub fn plan(&self, ty: FrameType, cost: &FrameCost) -> u8 {
         if let Mode::Cqp { qp } = self.mode {
