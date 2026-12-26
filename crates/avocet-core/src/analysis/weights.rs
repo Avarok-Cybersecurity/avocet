@@ -10,8 +10,10 @@
 //! absolute difference over a sample of rows by at least 1/16, so pictures whose statistics
 //! differ for other reasons (motion, new content) stay unweighted.
 
-use crate::frame::{PaddedPlane, Picture, Plane, RefPicture};
+use crate::frame::{PaddedPlane, Plane, RefPicture};
+use crate::input::SourceFrame;
 use crate::inter::weight::{PredWeights, Weight, weigh};
+use core::ops::Range;
 
 /// luma_log2_weight_denom and chroma_log2_weight_denom of a weighted picture: weights up to
 /// 127/64 (a brightening by almost two).
@@ -20,7 +22,7 @@ const DENOM: u8 = 6;
 const ROW_STEP: usize = 4;
 
 /// Sums over one component: sample count, sums and sums of squares of source and reference.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Stats {
     n: u64,
     s: u64,
@@ -29,24 +31,17 @@ struct Stats {
     rr: u64,
 }
 
-fn stats(src: &Plane, r: &Plane) -> Stats {
-    let mut st = Stats::default();
-    for y in 0..src.height() {
-        let (a, b) = (src.row(y), r.row(y));
-        let (mut s, mut rs, mut ss, mut rr) = (0u64, 0u64, 0u64, 0u64);
-        for (&x, &p) in a.iter().zip(b) {
-            let (x, p) = (u64::from(x), u64::from(p));
-            (s, rs, ss, rr) = (s + x, rs + p, ss + x * x, rr + p * p);
-        }
-        st = Stats {
-            n: st.n + a.len() as u64,
-            s: st.s + s,
-            r: st.r + rs,
-            ss: st.ss + ss,
-            rr: st.rr + rr,
-        };
+/// Component `k`'s statistics, from the sums each source picture carries.
+fn stats(src: &SourceFrame, r: &SourceFrame, k: usize) -> Stats {
+    let (a, b) = (src.summary().planes[k], r.summary().planes[k]);
+    assert_eq!(a.n, b.n, "source and reference of one size");
+    Stats {
+        n: a.n,
+        s: a.sum,
+        r: b.sum,
+        ss: a.squares,
+        rr: b.squares,
     }
-    st
 }
 
 /// The weight (in 1/64) and offset that map the reference's mean and spread onto the
@@ -97,14 +92,17 @@ fn worth(plain: u64, weighted: u64) -> bool {
     16 * weighted < 15 * plain
 }
 
-/// The weights of a P picture with source `src` predicted from the reference whose source
-/// is `r` (RefPicList0[0]).
-pub fn estimate(src: &Picture, r: &Picture) -> PredWeights {
-    let luma = fit(stats(&src.y, &r.y)).filter(|&w| w != IDENTITY).filter(|&w| {
-        let (plain, weighted) = differences(&src.y, &r.y, w);
-        worth(plain, weighted)
-    });
-    let fits = [(&src.cb, &r.cb), (&src.cr, &r.cr)].map(|(s, p)| fit(stats(s, p)));
+/// The weights of a P picture with source `source` predicted from the reference whose source
+/// is `reference` (RefPicList0[0]).
+pub fn estimate(source: &SourceFrame, reference: &SourceFrame) -> PredWeights {
+    let (src, r) = (source.picture(), reference.picture());
+    let luma = fit(stats(source, reference, 0))
+        .filter(|&w| w != IDENTITY)
+        .filter(|&w| {
+            let (plain, weighted) = differences(&src.y, &r.y, w);
+            worth(plain, weighted)
+        });
+    let fits = [1, 2].map(|k| fit(stats(source, reference, k)));
     let chroma = match fits {
         [Some(cb), Some(cr)] if [cb, cr] != [IDENTITY; 2] => {
             let (pb, wb) = differences(&src.cb, &r.cb, cb);
@@ -122,35 +120,66 @@ pub fn estimate(src: &Picture, r: &Picture) -> PredWeights {
     }
 }
 
-/// `dst` (the same size as `src`) set to `src` weighted by `wt`, or copied with no weight.
-fn weigh_plane(dst: &mut PaddedPlane, src: &PaddedPlane, log_wd: u8, wt: Option<Weight>) {
-    let d = dst.data_mut();
-    d.copy_from_slice(src.data());
+/// Picture rows `rows` of `dst` (the same size as `src`) set to `src`'s weighted by `wt`, or
+/// copied with no weight: each row with its left and right border, the top border with row
+/// 0 and the bottom border with the last row. Reads only those rows of `src`.
+fn weigh_rows(dst: &mut PaddedPlane, src: &PaddedPlane, log_wd: u8, wt: Option<Weight>, rows: Range<usize>) {
+    let (pad, stride, height) = (src.pad(), src.stride(), src.height());
+    let first = if rows.start == 0 { 0 } else { rows.start + pad };
+    let end = if rows.end == height {
+        height + 2 * pad
+    } else {
+        rows.end + pad
+    };
+    let span = first * stride..end * stride;
+    let d = &mut dst.data_mut()[span.clone()];
+    d.copy_from_slice(&src.data()[span]);
     if let Some(wt) = wt {
         let len = d.len();
         weigh(d, len, len, 1, log_wd, wt);
     }
 }
 
-/// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
-/// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
-/// search reads it; predictions are weighted exactly (`analysis::pmb::predict_mb`). The copy
-/// lives in `store`, reused from picture to picture.
-pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
-    let fits = |c: &RefPicture| c.luma.width() == r.luma.width() && c.luma.height() == r.luma.height();
+/// Macroblock rows `mb_rows` of `r`'s weighted copy (`weighted_copy`) into `store`, reading
+/// only those rows of `r`: luma and the half-sample planes rows `16 a..16 b`, chroma
+/// `8 a..8 b`, each with its left and right border, the top border with the first band
+/// (`a == 0`) and the bottom border with the band ending at the last macroblock row. A
+/// picture is copied in contiguous bands covering every macroblock row once, as the rows of
+/// `r` become final. `store` is allocated to `r`'s size only by a first band.
+///
+/// # Panics
+/// If a later band finds `store` not of `r`'s size (the rows already weighted would be lost).
+pub fn weighted_copy_rows(r: &RefPicture, w: &PredWeights, store: &mut Option<RefPicture>, mb_rows: Range<usize>) {
+    let (lw, lh) = (r.luma.width(), r.luma.height());
+    assert!(
+        mb_rows.start < mb_rows.end && mb_rows.end <= lh / 16,
+        "band {mb_rows:?} of {} rows",
+        lh / 16
+    );
+    let fits = |c: &RefPicture| c.luma.width() == lw && c.luma.height() == lh;
     if !store.as_ref().is_some_and(fits) {
-        *store = Some(r.clone());
+        assert_eq!(mb_rows.start, 0, "a later band found the copy of another size");
+        *store = Some(RefPicture::blank(lw, lh));
     }
     let c = store.as_mut().expect("filled above");
+    let (luma, chroma) = (16 * mb_rows.start..16 * mb_rows.end, 8 * mb_rows.start..8 * mb_rows.end);
     let (lw, cw) = (w.luma, w.chroma);
-    weigh_plane(&mut c.luma, &r.luma, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_h, &r.half_h, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_v, &r.half_v, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_c, &r.half_c, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.cb, &r.cb, w.chroma_log2_denom, cw.map(|c| c[0]));
-    weigh_plane(&mut c.cr, &r.cr, w.chroma_log2_denom, cw.map(|c| c[1]));
+    weigh_rows(&mut c.luma, &r.luma, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_h, &r.half_h, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_v, &r.half_v, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_c, &r.half_c, w.luma_log2_denom, lw, luma);
+    weigh_rows(&mut c.cb, &r.cb, w.chroma_log2_denom, cw.map(|c| c[0]), chroma.clone());
+    weigh_rows(&mut c.cr, &r.cr, w.chroma_log2_denom, cw.map(|c| c[1]), chroma);
     (c.frame_num, c.id, c.poc) = (r.frame_num, r.id, r.poc);
-    c
+}
+
+/// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
+/// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
+/// search reads it; predictions are weighted exactly (`analysis::pmb`). The copy lives in
+/// `store`, reused from picture to picture: every macroblock row in one band.
+pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
+    weighted_copy_rows(r, w, store, 0..r.luma.height() / 16);
+    store.as_ref().expect("filled by the band")
 }
 
 /// The weighted copy of `l0[0]` (RefPicList0[0]) a slice weighted by `w` searches, in

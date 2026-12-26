@@ -6,7 +6,7 @@
 //! everything after it visits only those. Under transform bypass the lossless path
 //! (`lossless::inter`) codes the residual itself.
 
-use super::block::reconstruct16;
+use super::block::add16;
 use super::chroma::{self, ChromaQuant};
 use super::decide::AnalysisParams;
 use super::state::{LevelMap, Levels, MbPixels, MbState};
@@ -111,26 +111,26 @@ pub fn codes_nothing(
         )
 }
 
-/// Codes `src` against `pred` into `out`: its levels, their map and the constructed samples.
-pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: &mut MbState) {
+/// Codes `src` against the prediction that `out.recon` holds, into `out`: its levels, their map
+/// and, in the prediction's place, the constructed samples.
+pub fn code(src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: &mut MbState) {
     if ap.transform_bypass {
-        return super::lossless::inter(src, pred, out);
+        let pred = out.recon.clone();
+        return super::lossless::inter(src, &pred, out);
     }
     let k = &ap.kernels;
     let MbState { head, levels, recon } = out;
-    let mask = k.quant_luma(&mut levels.luma, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
+    let mask = k.quant_luma(&mut levels.luma, &src.y, &recon.y, quant16(qp, DeadZone::Inter), false);
     head.map = LevelMap::default();
-    recon.y = pred.y;
     for blk in bits(luma_kept(&levels.luma, mask)) {
         let coef = &levels.luma[blk];
         head.map.luma[blk] = significant(coef);
         let (xo, yo) = crate::intra::modes::block_origin(blk);
         let at = 16 * yo + xo;
-        reconstruct16(k, &mut recon.y[at..], &pred.y[at..], 16, coef, qp, None);
+        add16(k, &mut recon.y[at..], 16, coef, qp, None);
     }
     chroma::encode_pred(
         [&src.cb, &src.cr],
-        [&pred.cb, &pred.cr],
         &ChromaQuant::new(qpc, ap, (DeadZone::Inter, chroma_limit(qp))),
         out,
     );

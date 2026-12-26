@@ -7,6 +7,7 @@
 
 mod deblock;
 mod edges;
+mod half;
 mod idct;
 mod load;
 mod mc;
@@ -30,6 +31,7 @@ pub fn table() -> Table {
         quant_chroma: Some(quant16::quant_chroma),
         avg2: Some(mc::avg2),
         chroma_mc: Some(mc::chroma_mc),
+        half_row: Some(half::half_row),
         idct4x4_add: Some(idct::idct4x4_add),
         deblock_luma_h: Some(edges::luma_h),
         deblock_luma_v: Some(edges::luma_v),
