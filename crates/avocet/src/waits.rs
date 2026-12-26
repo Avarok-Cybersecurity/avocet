@@ -35,10 +35,12 @@ pub(crate) enum State {
     RefLock,
     /// A publisher for the reference's lock (readers hold it).
     PublishLock,
+    /// Weighted pictures (sleeps: how many).
+    Weighted,
 }
 
 #[cfg(feature = "waits")]
-const STATES: usize = State::PublishLock as usize + 1;
+const STATES: usize = State::Weighted as usize + 1;
 #[cfg(feature = "waits")]
 const NAMES: [&str; STATES] = [
     "off",
@@ -56,6 +58,7 @@ const NAMES: [&str; STATES] = [
     "wait look prev",
     "wait ref lock",
     "wait publish lock",
+    "weighted pictures",
 ];
 
 #[cfg(feature = "waits")]
@@ -71,6 +74,7 @@ mod on {
     static SLOT: [AtomicU8; SLOTS] = [const { AtomicU8::new(0) }; SLOTS];
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     static SLEEPS: [AtomicU64; STATES] = [const { AtomicU64::new(0) }; STATES];
+    static PARKED_NS: [AtomicU64; STATES] = [const { AtomicU64::new(0) }; STATES];
     static SAMPLER: Once = Once::new();
     /// Samples, threads in each state summed over them; the same over the underfull ones.
     static TALLY: Mutex<Tally> = Mutex::new(Tally {
@@ -153,6 +157,11 @@ mod on {
         SLEEPS[s as usize].fetch_add(1, Relaxed);
     }
 
+    /// A parked task's time off the threads, waiting in state `s`.
+    pub(crate) fn parked(s: State, d: Duration) {
+        PARKED_NS[s as usize].fetch_add(d.as_nanos() as u64, Relaxed);
+    }
+
     /// The table so far.
     pub fn report() -> String {
         let t = TALLY.lock().expect("waits tally");
@@ -164,16 +173,17 @@ mod on {
         );
         let _ = writeln!(
             out,
-            "{:<20} {:>10} {:>12} {:>10}",
-            "state", "threads", "underfull", "sleeps"
+            "{:<20} {:>10} {:>12} {:>10} {:>10}",
+            "state", "threads", "underfull", "sleeps", "parked s"
         );
         for (k, name) in NAMES.iter().enumerate().skip(1) {
             let _ = writeln!(
                 out,
-                "{name:<20} {:>10.3} {:>12.3} {:>10}",
+                "{name:<20} {:>10.3} {:>12.3} {:>10} {:>10.3}",
                 t.all[k] as f64 / n,
                 t.under_all[k] as f64 / u,
-                SLEEPS[k].load(Relaxed)
+                SLEEPS[k].load(Relaxed),
+                PARKED_NS[k].load(Relaxed) as f64 * 1e-9
             );
         }
         let mean = t
@@ -201,7 +211,7 @@ mod on {
 #[cfg(feature = "waits")]
 pub use on::report;
 #[cfg(feature = "waits")]
-pub(crate) use on::{enter, slept};
+pub(crate) use on::{enter, parked, slept};
 
 #[cfg(not(feature = "waits"))]
 pub(crate) struct Guard;
@@ -215,6 +225,10 @@ pub(crate) fn enter(_: State) -> Guard {
 #[cfg(not(feature = "waits"))]
 #[inline(always)]
 pub(crate) fn slept(_: State) {}
+
+#[cfg(not(feature = "waits"))]
+#[inline(always)]
+pub(crate) fn parked(_: State, _: std::time::Duration) {}
 
 #[cfg(feature = "waits")]
 const _: () = assert!(NAMES.len() == STATES);

@@ -65,4 +65,4 @@ jobs:
           set -o pipefail
           nproc
           python3 bench/threads/waits.py --clip "$CLIP" --plain "$RUNNER_TEMP/plain" --waits "$RUNNER_TEMP/waits" \
-            --threads 4 --crf "$CRF" --mode aq --reps 3 --flight 4,5,8 --slack 0,4 | tee -a "$GITHUB_STEP_SUMMARY"
+            --threads 4 --crf "$CRF" --mode aq --reps 3 | tee -a "$GITHUB_STEP_SUMMARY"

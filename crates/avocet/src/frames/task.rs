@@ -31,6 +31,7 @@ pub(crate) struct PictureTask {
     pub spawner: Spawner,
     /// Set when the task first runs.
     started: Option<Started>,
+    parked: Option<(std::time::Instant, crate::waits::State)>,
 }
 
 struct Started {
@@ -70,6 +71,7 @@ impl PictureTask {
             done,
             spawner,
             started: None,
+            parked: None,
         })
     }
 
@@ -83,9 +85,18 @@ impl PictureTask {
     /// done (then sends it).
     fn run(mut self: Box<Self>) {
         let _s = crate::waits::enter(crate::waits::State::Analyse);
+        if let Some((t, s)) = self.parked.take() {
+            crate::waits::parked(s, t.elapsed());
+        }
         match self.rows() {
             Stop::Wait(reference, need) => {
-                crate::waits::slept(crate::waits::State::RefRows);
+                let s = if self.started.is_none() {
+                    crate::waits::State::RefWhole
+                } else {
+                    crate::waits::State::RefRows
+                };
+                crate::waits::slept(s);
+                self.parked = Some((std::time::Instant::now(), s));
                 let target = (need + slack()).min(reference.rows());
                 let then = Box::new(move || self.queue());
                 reference.when_rows(target, then);
@@ -114,6 +125,7 @@ impl PictureTask {
                 if !ready(first, first.rows()) {
                     return Stop::Wait(Arc::clone(first), first.rows());
                 }
+                crate::waits::slept(crate::waits::State::Weighted);
                 weighted_copy(&first.read(), &task.weights, &mut weighted);
             }
             let offsets = ctx.aq_offsets(&task.src);
