@@ -17,6 +17,8 @@ use std::sync::mpsc::SyncSender;
 /// How many rows past the ones it needs a parked picture waits for, so that it codes a few
 /// rows per wake-up instead of one.
 const SLACK_ROWS: usize = 2;
+/// Most rows of a reference weighted under one read lock: its producer publishes between bands.
+const WEIGHTED_BAND_ROWS: usize = 2;
 /// Turns a picture checks its reference before it parks.
 const SPINS_BEFORE_PARK: u32 = 256;
 
@@ -133,8 +135,11 @@ impl PictureTask {
             if weighs && s.weighted_rows < need {
                 let first = &lists.0[0];
                 let to = first.final_rows();
-                weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..to);
-                s.weighted_rows = to;
+                while s.weighted_rows < to {
+                    let end = (s.weighted_rows + WEIGHTED_BAND_ROWS).min(to);
+                    weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..end);
+                    s.weighted_rows = end;
+                }
             }
             let job = ctx.job(task, *qp, s.offsets.as_deref(), &[], &[], s.weighted.as_ref());
             let filters = job.filters();
