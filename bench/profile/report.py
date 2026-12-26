@@ -123,6 +123,9 @@ def main():
     print(cells_table(cells) + "\n")
     print("## Closures of avocet_simd compiled as separate functions (one thread, mean over cells)\n")
     print(closures.table(cells) + "\n")
+    print("## Intra search: prediction, distortion and mode trials, every symbol (one thread, mean over cells)\n")
+    print("perf: the innermost inlined function of each sample; callgrind: the compiled function.\n")
+    print(closures.table(cells, "intra") + "\n")
     for enc in ("avocet", "x264"):
         for src in ("callgrind", "perf"):
             print(f"## Top functions, {enc}, {src} (all cells)\n")

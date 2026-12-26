@@ -114,6 +114,7 @@ def callgrind_areas(path, binaries=()):
         top[(area, fn[:140], short(cur))] += ir
     s = summary(areas, top, total, "Ir")
     s["simd_closures"] = closures.of((fn, ir) for (_, _, _, fn), ir in cost.items())
+    s["intra"] = closures.intra((fn, ir) for (_, fn, _), ir in top.items())
     return s
 
 
@@ -196,6 +197,7 @@ def perf_areas(path, binaries, period_ns):
         top[(area, inner[0][:140], short(inner[1]))] += n
     s = summary(areas, top, total, "samples")
     s["simd_closures"] = closures.of((demangle(k[1]), n) for k, n in samples.items())
+    s["intra"] = closures.intra((fn, n) for (_, fn, _), n in top.items())
     s["period_ns"] = period_ns
     s["cpu_s"] = total * period_ns / 1e9
     return s

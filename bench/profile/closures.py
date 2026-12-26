@@ -1,4 +1,5 @@
-"""Closures of avocet_simd that the compiler kept as functions of their own.
+"""Closures of avocet_simd that the compiler kept as functions of their own, and the intra search's
+functions, both without the function lists' cutoff.
 
 An intrinsic called from a closure is inlined into a #[target_feature] kernel only if the closure
 is; kept apart, it costs a call per use. Counted by the profile's own symbols (callgrind's
@@ -12,14 +13,27 @@ from clips import CLIPS  # noqa: E402
 
 _CLOSURE = re.compile(r"\{\{?closure")
 _CRATE_HASH = re.compile(r"\[[0-9a-f]{16}\]")  # in perf's symbols, not in callgrind's
+# The intra search, split into prediction, distortion (SATD) and the rest of a mode's trial.
+INTRA = re.compile(r"avocet_core::(?:intra::|analysis::(?:intra|luma4|luma8))|avocet_core::.*::distortion"
+                   r"|avocet_(?:core|simd)::.*(?:satd|sa8d)")
 
 
 def of(costs):
     """{symbol: cost} of the closures under avocet_simd in (symbol, cost) pairs."""
+    return _select(costs, lambda s: "avocet_simd" in s and _CLOSURE.search(s))
+
+
+def intra(costs):
+    """{symbol: cost} of the intra search's functions in (symbol, cost) pairs."""
+    return _select(costs, INTRA.search)
+
+
+def _select(costs, keep):
     out = collections.Counter()
     for symbol, cost in costs:
-        if "avocet_simd" in symbol and _CLOSURE.search(symbol):
-            out[_CRATE_HASH.sub("", symbol)] += cost
+        symbol = _CRATE_HASH.sub("", symbol)
+        if keep(symbol):
+            out[symbol] += cost
     return dict(out)
 
 
@@ -32,15 +46,15 @@ def _per_mb(cell, source):
     return 1e9 * cell["timing"]["cpu_s"] / cell["perf"]["total"] / (mbs * cell["frames"])
 
 
-def table(cells):
-    """Markdown: per preset and closure, the mean ns and instructions per macroblock at one thread."""
+def table(cells, key="simd_closures"):
+    """Markdown: per preset and symbol of `key`, the mean ns and instructions per macroblock at one thread."""
     sums, of_preset = collections.defaultdict(lambda: {"perf": 0.0, "callgrind": 0.0}), collections.Counter()
     for c in cells:
         if c["encoder"] != "avocet" or c["threads"] != 1:
             continue
         of_preset[c["preset"]] += 1
         for source in ("perf", "callgrind"):
-            for symbol, cost in c[source]["simd_closures"].items():
+            for symbol, cost in c[source].get(key, {}).items():
                 sums[(c["preset"], symbol)][source] += cost * _per_mb(c, source)
     if not of_preset:
         return "No one-thread avocet cell in this run."
