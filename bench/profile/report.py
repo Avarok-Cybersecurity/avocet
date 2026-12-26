@@ -17,6 +17,7 @@ import collections, glob, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "ci")]
 import clips  # noqa: E402
+import closures  # noqa: E402
 from areas import AREAS  # noqa: E402
 
 SYNC = "threading sync and idle"
