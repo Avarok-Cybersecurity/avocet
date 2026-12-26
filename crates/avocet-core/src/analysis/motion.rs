@@ -9,7 +9,7 @@ use crate::inter::search::{Block, Search, Window};
 use crate::inter::weight::PredWeights;
 use crate::inter::{Area, BlockMotion, Mv, MvLimits, Partition};
 use crate::kernels::Kernels;
-use crate::params::Motion;
+use crate::params::{Metric, Motion};
 
 /// The references and knobs of a P picture's analysis.
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +50,8 @@ pub struct MbSearch<'a> {
     pub nb: &'a MotionNb,
     pub ip: &'a InterParams<'a>,
     pub lambda: u32,
+    /// How sub-sample refinement measures distortion.
+    pub metric: Metric,
     pub k: &'a Kernels,
 }
 
@@ -84,6 +86,7 @@ impl MbSearch<'_> {
             mvp,
             lambda: self.lambda,
             window: bounds,
+            metric: self.metric,
             k: self.k,
         };
         let mut cands = [Mv::ZERO; 8];

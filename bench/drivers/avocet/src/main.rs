@@ -3,7 +3,8 @@
 //! Options (x264's meanings, applied over the preset row through `Settings`):
 //! `--recon <file.yuv>`, `--subme <n>`, `--merange <n>`, `--partitions <i4x4>,<p8x8>`
 //! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
-//! `--pbratio <x>`.
+//! `--pbratio <x>`; and avocet's own `--subpel-ring <cross|square>`, `--metric <satd|sad>`,
+//! `--intra-nxn-inter <0|1>`.
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
 //! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
@@ -12,7 +13,7 @@
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
 //! and written in output order (by pts) as frames complete.
 
-use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
+use avocet::ext::{DeblockSetting, KeyintSetting, Metric, Partitions, Settings, SubpelRing, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
 mod trace_out;
 mod y4m;
@@ -53,6 +54,27 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
+            "--subpel-ring" => {
+                s.subpel_ring = Some(match it.next().map(String::as_str) {
+                    Some("cross") => SubpelRing::Cross,
+                    Some("square") => SubpelRing::Square,
+                    _ => fail("--subpel-ring cross|square"),
+                })
+            }
+            "--metric" => {
+                s.metric = Some(match it.next().map(String::as_str) {
+                    Some("satd") => Metric::Satd,
+                    Some("sad") => Metric::Sad,
+                    _ => fail("--metric satd|sad"),
+                })
+            }
+            "--intra-nxn-inter" => {
+                s.intra_nxn_inter = Some(match it.next().map(String::as_str) {
+                    Some("1") => true,
+                    Some("0") => false,
+                    _ => fail("--intra-nxn-inter 0|1"),
+                })
+            }
             "--pbratio" => {
                 s.pbratio = Some(
                     it.next()

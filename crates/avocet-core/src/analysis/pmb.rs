@@ -126,6 +126,7 @@ pub fn analyse_p_mb(
         nb: mnb,
         ip,
         lambda: lam,
+        metric: ap.metric,
         k: &ap.kernels,
     };
     let c16 = search.best_16x16(skip);
@@ -148,9 +149,9 @@ pub fn analyse_p_mb(
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).
     if best.cost > skip_bound {
-        let i16 = luma16::choose(nb, &src.y, &ap.kernels);
+        let i16 = luma16::choose(nb, &src.y, ap.metric, &ap.kernels);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
-            return analyse_mb_with(nb, src, ap, i16, out);
+            return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
     let (p, mut pred) = (best.pred, MbPixels::ZERO);
