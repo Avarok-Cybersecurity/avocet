@@ -42,6 +42,8 @@ pub fn params(cell: &Cell, fps: Fps) -> Params {
     p.refs = cell.refs;
     p.keyint = cell.keyint;
     p.motion.partitions = cell.partitions;
+    // Intra_4x4 in P pictures stays covered, though ultrafast's row has it off.
+    p.intra_nxn_inter = true;
     p.entropy = cell.entropy;
     p
 }

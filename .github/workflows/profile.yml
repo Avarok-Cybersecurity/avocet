@@ -76,10 +76,13 @@ jobs:
           path: subject
           persist-credentials: false
 
-      - name: Tools (valgrind, perf, strace, nasm, GNU time)
+      - name: Unit tests
+        run: python3 -m unittest discover -s bench/profile -p 'test_*.py'
+
+      - name: Tools (valgrind, perf, strace, nasm)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends valgrind strace nasm time binutils
+          sudo apt-get install -y -q --no-install-recommends valgrind strace nasm binutils
           sudo apt-get install -y -q --no-install-recommends "linux-tools-$(uname -r)" linux-tools-common \
             || sudo apt-get install -y -q --no-install-recommends linux-tools-azure linux-tools-common
           sudo sysctl kernel.perf_event_paranoid=-1
@@ -139,7 +142,17 @@ jobs:
         run: |
           python3 bench/profile/run.py --clip "$CLIP" --preset "$PRESET" --modes "$MODES" \
             --x264 "$RUNNER_TEMP/x264-src/x264" --out "profile-out" --threads 1,4 \
-            --cg-frames 30 --reps 3
+            --cg-frames 30 --reps 5 --min-wall-s 2
+
+      - name: What a busy sibling hardware thread costs on this machine
+        env:
+          CLIP: ${{ matrix.clip }}
+          PRESET: ${{ matrix.preset }}
+          MODES: ${{ needs.plan.outputs.modes }}
+        run: |
+          gcc -O3 -march=x86-64-v3 -Wall -Werror -o "$RUNNER_TEMP/smt_loop" bench/profile/smt_loop.c
+          python3 bench/profile/smt.py run --clip "$CLIP" --preset "$PRESET" --modes "$MODES" \
+            --x264 "$RUNNER_TEMP/x264-src/x264" --loop "$RUNNER_TEMP/smt_loop" --out "profile-out/smt-$CLIP-$PRESET.json"
 
       - name: Upload the raw profiles and summaries
         if: always()
@@ -167,6 +180,7 @@ jobs:
           set -o pipefail
           mkdir -p report
           python3 bench/profile/headline.py cells report/profile-headline.jsonl | tee report/profile-headline.md >> "$GITHUB_STEP_SUMMARY"
+          python3 bench/profile/smt.py report cells | tee report/smt.md >> "$GITHUB_STEP_SUMMARY"
           python3 bench/profile/report.py cells > profile-report.md
           cat profile-report.md >> "$GITHUB_STEP_SUMMARY"
           cp profile-report.md report/
