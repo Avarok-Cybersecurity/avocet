@@ -39,9 +39,11 @@ def cut_name(clip, frames=FRAMES):
 
 
 def main(argv):
-    """The plan job's questions: ids; smoke-ids; headline-ids; headline-smoke-ids; of-branch <ref> <clips>; groups <clips>; wasm-groups <clips> (JSON arrays)."""
+    """The plan job's questions: ids; smoke-ids; standard-ids; headline-ids; headline-smoke-ids; of-branch <ref> <clips>; groups <clips>; wasm-groups <clips> (JSON arrays)."""
     if argv == ["ids"]:
         print(",".join(CLIPS))
+    elif argv == ["standard-ids"]:
+        print(",".join(headline("standard")))
     elif argv == ["smoke-ids"]:
         print(",".join(k for k, c in CLIPS.items() if c["smoke"]))
     elif argv in (["headline-ids"], ["headline-smoke-ids"]):
@@ -60,7 +62,7 @@ def main(argv):
     elif argv == ["markdown"]:
         print(markdown())
     else:
-        raise SystemExit("usage: clips.py ids | smoke-ids | headline-ids | headline-smoke-ids | of-branch <ref> <clips> | "
+        raise SystemExit("usage: clips.py ids | smoke-ids | standard-ids | headline-ids | headline-smoke-ids | of-branch <ref> <clips> | "
                          "groups <clips> | wasm-groups <clips> | markdown")
 
 
