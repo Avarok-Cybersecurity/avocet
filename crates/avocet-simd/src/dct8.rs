@@ -1,11 +1,16 @@
 //! The 8x8 transform path of the High profiles, block by block: residual, forward transform
 //! and quantiser one way, scaling, the normative inverse (8.5.13) and construction the other.
-//! Written once, in safe code: `avocet-core` uses it as the portable kernel, and the x86
-//! module compiles the same source again for each CPU feature, so every form computes the
-//! same by construction. Blocks are row-major `[_; 64]`, element `8 * i + j` being c_ij.
+//! Blocks are row-major `[_; 64]`, element `8 * i + j` being c_ij.
+//!
+//! An exception to the crate's layout: the portable kernel, elsewhere in `avocet-core`, is
+//! here. There is no hand-written vector code for this path; the x86 module compiles this same
+//! safe source again for each CPU feature. A reference in `avocet-core` would be a second copy
+//! of the whole transform. As every form shares this source, the kernel tests compare them
+//! with the definitions (`avocet-core/tests/common/def8.rs`), not with the portable form.
 //!
 //! Everything is `inline(always)` and written as loops, not closures: a function or closure
 //! left outside a `#[target_feature]` caller would be compiled for the baseline CPU.
+#![forbid(unsafe_code)]
 #![allow(clippy::needless_range_loop, reason = "index loops over lanes, without closures")]
 
 mod lanes;

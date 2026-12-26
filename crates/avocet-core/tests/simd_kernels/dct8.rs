@@ -1,25 +1,35 @@
 //! The 8x8 transform path: residual, forward transform and quantiser; scaling, inverse
-//! transform and construction. The portable kernels share their source with the others, so
-//! they are held to the core path here, which `tests/dct8.rs`, `quant_dc8.rs` and `scale8.rs`
-//! hold to the standard's equations.
+//! transform and construction. Every form of the kernels, the portable one included, is
+//! compiled from one source (`avocet_simd::dct8`), so they are held here to the definitions
+//! (`common::def8`), which share no code with it.
 
 use super::common::{buffer, every_isa};
+use crate::common::def8::{forward_by_matrix, inverse_by_equations, level, scale_by_equations};
 use avocet_core::kernels::Kernels;
-use avocet_core::transform::dct8::{forward8x8, inverse8x8};
-use avocet_core::transform::quant::{DeadZone, quant8, quant8x8_dz};
-use avocet_core::transform::scale::{scale8, scale8x8};
+use avocet_core::transform::quant::{DeadZone, mf8, quant8};
+use avocet_core::transform::scale::scale8;
 use proptest::prelude::*;
 
-/// Construction from `levels` by the core path.
+/// The levels of `src - pred` by the matrix and the quantiser's definition.
+fn quantised(src: &[u8; 64], pred: &[u8; 64], qp: u8, dz: DeadZone, cap: i32) -> [i32; 64] {
+    let w = forward_by_matrix(&core::array::from_fn(|i| i32::from(src[i]) - i32::from(pred[i])));
+    let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
+    let divisor = match dz {
+        DeadZone::Intra => 3,
+        DeadZone::Inter => 6,
+    };
+    core::array::from_fn(|p| level(w[p], i64::from(mf8(m, p)), qbits, cap, divisor))
+}
+
+/// Construction from `levels` by the standard's equations.
 fn construct(pred: &[u8; 64], levels: &[i32; 64], qp: u8) -> [u8; 64] {
-    let r = inverse8x8(&scale8x8(levels, qp));
+    let r = inverse_by_equations(&scale_by_equations(levels, qp));
     core::array::from_fn(|i| (i32::from(pred[i]) + r[i]).clamp(0, 255) as u8)
 }
 
-/// Both kernels of `k` against the core path, the second on the levels of the first.
+/// Both kernels of `k` against the definitions, the second on the levels of the first.
 pub fn check(name: &str, k: &Kernels, src: &[u8; 64], pred: &[u8; 64], qp: u8, dz: DeadZone, cap: i32) {
-    let x = core::array::from_fn(|i| i32::from(src[i]) - i32::from(pred[i]));
-    let want = quant8x8_dz(&forward8x8(&x), qp, cap, dz);
+    let want = quantised(src, pred, qp, dz, cap);
     let got = (k.dct8_quant)(src, pred, &quant8(qp, dz, cap));
     assert_eq!(got, want, "{name} levels, qp {qp} {dz:?} cap {cap}");
     let got = (k.dct8_recon)(pred, &want, &scale8(qp));
@@ -37,7 +47,7 @@ fn block(v: &[u8]) -> [u8; 64] {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
     #[test]
-    fn dct8_equals_the_core_path(
+    fn dct8_equals_the_definition(
         a in buffer(64),
         b in buffer(64),
         qp in 0u8..=51,
