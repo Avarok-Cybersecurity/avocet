@@ -212,7 +212,7 @@ def warm_up(path, ref, stream):
 
 
 def presets_of(encoder):
-    return AVOCET_PRESETS if encoder == "avocet" else X264_PRESETS
+    return X264_PRESETS if encoder == "x264" else AVOCET_PRESETS
 
 
 def interleaved_cells():
