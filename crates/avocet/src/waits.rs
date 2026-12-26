@@ -9,6 +9,7 @@
 /// What a thread does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
+#[allow(dead_code)]
 pub(crate) enum State {
     /// A pool thread without a job (0, in the report "off", is a thread not yet seen).
     Idle = 1,
