@@ -1,0 +1,106 @@
+name: bench-ab
+
+# Same-job A/B of two avocet builds against each other and x264 (docs/design/22-ci-bench.md 22.8,
+# bench/ci/ab.py). "before" is this branch's tree; "after" is AFTER's encoder with the same bench
+# driver source. One sweep per runner and mode gives both builds the same CRFs; every round visits
+# both builds (swapping which goes first each round) and x264 in turn, at threads 1 and 4. Branches named bench-ab/** run
+# it on push; one ending in -<group> runs that clip group (bench/ci/clips.json).
+
+on:
+  push:
+    branches: ["bench-ab/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-ab-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+  # The commit under test: set it on the bench-ab/** branch that runs the comparison. It must hold
+  # the streaming bench driver. As committed it is #10 on main, so until
+  # the encoder changes a run compares equal builds and should read 1.00.
+  AFTER: e94f029d98a110a39cca2fac9224159c9b0b1362
+  ROUNDS: "7"
+
+jobs:
+  ab:
+    name: ab ${{ matrix.mode }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15]
+        mode: [aq, psnr]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      BENCH_RUNNER: ${{ matrix.runner }}
+      BENCH_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: python3 -m unittest discover -s bench/ci -p 'test_*.py'
+
+      - name: Clips and group of this branch
+        run: |
+          clips=$(python3 bench/ci/clips.py of-branch "$GITHUB_REF_NAME" "$(python3 bench/ci/clips.py ids)")
+          group=$(python3 bench/ci/clips.py groups "$clips" | python3 -c 'import json, sys; g = json.load(sys.stdin); assert len(g) == 1, g; print(g[0])')
+          { echo "CLIPS=$clips"; echo "BENCH_GROUP=$group"; } | tee -a "$GITHUB_ENV"
+
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+          group: ${{ env.BENCH_GROUP }}
+
+      - name: Build the after driver (same driver source and profile, AFTER's encoder)
+        run: |
+          git fetch -q --depth 1 origin "$AFTER"
+          git worktree add -q "$RUNNER_TEMP/after" "$AFTER"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml"
+          echo "AB_AFTER_DRIVER=$RUNNER_TEMP/after/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
+
+      - name: Quality sweep, both encoders (before's streams set the CRFs)
+        run: python3 bench/ci/hull.py sweep --clips "$CLIPS"
+
+      - name: before, after and x264, threads 1 and 4, interleaved
+        run: python3 bench/ci/ab.py --clips "$CLIPS" --rounds "$ROUNDS"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ci-ab-${{ matrix.mode }}-${{ matrix.runner }}
+          path: bench/results/ci-*-${{ matrix.mode }}-*-${{ matrix.runner }}.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: ab
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ci-ab-*
+          path: results
+          merge-multiple: true
+
+      - name: Tables to the job summary
+        run: |
+          set -o pipefail
+          python3 bench/ci/ab_report.py results | tee ab.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ab-report
+          path: ab.md

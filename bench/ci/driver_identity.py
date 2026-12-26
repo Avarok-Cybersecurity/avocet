@@ -22,8 +22,8 @@ CRF = 26.0
 
 
 def run(driver, path, preset, threads, stream, *extra):
-    p, wall = c.timed([driver, path, str(c.FRAMES), preset, f"crf{CRF:.3f}", stream, *extra], c.FRAMES,
-                      dict(os.environ, AVOCET_THREADS=str(threads)))
+    p, wall, _ = c.timed([driver, path, str(c.FRAMES), preset, f"crf{CRF:.3f}", stream, *extra], c.FRAMES,
+                         dict(os.environ, AVOCET_THREADS=str(threads)))
     return json.loads(p.stdout)["encode_s"], c.FRAMES / wall  # (encode-loop s, process wall s)
 
 
@@ -32,7 +32,8 @@ def main():
     p.add_argument("old")
     p.add_argument("new")
     p.add_argument("--clip", required=True)
-    a = c.args_with_clips(p).parse_args()
+    p.add_argument("--rounds", type=int, required=True)
+    a = p.parse_args()
     path = c.clip_path(a.clip)
     differ = []
     with tempfile.TemporaryDirectory() as tmp:

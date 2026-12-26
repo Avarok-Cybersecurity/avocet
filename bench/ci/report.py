@@ -1,196 +1,122 @@
 #!/usr/bin/env python3
-"""Markdown tables from the CI suites' JSONL (docs/design/22-ci-bench.md), per runner and suite.
+"""Markdown tables from the CI suites' JSONL (docs/design/22-ci-bench.md).
 
   bench/ci/report.py <results dir> [--runner R ...]
 
-Reads ci-<suite>-<runner>.jsonl in the directory (a downloaded artifact set works as well as
-the workflow's own) and prints, per runner: hull-1t, hull-wasm (node and chromium files), mt (with the thread-scaling
-table that decides avocet's automatic thread cap), wasm-mt, and a per-clip verdict against the
-bar (avocet faster than x264 at equal quality). Exits 1 if an integrity check failed: an avocet
-stream that differs from its sweep's, a reconstruction FFmpeg does not decode to, or a cell
-whose stream changed between rounds.
+Reads ci-<suite>-<mode>-<group>-<runner>.jsonl (or .jsonl.gz, as stored in bench/results) in the directory (a downloaded artifact set works as well
+as the workflow's own). Prints the baseline table across runners first, then per runner and mode
+the hull-1t, hull-wasm and mt tables (bench/ci/tables.py), the driver overhead, wasm-mt, and a
+per-clip verdict. The bar: avocet faster than x264 at equal quality in BOTH like-for-like modes,
+aq (VMAF, XPSNR-Y) and psnr (PSNR-Y); the default mode is a reference and never counts alone.
+Exits 1 if an integrity check failed: an avocet stream that differs from its sweep's, a
+reconstruction FFmpeg does not decode to, or a cell whose stream changed between rounds.
 """
 
 import argparse, glob, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as c  # noqa: E402
-import quality as q  # noqa: E402
+import tables as t  # noqa: E402
 
-
-def env_line(lines):
-    e = next((l["env"] for l in lines if "env" in l), None)
-    if not e:
-        return "(no environment recorded)"
-    keys = ("cpu", "cores", "os", "rustc", "x264", "ffmpeg", "node", "chromium", "ffmpeg_wasm", "avocet_git")
-    return "; ".join(f"{k}: {e[k]}" for k in keys if k in e)
-
-
-def contexts(times):
-    """The timed contexts of a suite: (runtime, threads) pairs in a stable order."""
-    seen = []
-    for t in times:
-        k = (t["runtime"], t["threads"])
-        if k not in seen:
-            seen.append(k)
-    return seen
-
-
-def suite_table(name, label, sweep, times, problems, cells):
-    if not times:
-        return [f"### {name}\n", "not run\n"], {}
-    rows = [f"### {name}\n", "| clip | context | avocet preset | kbit/s | PSNR-Y | VMAF | avocet fps | "
-            "x264 fps at equal quality | binds | x264 rate drift (max over its curve) | ratio | bar | "
-            "ratio, self-reported fps (old) |",
-            "|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---|---:|"]
-    best = {}
-    last = {(t["encoder"], t["clip"], t["preset"], t["runtime"], t["threads"]): t for t in times}
-    for clip in c.TARGETS:
-        target = c.TARGETS[clip]
-        for runtime, threads in contexts(times):
-            xs, drift = [], 0.0
-            for preset in c.X264_PRESETS:
-                t = last.get(("x264", clip, preset, runtime, threads))
-                if t is None:
-                    break
-                xq, d = q.x264_quality(sweep, clip, preset, target, t)
-                xs.append((xq, t))
-                drift = d if abs(d) > abs(drift) else drift
-            if len(xs) < len(c.X264_PRESETS):
-                continue
-            # Native cells carry both clocks: the same external wall clock for both encoders (the
-            # result) and each encoder's own figure (the old method). wasm cells have one clock.
-            clock = "wall_fps" if all("wall_fps" in t for _, t in xs) else "fps"
-            curve = [(xq, t[clock]) for xq, t in xs]
-            old = [(xq, t["fps"]) for xq, t in xs]
-            for preset in c.AVOCET_PRESETS:
-                a = last.get(("avocet", clip, preset, runtime, threads))
-                if a is None:
-                    continue
-                if not a.get("same_stream_as_sweep") or not a.get("same_stream_every_round", True):
-                    problems.append(f"{name} {clip} avocet {preset} {runtime} t{threads}: stream differs")
-                aq = q.at_target(q.latest_three(sweep, "avocet", clip, preset), target)
-                speed, mark, binding = q.hull(aq, curve)
-                ratio = a.get(clock, a["fps"]) / speed
-                old_speed, old_mark, _ = q.hull(aq, old)
-                old_cell = f"{old_mark}{a['fps'] / old_speed:.2f}x" if clock == "wall_fps" else "same clock"
-                ok = q.passes(ratio, mark)
-                ctx = f"{runtime} t{threads}"
-                if isinstance(threads, int) and threads > a.get("cores", threads):
-                    ctx += f" (oversubscribed: {a['cores']} vCPU)"
-                key = (clip, f"{label} {ctx}")
-                best[key] = max(best.get(key, (0.0, "", False, "")), (ratio, mark, ok, preset),
-                                key=lambda b: (b[2], b[0]))
-                cells[(clip, preset, label, runtime, threads)] = (a.get(clock, a["fps"]), speed, ratio, mark,
-                                                                  a.get("cores"), old_cell)
-                kbps = c.matched(sweep, "avocet", clip, preset)["kbps"]
-                rows.append(f"| {clip} | {ctx} | {preset} | {kbps:.0f} | {aq['psnr_y']:.2f} | {aq['vmaf']:.2f} | "
-                            f"{a.get(clock, a['fps']):.1f} | {mark}{speed:.1f} | {binding} | {drift * 100:+.1f} % | "
-                            f"{mark}{ratio:.2f}x | {'yes' if ok else 'no'} | {old_cell} |")
-    return rows + [""], best
-
-
-def x264_table(sweep, times):
-    rows = ["#### x264 at the target bitrate (one-thread CLI sweep) and its native one-thread speed\n",
-            "| clip | x264 preset | CRF | kbit/s | PSNR-Y | VMAF | fps |", "|---|---|---:|---:|---:|---:|---:|"]
-    fps = {(t["clip"], t["preset"]): t["fps"] for t in times if t["encoder"] == "x264"}
-    for clip in c.TARGETS:
-        for preset in c.X264_PRESETS:
-            try:
-                xq = q.at_target(q.latest_three(sweep, "x264", clip, preset), c.TARGETS[clip])
-            except ValueError:
-                continue
-            m = c.matched(sweep, "x264", clip, preset)
-            f = fps.get((clip, preset))
-            rows.append(f"| {clip} | {preset} | {m['crf']:.3f} | {m['kbps']:.0f} | {xq['psnr_y']:.2f} | "
-                        f"{xq['vmaf']:.2f} | {'—' if f is None else f'{f:.1f}'} |")
-    return rows + [""]
-
-
-def thread_cap_table(times):
-    av = [t for t in times if t["encoder"] == "avocet"]
-    if not av:
-        return []
-    settings = contexts(av)
-    rows = ["#### avocet thread scaling (decides the automatic thread cap)\n",
-            "| clip | preset | " + " | ".join(f"t{s}" for _, s in settings) + " | fastest | auto / fastest |",
-            "|---|---|" + "---:|" * len(settings) + "---|---:|"]
-    for clip in c.TARGETS:
-        for preset in c.AVOCET_PRESETS:
-            f = {t["threads"]: t["fps"] for t in av if t["clip"] == clip and t["preset"] == preset}
-            if not f:
-                continue
-            top = max(f, key=f.get)
-            rows.append(f"| {clip} | {preset} | " + " | ".join(f"{f.get(s, 0):.1f}" for _, s in settings) +
-                        f" | t{top} | {f.get('auto', 0) / f[top]:.2f} |")
-    return rows + [""]
-
-
-BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 8), ("mt", "native", "auto"),
+SUITES = ("hull-1t", "hull-wasm-node", "hull-wasm-chromium", "mt", "wasm-mt", "driver")
+JUDGED = ("aq", "psnr")
+BASELINE_COLS = [("mt", "native", 1), ("mt", "native", 4), ("mt", "native", 16), ("mt", "native", "auto"),
                  ("hull-wasm", "node", 1), ("hull-wasm", "chromium", 1)]
 
 
-def baseline_table(cells_by_runner):
-    """One row per clip, avocet preset and runner: avocet against x264 at equal quality in each column."""
-    out = ["## Baseline: avocet against x264 at equal quality (hull-matched, same runner, same job, interleaved)\n",
-           "Each cell: hull ratio (avocet fps vs the x264 fps at avocet's quality), both encoders timed by the same "
-           "external wall clock with the input in RAM; \"old\" is the ratio from each encoder's own figure (x264's "
-           "self-reported fps against avocet's encode-loop fps), kept for comparison with earlier chapters. "
-           "Native columns come from the mt "
-           "suite (both encoders at the same thread count; auto is each encoder's own choice, a reference); wasm is "
-           "single-threaded (multi-thread wasm: not available). A thread count above the runner's vCPUs "
-           "oversubscribes it: 8 threads on ubuntu-24.04 (4 vCPU) and 4 or 8 on macos-15 (3 vCPU) are marked *.\n",
-           "| clip | preset | runner | native t1 | native t4 | native t8 | native auto (ref) | wasm Node | wasm Chromium |",
-           "|---|---|---|---:|---:|---:|---:|---:|---:|"]
-    for clip in c.TARGETS:
+def runners_in(results):
+    pattern = re.compile(rf"^ci-({'|'.join(SUITES)})-({'|'.join(c.MODES)})-({'|'.join(c.GROUPS)})-(.+)\.jsonl(\.gz)?$")
+    return sorted({m.group(4) for f in glob.glob(os.path.join(results, "ci-*.jsonl*"))
+                   if (m := pattern.match(os.path.basename(f)))})
+
+
+def cell_text(cells, mode, key):
+    v = cells.get(mode, {}).get(key)
+    if v is None:
+        return None
+    star = "*" if isinstance(key[4], int) and v["cores"] and key[4] > v["cores"] else ""
+    return t.ratio_text(v, star)
+
+
+def won(cells, key):
+    return all(cells.get(m, {}).get(key, {}).get("ok") for m in JUDGED)
+
+
+def baseline_table(by_runner, held):
+    clips = [k for k in c.TARGETS if c.held_out(k) == held]
+    title = ("Held-out clips (never used for tuning, PGO or any decision; same columns)" if held else
+             "Baseline: avocet against x264 at equal quality")
+    out = [f"## {title}\n",
+           "Hull-matched, same runner, same job, interleaved, median of rounds; both native encoders timed by one "
+           "external wall clock with the input in RAM. Each cell: aq ratio (both AQ on, judged on VMAF and "
+           "XPSNR-Y) / psnr ratio (x264 --tune psnr, avocet AQ off, judged on PSNR-Y) / default ratio (each "
+           "preset's defaults, reference only), each with its uncertainty band [low-high]. WON: faster in both aq "
+           "and psnr. Native columns: both encoders at the same thread count (auto: each encoder's own choice, a "
+           "reference). wasm is single-threaded, in every mode the wasm package offers (packages without AQ and "
+           "tune options run the default mode only); multi-thread wasm is not available. * marks a thread count "
+           "above the runner's vCPUs (16 on ubuntu-24.04's 4, 4 and 16 on macos-15's 3).\n",
+           "| clip | preset | runner | native t1 | native t4 | native t16 | native auto (ref) | wasm Node | wasm Chromium |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    for clip in clips:
         for preset in c.AVOCET_PRESETS:
-            for runner, cells in cells_by_runner.items():
+            for runner, cells in by_runner.items():
                 row = []
                 for suite, runtime, threads in BASELINE_COLS:
-                    v = cells.get((clip, preset, suite, runtime, threads))
-                    if v is None:
-                        row.append("—")
-                        continue
-                    afps, xfps, ratio, mark, cores, old = v
-                    star = "*" if isinstance(threads, int) and cores and threads > cores else ""
-                    was = f"; old {old}" if old != "same clock" else ""
-                    row.append(f"{mark}{ratio:.2f}x{star} ({afps:.0f} vs {xfps:.0f}{was})")
+                    key = (clip, preset, suite, runtime, threads)
+                    parts = [f"{m} {cell_text(cells, m, key)}" for m in ("aq", "psnr", "default")
+                             if cell_text(cells, m, key)]
+                    row.append(("**WON** " if won(cells, key) else "") + " / ".join(parts) if parts else "—")
                 if any(r != "—" for r in row):
                     out.append(f"| {clip} | {preset} | {runner} | " + " | ".join(row) + " |")
     return out + [""]
 
 
 def runner_report(runner, problems, cells):
-    sweep = c.read("hull-1t", runner)
-    for p in sweep:
-        if p.get("bitexact_ffmpeg") is False:
-            problems.append(f"{runner} sweep {p['clip']} avocet {p['preset']}: reconstruction != FFmpeg decode")
     out = [f"## {runner}\n"]
-    verdict = {}
-    for suite, files, title in (("hull-1t", ["hull-1t"], "one thread, native"),
-                                ("hull-wasm", ["hull-wasm-node", "hull-wasm-chromium"], "one thread, Node and Chromium"),
-                                ("mt", ["mt"], "native threads (same setting for both encoders)")):
-        lines = [l for f in files for l in c.read(f, runner)]
-        times = [t for t in lines if t.get("kind") == "time"]
-        rows, best = suite_table(f"{suite}: {title}", suite, sweep, times, problems, cells)
-        envs = [f"{f}: {env_line(c.read(f, runner))}\n" for f in files if c.read(f, runner)]
-        out += rows[:1] + envs + rows[1:]
-        if suite == "hull-1t":
-            out += x264_table(sweep, times)
-        if suite == "mt":
-            out += thread_cap_table(times)
-        verdict.update(best)
-    drv = [l for l in c.read("driver", runner) if l.get("kind") == "overhead"]
+    for mode in c.MODES:
+        sweep = c.read("hull-1t", runner, mode, "all")
+        if not sweep:
+            continue
+        cells[mode] = {}
+        for p in sweep:
+            if p.get("bitexact_ffmpeg") is False:
+                problems.append(f"{runner} {mode} sweep {p['clip']} avocet {p['preset']}: reconstruction != decode")
+        out.append(f"### mode {mode}: judged on {', '.join(c.MODES[mode]['metrics'])}\n")
+        for suite, files, title in (("hull-1t", ["hull-1t"], "one thread, native"),
+                                    ("hull-wasm", ["hull-wasm-node", "hull-wasm-chromium"], "one thread, wasm"),
+                                    ("mt", ["mt"], "native threads (same setting for both encoders)")):
+            lines = [l for f in files for l in c.read(f, runner, mode, "all")]
+            times = [x for x in lines if x.get("kind") == "time"]
+            if suite == "hull-wasm" and not times:
+                continue
+            rows = t.suite_table(f"{suite} ({mode}): {title}", suite, mode, sweep, times, problems, cells[mode])
+            envs = [f"{f}: {t.env_line(c.read(f, runner, mode, 'all'))}\n" for f in files
+                    if c.read(f, runner, mode, "all")]
+            out += rows[:1] + envs + rows[1:]
+            if suite == "hull-1t":
+                out += t.x264_table(mode, sweep, times)
+                out += t.bracket_note(sweep) + t.floor_note(sweep)
+            if suite == "mt":
+                out += t.thread_cap_table(times)
+    drv = [l for l in c.read("driver", runner, "default", "all") if l.get("kind") == "overhead"]
     if drv:
         out += ["### Bench driver: time outside the encode loop (whole-clip driver vs streaming)\n",
                 "| driver | clip | overhead (median s) | streams identical |", "|---|---|---:|---|"]
         out += [f"| {l['driver']} | {l['clip']} | {l['overhead_s']:.3f} | {l['identical']} |" for l in drv] + [""]
-    na = [l for l in c.read("wasm-mt", runner) if l.get("kind") == "unavailable"]
+    na = [l for l in c.read("wasm-mt", runner, "default", "all") if l.get("kind") == "unavailable"]
     out += ["### wasm-mt\n", (na[-1]["reason"] if na else "not run") + "\n"]
-    out += ["### Verdict per clip (best avocet preset; the bar: faster than x264 at equal quality)\n",
-            "| clip | context | best ratio | preset | bar |", "|---|---|---:|---|---|"]
-    for (clip, ctx), (ratio, mark, ok, preset) in sorted(verdict.items()):
-        out.append(f"| {clip} | {ctx} | {mark}{ratio:.2f}x | {preset} | {'yes' if ok else 'no'} |")
+    out += ["### Verdict per clip (won = faster than x264 at equal quality in both aq and psnr, same preset)\n",
+            "| clip | held out | context | won | best preset | aq ratio | psnr ratio |", "|---|---|---|---|---|---:|---:|"]
+    keys = sorted({k for m in JUDGED for k in cells.get(m, {})}, key=str)
+    for clip in c.TARGETS:
+        for ctx in sorted({k[2:] for k in keys if k[0] == clip}, key=str):
+            cands = [(clip, p, *ctx) for p in c.AVOCET_PRESETS if all((clip, p, *ctx) in cells.get(m, {})
+                                                                         for m in JUDGED)]
+            if not cands:
+                continue
+            best = max(cands, key=lambda k: min(cells[m][k]["ratio"] for m in JUDGED))
+            out.append(f"| {clip} | {'yes' if c.held_out(clip) else 'no'} | {ctx[0]} {ctx[1]} t{ctx[2]} | {'yes' if won(cells, best) else 'no'} | {best[1]} | "
+                       f"{cell_text(cells, 'aq', best)} | {cell_text(cells, 'psnr', best)} |")
     return out + [""]
 
 
@@ -200,13 +126,12 @@ def main():
     p.add_argument("--runner", action="append")
     a = p.parse_args()
     os.environ["BENCH_RESULTS"] = a.results
-    found = sorted({re.sub(r"^ci-(hull-1t|hull-wasm-node|hull-wasm-chromium|mt|wasm-mt|driver)-", "", os.path.basename(f)[:-6])
-                    for f in glob.glob(os.path.join(a.results, "ci-*.jsonl"))})
-    problems, cells, body = [], {}, []
-    for runner in a.runner or found:
-        cells[runner] = {}
-        body += runner_report(runner, problems, cells[runner])
-    print("\n".join(baseline_table(cells) + body))
+    problems, by_runner, body = [], {}, []
+    for runner in a.runner or runners_in(a.results):
+        by_runner[runner] = {}
+        body += runner_report(runner, problems, by_runner[runner])
+    held = baseline_table(by_runner, True)
+    print("\n".join(baseline_table(by_runner, False) + held[:1] + held[2:] + body))
     if problems:
         print("### Integrity failures\n\n" + "\n".join(f"- {p}" for p in problems))
         sys.exit(1)
