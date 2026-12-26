@@ -27,12 +27,7 @@ impl LumaSums {
         let mb_width = luma.width() / 16;
         let mut mbs = vec![[0u32; 2]; mb_width * (luma.height() / 16)];
         for (y, line) in luma.data().chunks_exact(luma.width()).enumerate() {
-            let row = &mut mbs[mb_width * (y / 16)..][..mb_width];
-            for (acc, samples) in row.iter_mut().zip(line.as_chunks::<16>().0) {
-                // u32 lanes suffice: a macroblock sums to at most 256 * 255^2.
-                acc[0] += samples.iter().map(|&v| u32::from(v)).sum::<u32>();
-                acc[1] += samples.iter().map(|&v| u32::from(v) * u32::from(v)).sum::<u32>();
-            }
+            add_line(&mut mbs[mb_width * (y / 16)..][..mb_width], line);
         }
         LumaSums { mbs }
     }
@@ -44,6 +39,27 @@ impl LumaSums {
             sum: p.sum + u64::from(s),
             squares: p.squares + u64::from(q),
         })
+    }
+}
+
+/// Adds one line of luma to the sums of the macroblocks it crosses. u32 suffices: a macroblock
+/// sums to at most 256 * 255^2.
+///
+/// Sixteen samples at a time in lanes that halve step by step. A plain sum of sixteen squares
+/// is unrolled before the vectoriser sees it, and compiled to a scalar multiply per sample.
+/// Not inlined, so that the module checks can find it.
+#[inline(never)]
+fn add_line(row: &mut [[u32; 2]], line: &[u8]) {
+    for (acc, samples) in row.iter_mut().zip(line.as_chunks::<16>().0) {
+        // 255^2 fits u16.
+        let v = samples.map(u16::from);
+        let squares = v.map(|v| v * v);
+        let sum: [u16; 8] = core::array::from_fn(|k| v[k] + v[k + 8]);
+        let sum: [u16; 4] = core::array::from_fn(|k| sum[k] + sum[k + 4]);
+        let q: [u32; 8] = core::array::from_fn(|k| u32::from(squares[k]) + u32::from(squares[k + 8]));
+        let q: [u32; 4] = core::array::from_fn(|k| q[k] + q[k + 4]);
+        acc[0] += sum.iter().map(|&s| u32::from(s)).sum::<u32>();
+        acc[1] += q.iter().sum::<u32>();
     }
 }
 
