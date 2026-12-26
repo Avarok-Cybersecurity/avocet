@@ -31,7 +31,7 @@ pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, k: &Kernels) ->
     (0..4)
         .filter(|&m| chroma::allowed(m, &e[0]))
         .min_by_key(|&m| {
-            let d: u32 = (0..2).map(|c| k.satd_n(src[c], &chroma::predict(m, &e[c]), 8)).sum();
+            let d: u32 = (0..2).map(|c| crate::exp::satd_n(k, src[c], &chroma::predict(m, &e[c]), 8)).sum();
             d + lambda * chroma_mode_bits(m)
         })
         .expect("intra chroma DC is always allowed")

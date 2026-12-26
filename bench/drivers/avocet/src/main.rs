@@ -53,6 +53,7 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
+            "--exp" => avocet::exp::set(num(it.next()) as u32),
             "--pbratio" => {
                 s.pbratio = Some(
                     it.next()

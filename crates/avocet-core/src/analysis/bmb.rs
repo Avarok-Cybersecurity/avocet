@@ -66,7 +66,7 @@ pub fn analyse_b_mb(
     };
     if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
         out.recon = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
-        if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
+        if crate::exp::on(crate::exp::SKIP_SAD_ONLY) || inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
             return head(skip, qp, LevelMap::default(), out);
         }
     }
@@ -106,10 +106,10 @@ pub fn analyse_b_mb(
     let bi_luma = bpred::average(&luma0, &luma1, &ap.kernels);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
-        (None, ap.kernels.satd_n(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
+        (None, crate::exp::satd_n(&ap.kernels, &src.y, &direct_luma, 16) + lam * DIRECT_BITS),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
-        (Some(both), ap.kernels.satd_n(&src.y, &bi_luma, 16) + lam * bi_bits),
+        (Some(both), crate::exp::satd_n(&ap.kernels, &src.y, &bi_luma, 16) + lam * bi_bits),
     ];
     let best = cands.into_iter().min_by_key(|c| c.1).expect("four candidates");
     // Intra is tried only next to intra: left or above intra in both lists' motion, or an
@@ -123,7 +123,7 @@ pub fn analyse_b_mb(
     if near_intra && best.1 > skip_bound {
         let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
-            return analyse_mb_with(nb, src, ap, i16, out);
+            return analyse_mb_with(nb, src, &crate::exp::inter_intra(ap), i16, out);
         }
     }
     let luma = match best.0 {

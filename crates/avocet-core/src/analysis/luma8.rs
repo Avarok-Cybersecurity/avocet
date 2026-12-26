@@ -110,7 +110,7 @@ pub fn encode(
         let (mut best, mut best_cost, mut best_pred) = (pred8x8::DC, u32::MAX, [0u8; 64]);
         for mode in (0..9).filter(|&m| pred8x8::allowed(m, &e)) {
             let pred = pred8x8::predict(mode, &f);
-            let cost = k.satd_n(&s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = crate::exp::satd_n(k, &s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }

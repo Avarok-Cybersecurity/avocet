@@ -1,0 +1,87 @@
+name: exp-uf-quality
+
+# One-off measurement on a throwaway branch (never merged): the quality cost of candidate
+# ultrafast stream changes against x264 ultrafast (bench/ci/uf_quality.py).
+
+on:
+  push:
+    branches: ["exp/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+  MAIN: 42595a94cc52f9183c5d9fb97b71cb63e9e8223a
+
+jobs:
+  sweep:
+    name: sweep ${{ matrix.clip }} ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aq, psnr]
+        include_clip: [pedestrian_area_1080p25_300f, sintel_trailer_1080p24_f480_300f, fourpeople_720p60_300f, johnny_720p60]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BENCH_RUNNER: ubuntu-24.04
+      BENCH_MODE: ${{ matrix.mode }}
+      CLIPS: ${{ matrix.include_clip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Group of the clip
+        run: |
+          group=$(python3 bench/ci/clips.py groups "$CLIPS" | python3 -c 'import json, sys; g = json.load(sys.stdin); assert len(g) == 1, g; print(g[0])')
+          echo "BENCH_GROUP=$group" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+          group: ${{ env.BENCH_GROUP }}
+      - name: Build main's driver (the inertness check)
+        run: |
+          git fetch -q --depth 1 origin "$MAIN"
+          git worktree add -q "$RUNNER_TEMP/main" "$MAIN"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/main/bench/drivers/avocet/Cargo.toml"
+          echo "MAIN_DRIVER=$RUNNER_TEMP/main/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
+      - name: Sweep
+        run: python3 bench/ci/uf_quality.py sweep --clip "$CLIPS" --out "uf-${CLIPS}-${BENCH_MODE}.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: uf-${{ matrix.include_clip }}-${{ matrix.mode }}
+          path: uf-*.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: sweep
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: uf-*
+          path: results
+          merge-multiple: true
+      - name: BD-rate table
+        run: |
+          set -o pipefail
+          python3 bench/ci/uf_quality.py report results | tee uf.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uf-report
+          path: |
+            uf.md
+            results

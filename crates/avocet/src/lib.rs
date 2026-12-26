@@ -24,6 +24,7 @@ mod data;
 mod encoder;
 mod error;
 pub mod ext;
+pub use avocet_core::exp;
 mod frames;
 mod image;
 mod picture;

@@ -114,7 +114,7 @@ pub fn analyse_p_mb(
         let pred = &mut out.recon;
         predict_mb(ip.refs, &ip.weights, x0, y0, &skip_pred(skip), &ap.kernels, pred);
         if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
-            && inter_code::codes_nothing(src, pred, qp, qpc, ap, &mut out.levels)
+            && (crate::exp::on(crate::exp::SKIP_SAD_ONLY) || inter_code::codes_nothing(src, pred, qp, qpc, ap, &mut out.levels))
         {
             return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
         }
@@ -150,7 +150,7 @@ pub fn analyse_p_mb(
     if best.cost > skip_bound {
         let i16 = luma16::choose(nb, &src.y, &ap.kernels);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
-            return analyse_mb_with(nb, src, ap, i16, out);
+            return analyse_mb_with(nb, src, &crate::exp::inter_intra(ap), i16, out);
         }
     }
     let (p, mut pred) = (best.pred, MbPixels::ZERO);

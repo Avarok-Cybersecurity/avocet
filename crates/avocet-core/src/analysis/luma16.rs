@@ -31,7 +31,7 @@ pub fn choose(nb: &Neighbours, src: &[u8; 256], k: &Kernels) -> (u8, u32) {
     let e = edges(nb);
     (0..4)
         .filter(|&m| pred16x16::allowed(m, &e))
-        .map(|m| (m, k.satd_n(src, &pred16x16::predict(m, &e), 16)))
+        .map(|m| (m, crate::exp::satd_n(k, src, &pred16x16::predict(m, &e), 16)))
         .min_by_key(|&(_, cost)| cost)
         .expect("Intra_16x16 DC is always allowed")
 }
