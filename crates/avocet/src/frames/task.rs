@@ -82,9 +82,11 @@ impl PictureTask {
     /// Codes rows until a reference holds the next one back (then parks) or the picture is
     /// done (then sends it).
     fn run(mut self: Box<Self>) {
+        let _s = crate::waits::enter(crate::waits::State::Analyse);
         match self.rows() {
             Stop::Wait(reference, need) => {
-                let target = (need + SLACK_ROWS).min(reference.rows());
+                crate::waits::slept(crate::waits::State::RefRows);
+                let target = (need + slack()).min(reference.rows());
                 let then = Box::new(move || self.queue());
                 reference.when_rows(target, then);
             }
@@ -171,4 +173,11 @@ fn ready(reference: &SharedRef, rows: usize) -> bool {
         pause(spins);
     }
     false
+}
+
+fn slack() -> usize {
+    std::env::var("AVOCET_SLACK")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(SLACK_ROWS)
 }

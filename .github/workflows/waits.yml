@@ -1,0 +1,68 @@
+name: waits
+
+# Who waits on whom on the threads (bench/threads/waits.py). Runs on push to waits/** only.
+
+on:
+  push:
+    branches: ["waits/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  waits:
+    name: waits ${{ matrix.clip }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - clip: pedestrian_area_1080p25_300f
+            crf: ultrafast=27.95,superfast=26.78
+          - clip: sintel_trailer_1080p24_f480_300f
+            crf: ultrafast=24.98,superfast=23.56
+          - clip: fourpeople_720p60_300f
+            crf: ultrafast=25.42,superfast=24.43
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends strace
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bench/drivers/avocet -> target
+          key: waits
+      - name: Build the plain and the waits driver
+        run: |
+          cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+          cp bench/drivers/avocet/target/release/avocet-bench-driver "$RUNNER_TEMP/plain"
+          cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml --features waits
+          cp bench/drivers/avocet/target/release/avocet-bench-driver "$RUNNER_TEMP/waits"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: clips
+          key: clips-120-${{ matrix.clip }}-${{ hashFiles('bench/ci/clips.json') }}
+      - name: Fetch the clip into RAM
+        env:
+          CLIP: ${{ matrix.clip }}
+        run: |
+          python3 bench/ci/fetch_clips.py clips --clips "$CLIP"
+          mkdir -p /dev/shm/c && cp clips/*.y4m /dev/shm/c/
+          echo "BENCH_CLIPS=/dev/shm/c" >> "$GITHUB_ENV"
+      - name: Waits
+        env:
+          CLIP: ${{ matrix.clip }}
+          CRF: ${{ matrix.crf }}
+        shell: bash
+        run: |
+          set -o pipefail
+          nproc
+          python3 bench/threads/waits.py --clip "$CLIP" --plain "$RUNNER_TEMP/plain" --waits "$RUNNER_TEMP/waits" \
+            --threads 4 --crf "$CRF" --mode aq --reps 3 --flight 4,5,8 --slack 0,4 | tee -a "$GITHUB_STEP_SUMMARY"

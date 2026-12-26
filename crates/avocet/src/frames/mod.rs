@@ -81,6 +81,7 @@ impl Frames {
     /// Takes the next frame in input order; reports the pictures finished meanwhile, in
     /// coding order.
     pub(crate) fn push(&mut self, core: &mut CoreEncoder, src: SourceFrame, out: &mut impl FnMut(Output<'_>)) {
+        let _c = crate::waits::enter(crate::waits::State::Caller);
         let src = Arc::new(src);
         if core.reads_costs() {
             let costs = self.look.queue(&self.workers, &self.ctx, &src);
@@ -107,6 +108,7 @@ impl Frames {
     fn admit(&mut self, core: &mut CoreEncoder, all: bool) {
         while let Some((_, costs)) = self.looking.front() {
             let cost = if all || self.looking.len() > self.in_flight {
+                let _w = crate::waits::enter(crate::waits::State::Cost);
                 costs.recv().expect("a lookahead thread failed")
             } else {
                 match costs.try_recv() {
@@ -147,6 +149,7 @@ impl Frames {
         let mut any = false;
         while let Some(f) = self.flying.front() {
             let coded = if wait {
+                let _w = crate::waits::enter(crate::waits::State::Collect);
                 f.done.recv().expect("a frame thread failed")
             } else {
                 match f.done.try_recv() {
@@ -211,5 +214,8 @@ impl Frames {
 /// Pictures in flight on `threads` workers: half as many again, so that the pictures parked
 /// behind their references leave every worker a picture to code (thought-driver.md, rule 3).
 fn in_flight(threads: usize) -> usize {
-    threads + threads.div_ceil(2)
+    std::env::var("AVOCET_IN_FLIGHT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(threads + threads.div_ceil(2))
 }

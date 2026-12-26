@@ -30,6 +30,7 @@ impl Chain {
         let prev = self.prev.replace(next_rx);
         let (ctx, src) = (Arc::clone(ctx), Arc::clone(src));
         workers.spawn(move || {
+            let _s = crate::waits::enter(crate::waits::State::Look);
             let lowres = Arc::new(ctx.lowres(&src));
             // The next job may not exist yet, or ever (the last frame): nothing waits then.
             let _ = next_tx.send(Arc::clone(&lowres));
