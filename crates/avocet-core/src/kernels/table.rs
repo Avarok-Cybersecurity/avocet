@@ -5,6 +5,7 @@
 
 use super::{mc, sad, satd};
 use crate::deblock::edge;
+use crate::params::Metric;
 use avocet_simd::{
     Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, IdctAddFn, Isa, Quant4, Quant8x8Out,
     Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn,
@@ -114,5 +115,31 @@ impl Kernels {
     #[inline]
     pub fn satd_n(&self, src: &[u8], pred: &[u8], n: usize) -> u32 {
         self.satd(src, n, pred, n, n, n)
+    }
+
+    /// The distortion of a `w` x `h` block (width 16, 8 or 4) by `m`.
+    #[inline]
+    #[allow(clippy::too_many_arguments, reason = "a block kernel's operands and the metric")]
+    pub fn distortion(&self, m: Metric, a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
+        match (m, w) {
+            (Metric::Satd, _) => self.satd(a, sa, b, sb, w, h),
+            (Metric::Sad, 4) => sad::sad::<4>(a, sa, b, sb, h),
+            (Metric::Sad, _) => self.sad_wh(w, a, sa, b, sb, h),
+        }
+    }
+
+    /// The distortion of an n x n region given row-major source and prediction.
+    #[inline]
+    pub fn distortion_n(&self, m: Metric, src: &[u8], pred: &[u8], n: usize) -> u32 {
+        self.distortion(m, src, n, pred, n, n, n)
+    }
+
+    /// The distortion of a 4x4 block.
+    #[inline]
+    pub fn distortion4x4(&self, m: Metric, s: &[u8; 16], p: &[u8; 16]) -> u32 {
+        match m {
+            Metric::Satd => self.satd4x4(s, p),
+            Metric::Sad => sad::sad::<4>(s, 4, p, 4, 4),
+        }
     }
 }

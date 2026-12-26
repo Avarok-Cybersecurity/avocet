@@ -1,0 +1,154 @@
+name: identity
+
+# The identity gate of a change (bench/ci/identity.sh): the driver of the change's merge base
+# with the portable kernels is the reference, and the head's driver must give the same stream
+# in every cell of bench/wp9-identity.sh, at 1, 2, 4, 8 and 16 threads, with the portable
+# kernels and with every kernel table the runner can run. A change may alter the streams of
+# some presets only by adding a declaration under stream-changes/ that names a green
+# quality-gate run of its codec sources (bench/ci/declared-changes.sh, stream-changes/README.md);
+# those presets must then give one stream per cell and differ from the base.
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "bench/drivers/**"
+      - "bench/wp9-identity.sh"
+      - "bench/ci/identity.sh"
+      - ".github/workflows/identity.yml"
+      - "bench/ci/identity-compare.sh"
+      - "bench/ci/declared-changes.sh"
+      - "stream-changes/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Reference ref (branch, tag or SHA); the gate compares against its merge base with head"
+        required: true
+        default: main
+      head:
+        description: "Ref under test"
+        required: true
+
+permissions:
+  contents: read
+  actions: read # the quality-gate runs that declarations name
+
+concurrency:
+  group: identity-${{ github.ref }}-${{ inputs.head }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  CLIPS: pedestrian_area_1080p25_300f,fourpeople_720p60_300f
+
+jobs:
+  identity:
+    name: identity (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The merge base, so that what landed on the base branch meanwhile is not this change's.
+      - name: Refs
+        id: refs
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base }}
+        run: |
+          base=$(git rev-parse --verify "$BASE^{commit}" 2>/dev/null || git rev-parse --verify "origin/$BASE^{commit}")
+          head=$(git rev-parse HEAD)
+          mb=$(git merge-base "$base" "$head")
+          echo "merge base $mb (base $base, head $head)"
+          echo "base=$mb" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Declared stream changes
+        id: declared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          presets=$(bench/ci/declared-changes.sh "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.head }}")
+          echo "declared: ${presets:-none}"
+          echo "presets=$presets" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.refs.outputs.base }}
+          path: base
+          persist-credentials: false
+
+      - name: Toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            bench/drivers/avocet -> target
+            base/bench/drivers/avocet -> target
+          key: identity
+
+      - name: Build both drivers (release, the driver's own profile)
+        run: |
+          cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+          cargo build --release --locked --manifest-path base/bench/drivers/avocet/Cargo.toml
+
+      # The same cache as the benchmark jobs (.github/actions/bench-setup) for these clips.
+      - name: Cache key for the clips
+        id: clipkey
+        run: echo "clips=${CLIPS//,/+}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: clips
+          key: clips-120-spec07-${{ hashFiles('bench/ci/clips.json') }}-${{ steps.clipkey.outputs.clips }}
+
+      - name: Fetch and check the clips
+        run: |
+          python3 bench/ci/fetch_clips.py clips --group spec07 --clips "$CLIPS"
+          mkdir -p "$RUNNER_TEMP/media"
+          for c in ${CLIPS//,/ }; do ln -s "$GITHUB_WORKSPACE/clips/${c}_120.y4m" "$RUNNER_TEMP/media/$c.y4m"; done
+
+      # off, then every table of the head this CPU runs (the names the head's avocet-simd knows).
+      - name: Tables
+        id: tables
+        run: |
+          has_name() { grep -q "=> \"$1\"" crates/avocet-simd/src/isa.rs; }
+          t="off"
+          if [ "$RUNNER_OS" = Linux ]; then
+            flags=" $(grep -m1 '^flags' /proc/cpuinfo) "
+            has() { case "$flags" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+            grep -m1 'model name' /proc/cpuinfo
+            has sse4_1 && t="$t sse4.1"
+            has avx2 && t="$t avx2"
+            if has_name avx512 && has avx512f && has avx512bw && has avx512cd && has avx512dq && has avx512vl; then
+              t="$t avx512"
+            fi
+          else
+            sysctl -n machdep.cpu.brand_string
+            t="$t neon"
+            if has_name neon-dot && [ "$(sysctl -n hw.optional.arm.FEAT_DotProd)" = 1 ]; then t="$t neon-dot"; fi
+          fi
+          echo "tables: $t"
+          echo "tables=$t" >> "$GITHUB_OUTPUT"
+
+      - name: Identity, head against base
+        env:
+          TABLES: ${{ steps.tables.outputs.tables }}
+          DECLARED: ${{ steps.declared.outputs.presets }}
+        run: |
+          # shellcheck disable=SC2086
+          bench/ci/identity.sh base/bench/drivers/avocet/target/release/avocet-bench-driver \
+            bench/drivers/avocet/target/release/avocet-bench-driver "$RUNNER_TEMP/media" $TABLES

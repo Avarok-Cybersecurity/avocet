@@ -7,6 +7,7 @@ use avocet_core::analysis::chroma::{self, ChromaQuant};
 use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::kernels::{Isa, Kernels};
+use avocet_core::params::Metric;
 use avocet_core::transform::quant::DeadZone;
 use avocet_core::transform::scale::chroma_qp;
 
@@ -28,6 +29,8 @@ fn coded(offset: u8, qp: u8) -> (bool, [u8; 64], [u8; 64]) {
     let ap = AnalysisParams {
         intra4x4: true,
         intra8x8: false,
+        intra_nxn_inter: true,
+        metric: Metric::Satd,
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass: false,

@@ -209,17 +209,20 @@ pub fn luma_source(r: &RefPicture, a: Area, mv: Mv) -> (isize, isize, (PlaneTap,
     )
 }
 
+/// The samples of plane tap `t` from integer position (`xi`, `yi`) on, rows `r.luma.stride()`
+/// apart.
+pub fn tap_rows(r: &RefPicture, xi: isize, yi: isize, t: PlaneTap) -> &[u8] {
+    let p = r.luma_planes()[usize::from(t.0)];
+    &p.data()[p.offset(xi + isize::from(t.1), yi + isize::from(t.2))..]
+}
+
 /// predPartL0L for luma block `area` of the current picture with vector `mv`, written to
 /// `out` with row stride `out_stride`: one plane's samples, or the average of two (`avg2`).
 pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stride: usize, k: &Kernels) {
     assert!(matches!(area.w, 16 | 8 | 4), "luma partition width {}", area.w);
     let (xi, yi, (a, b)) = luma_source(r, area, mv);
-    let planes = r.luma_planes();
     let s = r.luma.stride();
-    let at = |t: PlaneTap| {
-        let p = planes[usize::from(t.0)];
-        &p.data()[p.offset(xi + isize::from(t.1), yi + isize::from(t.2))..]
-    };
+    let at = |t: PlaneTap| tap_rows(r, xi, yi, t);
     let pa = at(a);
     match b {
         None => match area.w {

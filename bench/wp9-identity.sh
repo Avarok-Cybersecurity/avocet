@@ -9,17 +9,19 @@ set -eu
 D="${WP9_DRIVER:-$(dirname "$0")/drivers/avocet/target/release/avocet-bench-driver}"
 M="${AVOCET_MEDIA_DIR:-$HOME/avarok/avocet-media}"
 T="$(mktemp -d)"
+# BSD md5 on macOS, md5sum elsewhere.
+if command -v md5 > /dev/null; then digest() { md5 -q "$1"; }; else digest() { md5sum "$1" | cut -d' ' -f1; }; fi
 trap 'rm -rf "$T"' EXIT
 for clip in pedestrian_area_1080p25_300f fourpeople_720p60_300f; do
   for preset in ultrafast superfast veryfast; do
     for qp in 22 30 crf23 0; do
       if [ -z "${WP9_THREADS:-}" ]; then
         "$D" "$M/$clip.y4m" 20 "$preset" "$qp" "$T/s.264" > /dev/null
-        echo "$clip $preset $qp $(md5 -q "$T/s.264")"
+        echo "$clip $preset $qp $(digest "$T/s.264")"
       else
         for t in $WP9_THREADS; do
           AVOCET_THREADS="$t" "$D" "$M/$clip.y4m" 20 "$preset" "$qp" "$T/s.264" > /dev/null
-          echo "$clip $preset $qp t=$t $(md5 -q "$T/s.264")"
+          echo "$clip $preset $qp t=$t $(digest "$T/s.264")"
         done
       fi
     done
