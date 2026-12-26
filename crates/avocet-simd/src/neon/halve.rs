@@ -16,7 +16,7 @@ fn eight(r0: &[u8], r1: &[u8], x: usize) -> uint8x8_t {
     let a = unsafe { vld1q_u8(a.as_ptr()) };
     // SAFETY: as `a`.
     let b = unsafe { vld1q_u8(b.as_ptr()) };
-    vrshrn_n_u16::<2>(vpadalq_u8(vpaddlq_u8(a), b))
+    vshrn_n_u16::<2>(vpadalq_u8(vpaddlq_u8(a), b))
 }
 
 #[inline]

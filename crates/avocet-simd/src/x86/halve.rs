@@ -18,7 +18,7 @@ fn eight(r0: &[u8], r1: &[u8], x: usize) -> __m128i {
     let b = unsafe { _mm_loadu_si128(b.as_ptr().cast()) };
     let ones = _mm_set1_epi8(1);
     let s = _mm_add_epi16(_mm_maddubs_epi16(a, ones), _mm_maddubs_epi16(b, ones));
-    _mm_srli_epi16::<2>(_mm_add_epi16(s, _mm_set1_epi16(2)))
+    _mm_srli_epi16::<2>(_mm_add_epi16(s, _mm_set1_epi16(1)))
 }
 
 /// The same of outputs x..x + 16, from 32 samples of each row, in 128-bit lane order.
@@ -32,7 +32,7 @@ fn sixteen(r0: &[u8], r1: &[u8], x: usize) -> __m256i {
     let b = unsafe { _mm256_loadu_si256(b.as_ptr().cast()) };
     let ones = _mm256_set1_epi8(1);
     let s = _mm256_add_epi16(_mm256_maddubs_epi16(a, ones), _mm256_maddubs_epi16(b, ones));
-    _mm256_srli_epi16::<2>(_mm256_add_epi16(s, _mm256_set1_epi16(2)))
+    _mm256_srli_epi16::<2>(_mm256_add_epi16(s, _mm256_set1_epi16(1)))
 }
 
 #[target_feature(enable = "sse4.1")]
