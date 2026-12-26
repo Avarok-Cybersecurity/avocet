@@ -30,22 +30,18 @@ impl<'a> CabacDecoder<'a> {
     }
 
     pub fn decision(&mut self, ctx: &mut CtxState) -> bool {
+        let (p_state_idx, val_mps) = (ctx.p_state_idx(), ctx.val_mps());
         let q = ((self.range >> 6) & 3) as usize;
-        let lps = u32::from(RANGE_LPS[usize::from(ctx.p_state_idx)][q]);
+        let lps = u32::from(RANGE_LPS[usize::from(p_state_idx)][q]);
         self.range -= lps;
-        let (to_lps, to_mps) = (TRANS_LPS[usize::from(ctx.p_state_idx)], trans_mps(ctx.p_state_idx));
         let bin = if self.offset >= self.range {
             self.offset -= self.range;
             self.range = lps;
-            let bin = !ctx.val_mps;
-            if ctx.p_state_idx == 0 {
-                ctx.val_mps = !ctx.val_mps;
-            }
-            ctx.p_state_idx = to_lps;
-            bin
+            *ctx = CtxState::new(TRANS_LPS[usize::from(p_state_idx)], val_mps != (p_state_idx == 0));
+            !val_mps
         } else {
-            ctx.p_state_idx = to_mps;
-            ctx.val_mps
+            *ctx = CtxState::new(trans_mps(p_state_idx), val_mps);
+            val_mps
         };
         self.renorm();
         bin

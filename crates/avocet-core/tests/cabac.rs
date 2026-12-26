@@ -179,7 +179,7 @@ fn roundtrip(states: &[CtxState], ops: &[Op], lead_bits: u32) {
     for o in ops {
         match *o {
             Op::Decision { ctx, bin } => e.decision(&mut enc_states[ctx], bin),
-            Op::Bypass(b) => e.bypass(b),
+            Op::Bypass(b) => e.bypass(u32::from(b), 1),
             Op::Terminate0 => e.terminate(false),
         }
     }
@@ -202,7 +202,7 @@ fn roundtrip(states: &[CtxState], ops: &[Op], lead_bits: u32) {
 }
 
 fn state() -> impl Strategy<Value = CtxState> {
-    (0..63u8, any::<bool>()).prop_map(|(p_state_idx, val_mps)| CtxState { p_state_idx, val_mps })
+    (0..63u8, any::<bool>()).prop_map(|(p, mps)| CtxState::new(p, mps))
 }
 
 proptest! {
@@ -220,16 +220,7 @@ proptest! {
 #[test]
 fn engine_matches_decoder_on_long_runs() {
     // Long MPS runs (outstanding bits pile up) and long LPS runs from the extreme states.
-    let states = [
-        CtxState {
-            p_state_idx: 62,
-            val_mps: true,
-        },
-        CtxState {
-            p_state_idx: 0,
-            val_mps: false,
-        },
-    ];
+    let states = [CtxState::new(62, true), CtxState::new(0, false)];
     let mut ops: Vec<Op> = (0..5000).map(|_| Op::Decision { ctx: 0, bin: true }).collect();
     ops.extend((0..3000).map(|k| Op::Decision {
         ctx: k % 2,

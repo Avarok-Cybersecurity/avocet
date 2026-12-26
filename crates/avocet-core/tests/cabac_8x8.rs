@@ -9,7 +9,7 @@ use avocet_core::bitstream::BitWriter;
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
 use avocet_core::entropy::cabac::residual::residual_block;
 use avocet_core::entropy::cabac::tables::SIG_LAST_8X8;
-use avocet_core::entropy::cabac::{Contexts, Engine, InitSet, ctxinc, elements};
+use avocet_core::entropy::cabac::{Coder, Contexts, InitSet, ctxinc, elements};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, NbKind};
 use common::bins::{ctx_bins, nb, record, syntax_ctx};
 use common::cabac_decoder::CabacDecoder;
@@ -94,21 +94,6 @@ fn table_9_43_spot_values() {
     }
 }
 
-struct Coder {
-    engine: Engine,
-    ctxs: Contexts,
-}
-
-impl BinSink for Coder {
-    fn bin(&mut self, ctx: BinCtx, val: bool) {
-        match ctx {
-            BinCtx::Ctx(i) => self.engine.decision(self.ctxs.state_mut(i), val),
-            BinCtx::Bypass => self.engine.bypass(val),
-            BinCtx::Terminate => self.engine.terminate(val),
-        }
-    }
-}
-
 /// The parsing side of 7.3.5.3.3 for ctxBlockCat 5 in 4:2:0: no coded_block_flag.
 fn decode_8x8(d: &mut CabacDecoder, ctxs: &mut Contexts) -> Vec<i32> {
     let mut out = vec![0; 64];
@@ -157,15 +142,14 @@ fn decode_8x8(d: &mut CabacDecoder, ctxs: &mut Contexts) -> Vec<i32> {
 }
 
 fn roundtrip(blocks: &[Vec<i32>], qp: u8) {
-    let mut coder = Coder {
-        engine: Engine::new(BitWriter::new()),
-        ctxs: Contexts::new(InitSet::I, qp),
-    };
+    let mut coder = Coder::new(BitWriter::new(), InitSet::I, qp);
     for coeffs in blocks {
-        with_block(coeffs, |b| residual_block(&mut coder, BlockCat::Luma8x8, 0, b));
+        with_block(coeffs, |b| {
+            coder.code(|out| residual_block(out, BlockCat::Luma8x8, 0, b))
+        });
     }
-    coder.engine.terminate(true);
-    let rbsp = coder.engine.finish();
+    coder.code(|out| out.bin(BinCtx::Terminate, true));
+    let rbsp = coder.finish();
     let mut d = CabacDecoder::new(&rbsp);
     let mut ctxs = Contexts::new(InitSet::I, qp);
     for (k, coeffs) in blocks.iter().enumerate() {

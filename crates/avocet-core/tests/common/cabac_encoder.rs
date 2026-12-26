@@ -29,20 +29,18 @@ impl SpecEncoder {
 
     /// EncodeDecision (9.3.4.2, Figure 9-7).
     pub fn decision(&mut self, ctx: &mut CtxState, bin: bool) {
+        let (p_state_idx, val_mps) = (ctx.p_state_idx(), ctx.val_mps());
         let q = ((self.range >> 6) & 3) as usize;
-        let lps = u32::from(RANGE_LPS[usize::from(ctx.p_state_idx)][q]);
+        let lps = u32::from(RANGE_LPS[usize::from(p_state_idx)][q]);
         self.range -= lps;
-        let (to_lps, to_mps) = TRANSITIONS[usize::from(ctx.p_state_idx)];
-        if bin != ctx.val_mps {
+        let (to_lps, to_mps) = TRANSITIONS[usize::from(p_state_idx)];
+        *ctx = if bin != val_mps {
             self.low += self.range;
             self.range = lps;
-            if ctx.p_state_idx == 0 {
-                ctx.val_mps = !ctx.val_mps;
-            }
-            ctx.p_state_idx = to_lps;
+            CtxState::new(to_lps, val_mps != (p_state_idx == 0))
         } else {
-            ctx.p_state_idx = to_mps;
-        }
+            CtxState::new(to_mps, val_mps)
+        };
         self.renorm();
     }
 
@@ -75,6 +73,20 @@ impl SpecEncoder {
         } else {
             self.renorm();
         }
+    }
+
+    /// bitsOutstanding.
+    pub fn outstanding(&self) -> u32 {
+        self.outstanding
+    }
+
+    /// The bypass bin, if there is one, that adds an outstanding bit and leaves the interval
+    /// across 512, so that later bins can still resolve the outstanding bits either way.
+    pub fn undecided_bypass(&self) -> Option<bool> {
+        [false, true].into_iter().find(|&bin| {
+            let low = 2 * self.low + if bin { self.range } else { 0 };
+            (512..1024).contains(&low) && low + self.range > 1024
+        })
     }
 
     /// The bytes after the flush and rbsp_alignment_zero_bits.

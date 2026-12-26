@@ -142,8 +142,8 @@ Gates (peak resident set by `/usr/bin/time -v`, ubuntu-24.04 runners, 720p, 120 
 
 - **16 pictures in flight: at most 160 MB** (466 MB measured today, so it is met by batch C;
   alternating P and B, about 8 x 6.4 + 8 x 1.5 + 28 MB of base = 91 MB *e*).
-- **One thread: at most 45 MB from now** (42 MB measured today plus a margin, so nothing
-  regresses), **at most 32 MB once steps 1, 3 and 4-7 have landed**; the gate moves in the
-  commit that completes step 7. This replaces the earlier 60 MB.
+- **One thread: at most 32 MB**, since steps 1, 3 and 4-7 have landed (25.9 MB, median of
+  nine runs on macOS, at step 7). Until then the gate was 45 MB (42 MB measured before step 1
+  plus a margin), which had replaced 60 MB.
 
 Recorded beside them, not gated: 1080p at 16 in flight, target at most 330 MB.
