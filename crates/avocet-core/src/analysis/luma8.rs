@@ -9,6 +9,7 @@ use super::state::level16;
 use crate::intra::modes::{block8_neighbour_modes, predicted_mode};
 use crate::intra::pred8x8::{self, Edge8};
 use crate::kernels::Kernels;
+use crate::params::Metric;
 use crate::transform::{dct8, quant, scale, scan};
 
 #[derive(Clone, Debug)]
@@ -90,6 +91,7 @@ pub fn encode(
     src: &[u8; 256],
     lambda: u32,
     max_level: i32,
+    m: Metric,
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra8x8> {
@@ -110,7 +112,7 @@ pub fn encode(
         let (mut best, mut best_cost, mut best_pred) = (pred8x8::DC, u32::MAX, [0u8; 64]);
         for mode in (0..9).filter(|&m| pred8x8::allowed(m, &e)) {
             let pred = pred8x8::predict(mode, &f);
-            let cost = k.satd_n(&s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = k.distortion_n(m, &s, &pred, 8) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }

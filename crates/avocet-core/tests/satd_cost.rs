@@ -7,7 +7,7 @@ use avocet_core::inter::interp::predict_luma;
 use avocet_core::inter::search::{Block, Search, Window, mvd_bits};
 use avocet_core::inter::{Area, Mv};
 use avocet_core::kernels::Kernels;
-use avocet_core::params::Geometry;
+use avocet_core::params::{Geometry, Metric};
 
 fn picture() -> Picture {
     let geo = Geometry::new(64, 48).expect("geometry");
@@ -43,6 +43,7 @@ fn in_place_cost_equals_copied_prediction() {
                 },
                 mvp,
                 lambda: 3,
+                metric: Metric::Satd,
                 window: Window {
                     lo: Mv::new(-128, -128),
                     hi: Mv::new(128, 128),

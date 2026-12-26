@@ -5,7 +5,7 @@
 //! search. The rate-control knobs (WP4) are x264's documented values (spec 03, spec 05 §1)
 //! in every row, except that avocet keeps AQ on in ultrafast (design 2.4, M5).
 
-use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Motion, SearchPattern, SubpelRing};
+use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Metric, Motion, SearchPattern, SubpelRing};
 use super::rate::{Aq, RcKnobs, VbvInit};
 use core::num::{NonZeroU16, NonZeroU32};
 
@@ -32,6 +32,9 @@ pub struct PresetRow {
     pub lossless_intra4x4: bool,
     pub transform8x8: bool,
     pub intra8x8: bool,
+    /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
+    pub intra_nxn_inter: bool,
+    pub metric: Metric,
     pub deblock: Deblock,
     pub slices: NonZeroU16,
     pub chroma_qp_offset: i8,
@@ -121,6 +124,14 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         lossless_intra4x4: !matches!(preset, Preset::Ultrafast),
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
+        // ultrafast: intra macroblocks of P and B pictures try Intra_16x16 only, and every
+        // decision compares by SAD, for speed; x264 ultrafast has neither I4x4 nor SATD.
+        intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
+        metric: if matches!(preset, Preset::Ultrafast) {
+            Metric::Sad
+        } else {
+            Metric::Satd
+        },
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
             Deblock::Off

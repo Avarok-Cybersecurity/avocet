@@ -4,7 +4,7 @@
 use super::{Area, Mv, MvLimits};
 use crate::frame::RefPicture;
 use crate::kernels::Kernels;
-use crate::params::SearchPattern;
+use crate::params::{Metric, SearchPattern};
 
 /// The block being predicted: source samples (row stride `stride`) and its luma area.
 #[derive(Clone, Copy, Debug)]
@@ -100,6 +100,8 @@ pub struct Search<'a> {
     pub mvp: Mv,
     pub lambda: u32,
     pub window: Window,
+    /// How sub-sample refinement measures distortion (the integer search uses SAD).
+    pub metric: Metric,
     pub k: &'a Kernels,
 }
 

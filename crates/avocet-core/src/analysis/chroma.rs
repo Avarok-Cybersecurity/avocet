@@ -9,6 +9,7 @@ use super::neighbours::Neighbours;
 use super::state::{Levels, MbState, level16};
 use crate::intra::chroma::{self, EdgeC};
 use crate::kernels::Kernels;
+use crate::params::Metric;
 use crate::transform::quant::DeadZone;
 use crate::transform::quant16::quant16;
 use crate::transform::scan::{bits, significant};
@@ -26,12 +27,14 @@ pub fn edges(nb: &Neighbours, c: usize) -> EdgeC {
     }
 }
 
-pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, k: &Kernels) -> u8 {
+pub fn choose(nb: &Neighbours, src: [&[u8; 64]; 2], lambda: u32, metric: Metric, k: &Kernels) -> u8 {
     let e = [edges(nb, 0), edges(nb, 1)];
     (0..4)
         .filter(|&m| chroma::allowed(m, &e[0]))
         .min_by_key(|&m| {
-            let d: u32 = (0..2).map(|c| k.satd_n(src[c], &chroma::predict(m, &e[c]), 8)).sum();
+            let d: u32 = (0..2)
+                .map(|c| k.distortion_n(metric, src[c], &chroma::predict(m, &e[c]), 8))
+                .sum();
             d + lambda * chroma_mode_bits(m)
         })
         .expect("intra chroma DC is always allowed")

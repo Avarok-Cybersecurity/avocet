@@ -8,7 +8,7 @@ use avocet_core::inter::mvpred::MotionNb;
 use avocet_core::inter::weight::PredWeights;
 use avocet_core::inter::{BlockMotion, Mv, MvLimits};
 use avocet_core::kernels::Kernels;
-use avocet_core::params::{Geometry, Motion, SearchPattern, SubpelRing};
+use avocet_core::params::{Geometry, Metric, Motion, SearchPattern, SubpelRing};
 
 const W: usize = 192;
 const H: usize = 96;
@@ -78,6 +78,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
         nb: &nb,
         ip: &ip,
         lambda: 4,
+        metric: Metric::Satd,
         k: &k,
     };
     s.best_16x16(Mv::ZERO).pred.mv[0]
