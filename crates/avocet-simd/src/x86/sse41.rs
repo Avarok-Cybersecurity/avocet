@@ -205,7 +205,7 @@ fn intra4x4_satd_body(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32;
         let lanes = pair(d);
         let sums = _mm_hadd_epi32(lanes, lanes);
         out[m0] = _mm_cvtsi128_si32(sums) as u32;
-        out[m1] = _mm_extract_epi32::<2>(sums) as u32;
+        out[m1] = _mm_extract_epi32::<1>(sums) as u32;
     }
     out
 }
