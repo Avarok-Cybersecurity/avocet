@@ -15,6 +15,7 @@ export const KERNELS = [
   { kernel: "SAD 16-wide, hand-written simd128 (WP9 round 3)", fn: "avocet_core::kernels::simd128::sad16" },
   { kernel: "inverse 4x4 transform", fn: "avocet_core::transform::dct4::inverse4x4" },
   { kernel: "forward 4x4 transform + quantiser (inlined)", fn: "avocet_core::analysis::luma4::encode" },
+  { kernel: "the nine Intra_4x4 modes' SATDs in one call", fn: "avocet_core::intra::pred4x4::satd_all" },
   { kernel: "macroblock luma transform + quantiser", fn: "avocet_core::transform::quant16::quant_luma" },
   { kernel: "macroblock chroma transform + quantiser", fn: "avocet_core::transform::quant16::quant_chroma" },
   { kernel: "luma DC scaling", fn: "avocet_core::transform::scale::luma_dc" },

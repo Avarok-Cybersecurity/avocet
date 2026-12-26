@@ -157,3 +157,60 @@ pub fn satd4x4(s: &[u8; 16], p: &[u8; 16]) -> u32 {
     // SAFETY: as `sad16`.
     unsafe { satd4x4_body(s, p) }
 }
+
+/// Prediction sample n is `v[t[n]]` (t[n] < 48): `pshufb` on each 16-byte third of `v`, with
+/// the lanes whose index falls in another third zeroed (bit 7 set) and the three ORed.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn gather(v: &[__m128i; 3], t: &[u8; 16]) -> __m128i {
+    let i0 = Block::new(t, 16, 16, 1).x16(0);
+    let (i1, i2) = (_mm_sub_epi8(i0, _mm_set1_epi8(16)), _mm_sub_epi8(i0, _mm_set1_epi8(32)));
+    let last = _mm_set1_epi8(15);
+    let a = _mm_shuffle_epi8(v[0], _mm_or_si128(i0, _mm_cmpgt_epi8(i0, last)));
+    let b = _mm_shuffle_epi8(v[1], _mm_or_si128(i1, _mm_cmpgt_epi8(i1, last)));
+    _mm_or_si128(_mm_or_si128(a, b), _mm_shuffle_epi8(v[2], i2))
+}
+
+/// Rows 0..3 of two 4x4 blocks (16 bytes each, raster) as `pair`'s four vectors of u8 widened:
+/// block `a` in lanes 0-3, block `b` in lanes 4-7.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn rows2(a: __m128i, b: __m128i) -> [__m128i; 4] {
+    let (lo, hi) = (_mm_unpacklo_epi32(a, b), _mm_unpackhi_epi32(a, b));
+    [
+        _mm_cvtepu8_epi16(lo),
+        _mm_cvtepu8_epi16(_mm_srli_si128::<8>(lo)),
+        _mm_cvtepu8_epi16(hi),
+        _mm_cvtepu8_epi16(_mm_srli_si128::<8>(hi)),
+    ]
+}
+
+#[target_feature(enable = "sse4.1")]
+fn intra4x4_satd_body(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9] {
+    let vb = Block::new(v, 16, 16, 3);
+    let table = [vb.x16(0), vb.x16(1), vb.x16(2)];
+    let sv = Block::new(s, 16, 16, 1).x16(0);
+    let src = rows2(sv, sv);
+    let mut out = [0u32; 9];
+    // Modes in pairs, two blocks per vector; the ninth is paired with itself.
+    for k in 0..5 {
+        let (m0, m1) = (2 * k, (2 * k + 1).min(8));
+        let p = rows2(gather(&table, &taps[m0]), gather(&table, &taps[m1]));
+        let d = [
+            _mm_sub_epi16(src[0], p[0]),
+            _mm_sub_epi16(src[1], p[1]),
+            _mm_sub_epi16(src[2], p[2]),
+            _mm_sub_epi16(src[3], p[3]),
+        ];
+        let lanes = pair(d);
+        let sums = _mm_hadd_epi32(lanes, lanes);
+        out[m0] = _mm_cvtsi128_si32(sums) as u32;
+        out[m1] = _mm_extract_epi32::<1>(sums) as u32;
+    }
+    out
+}
+
+pub fn intra4x4_satd(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9] {
+    // SAFETY: as `sad16`.
+    unsafe { intra4x4_satd_body(s, v, taps) }
+}

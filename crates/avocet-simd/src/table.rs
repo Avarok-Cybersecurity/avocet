@@ -13,6 +13,9 @@ pub type Sad4Fn = fn(&[u8], usize, [&[u8]; 4], usize, usize) -> [u32; 4];
 pub type SatdFn = fn(&[u8], usize, &[u8], usize, usize, usize) -> u32;
 /// SATD of one 4x4 block given source and prediction in raster order.
 pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
+/// `(s, v, taps)`: for each of the nine Intra_4x4 modes, the 4x4 SATD of `s` against the
+/// prediction whose sample n is `v[taps[mode][n]]` (every index below 48).
+pub type Intra4x4SatdFn = fn(&[u8; 16], &[u8; 48], &[[u8; 16]; 9]) -> [u32; 9];
 
 /// The quantiser of a 4x4 block: MF per raster position (at most 0xFFFF), the rounding
 /// offset `f` (below 2^31), the shift and the largest magnitude. A level is
@@ -111,6 +114,7 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub intra4x4_satd: Option<Intra4x4SatdFn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
     pub quant_luma: Option<QuantLumaFn>,
     pub quant_chroma: Option<QuantChromaFn>,
