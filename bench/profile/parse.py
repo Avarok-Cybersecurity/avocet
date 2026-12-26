@@ -74,10 +74,6 @@ def callgrind_self(path):
     return cost, total if total is not None else measured
 
 
-# Valgrind maps a position-independent executable at this address on amd64 Linux.
-PIE_BASE = 0x108000
-
-
 def text_symbols(binary):
     """Sorted [(address, name)] of every code symbol, those of size 0 included (valgrind drops
     them, so assembly entry points without a size show up in callgrind as bare addresses)."""
@@ -91,16 +87,15 @@ def text_symbols(binary):
 
 
 def unnamed_resolver(binary):
-    """Names callgrind's bare addresses in binary by the nearest code symbol at or below them."""
+    """Names callgrind's bare addresses in binary (file addresses, as valgrind prints them) by
+    the nearest code symbol at or below them."""
     syms = text_symbols(binary)
     starts = [a for a, _ in syms]
-    elf = open(binary, "rb").read(18)
-    bias = PIE_BASE if int.from_bytes(elf[16:18], "little") == 3 else 0  # e_type ET_DYN
 
     def resolve(fn):
         if not re.fullmatch(r"0x[0-9a-f]+", fn):
             return fn
-        i = bisect.bisect_right(starts, int(fn, 16) - bias) - 1
+        i = bisect.bisect_right(starts, int(fn, 16)) - 1
         return syms[i][1] if i >= 0 else fn
     return resolve
 

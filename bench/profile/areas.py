@@ -112,7 +112,7 @@ RULES = [
                                        r"x264_8_frame_|encoder_encode|x264_encoder|memcpy_aligned|memzero|"
                                        r"prefetch|macroblock_slice|macroblock_thread|frame_filter|"
                                        r"bipred_init|x264_8_macroblock_|encoder_frame_end|main\b|^encode_frame|"
-                                       r"x264_malloc|x264_free|x264_8_encoder"),
+                                       r"x264_malloc|x264_free|x264_8_encoder|interleave_chroma|deinterleave"),
     # x264 objects named by the debug records' file paths, for anything above missed.
     ("SATD/SAD", "file", r"x264.*/common/(x86/)?(pixel|sad)"),
     ("MC/interpolation", "file", r"x264.*/common/(x86/)?mc"),
