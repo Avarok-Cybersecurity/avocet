@@ -19,8 +19,10 @@ const WDC: i32 = 255 * 16 * 16 * 16 / 2;
 fn coef(range: i32) -> impl Strategy<Value = i32> {
     prop_oneof![
         -range..=range,
-        // Most coefficients of a real block: a uniform draw over the range never gives them.
+        // Around the first levels, which a uniform draw over the range hardly gives: at QP 0
+        // level 1 starts at |W| 4 (DC) and 84 (8x8).
         -256..=256,
+        -4096..=4096,
         -(1 << 30)..=(1 << 30),
         Just(range),
         Just(-range),
