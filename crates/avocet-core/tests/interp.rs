@@ -144,6 +144,7 @@ fn halfpel_vs_direct_6tap() {
     }
 }
 
+/// Every block size at every eighth-sample fraction, the whole-sample ones included.
 #[test]
 fn chroma_vs_equation_8_270() {
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
@@ -153,8 +154,10 @@ fn chroma_vs_equation_8_270() {
         let (bw, bh) = (SIZES[case % SIZES.len()].0 / 2, SIZES[case % SIZES.len()].1 / 2);
         let x0 = 2 * rng.range(0, (24 - bw as i64) / 2);
         let y0 = 2 * rng.range(0, (16 - bh as i64) / 2);
-        let reach = if case % 5 == 0 { 4 * 300 } else { 4 * 40 };
-        let mv = Mv::new(rng.range(-reach, reach) as i16, rng.range(-reach, reach) as i16);
+        let reach = if case % 5 == 0 { 300 } else { 40 };
+        let (xf, yf) = ((case / SIZES.len()) % 8, (case / SIZES.len() / 8) % 8);
+        let mut whole = |f: usize| (8 * rng.range(-reach, reach) + f as i64) as i16;
+        let mv = Mv::new(whole(xf), whole(yf));
         for (plane, src) in [(&r.cb, &pic.cb), (&r.cr, &pic.cr)] {
             let mut out = [0u8; 64];
             let area = Area {
