@@ -144,6 +144,8 @@ jobs:
             mkdir "$RUNNER_TEMP/sde"
             tar xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
             sudo sysctl -w kernel.yama.ptrace_scope=0
+            # Pin aborts when a randomised mmap lands on its own mappings.
+            sudo sysctl -w kernel.randomize_va_space=0
             echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/sde/sde64 -spr --" >> "$GITHUB_ENV"
             # Not the crates whose tests start other processes (the CLI, FFmpeg): those run
             # outside the emulator. The encoder's own tests run every kernel.
