@@ -5,8 +5,10 @@
 //! (each 0 or 1), `--no-deblock`, `--deblock <alpha>:<beta>`, `--aq-mode <n>`, `--aq-strength <x>`,
 //! `--keyint <n>`, `--bframes <n>`, `--pbratio <x>`, `--cabac`, `--no-cabac`, `--8x8dct`,
 //! `--no-8x8dct`, `--ref <n>`, `--me <dia | hex>`, `--scenecut <n>`, `--fast-pskip`,
-//! `--no-fast-pskip`, `--weightp <n>` (0 off, else on). Each sets one `Settings` field; an
-//! option not given leaves the row's value.
+//! `--no-fast-pskip`, `--weightp <n>` (0 off, else on); and avocet's own `--subpel-ring
+//! <cross|square>`, `--subpel-metric <satd|sad>`, `--decision-metric <satd|sad>`,
+//! `--intra-nxn-inter <0|1>`. Each sets one `Settings` field; an option not given leaves the
+//! row's value.
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
 //! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
@@ -15,7 +17,7 @@
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
 //! and written in output order (by pts) as frames complete.
 
-use avocet::ext::{DeblockSetting, KeyintSetting, MeMethod, Partitions, Settings, Threads};
+use avocet::ext::{DeblockSetting, KeyintSetting, MeMethod, Metric, Partitions, Settings, SubpelRing, Threads};
 use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
 mod trace_out;
 mod y4m;
@@ -43,6 +45,14 @@ fn preset(name: &str) -> Preset {
     }
 }
 
+fn metric(v: Option<&String>) -> Metric {
+    match v.map(String::as_str) {
+        Some("satd") => Metric::Satd,
+        Some("sad") => Metric::Sad,
+        _ => fail("a metric is satd or sad"),
+    }
+}
+
 fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
     let mut recon = None;
     let mut it = rest.iter();
@@ -57,6 +67,22 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
+            "--subpel-ring" => {
+                s.subpel_ring = Some(match it.next().map(String::as_str) {
+                    Some("cross") => SubpelRing::Cross,
+                    Some("square") => SubpelRing::Square,
+                    _ => fail("--subpel-ring cross|square"),
+                })
+            }
+            "--subpel-metric" => s.subpel_metric = Some(metric(it.next())),
+            "--decision-metric" => s.decision_metric = Some(metric(it.next())),
+            "--intra-nxn-inter" => {
+                s.intra_nxn_inter = Some(match it.next().map(String::as_str) {
+                    Some("1") => true,
+                    Some("0") => false,
+                    _ => fail("--intra-nxn-inter 0|1"),
+                })
+            }
             "--weightp" => s.weighted_pred = Some(num(it.next()) != 0),
             "--pbratio" => s.pbratio = Some(real(it.next(), "--pbratio")),
             "--aq-strength" => s.aq_strength = Some(real(it.next(), "--aq-strength")),
