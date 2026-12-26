@@ -153,6 +153,9 @@ pub struct Settings {
     /// avocet's own: whether the intra macroblocks of P and B pictures try Intra_4x4 and
     /// Intra_8x8 (after `partitions`, which sets it with Intra_4x4).
     pub intra_nxn_inter: Option<bool>,
+    /// Explicit weighted prediction of P slices on or off over the preset row's value (still
+    /// off under `--profile baseline` and `--tune fastdecode`).
+    pub weighted_pred: Option<bool>,
     pub profile: Option<ProfileCap>,
     pub level: Option<&'static Level>,
     pub signal: VideoSignal,
@@ -212,6 +215,7 @@ impl Settings {
             subpel_metric: None,
             decision_metric: None,
             intra_nxn_inter: None,
+            weighted_pred: None,
             profile: None,
             level: None,
             signal: VideoSignal::ABSENT,
