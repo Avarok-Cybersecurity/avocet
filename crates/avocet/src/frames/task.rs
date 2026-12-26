@@ -132,7 +132,7 @@ impl PictureTask {
             // borders included).
             if weighs && s.weighted_rows < need {
                 let first = &lists.0[0];
-                let to = first.final_rows();
+                let to = (first.final_rows() + 3).min(rows);
                 weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..to);
                 s.weighted_rows = to;
             }
