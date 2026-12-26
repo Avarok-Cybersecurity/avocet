@@ -134,7 +134,7 @@ fn weigh_plane(dst: &mut PaddedPlane, src: &PaddedPlane, log_wd: u8, wt: Option<
 
 /// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
 /// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
-/// search reads it; predictions are weighted exactly (`analysis::pmb::predict_mb`). The copy
+/// search reads it; predictions are weighted exactly (`analysis::pmb`). The copy
 /// lives in `store`, reused from picture to picture.
 pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
     let fits = |c: &RefPicture| c.luma.width() == r.luma.width() && c.luma.height() == r.luma.height();
