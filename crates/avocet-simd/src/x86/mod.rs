@@ -4,6 +4,7 @@
 //! what makes those calls sound.
 
 mod avx2;
+mod avx2_half;
 mod avx2_quant;
 mod dbk;
 mod dbk_io;
@@ -28,6 +29,7 @@ pub fn sse41_table() -> Table {
         quant_chroma: Some(sse41_quant::quant_chroma),
         avg2: Some(sse41_px::avg2),
         chroma_mc: Some(sse41_px::chroma_mc),
+        half_row: None,
         idct4x4_add: Some(sse41_px::idct4x4_add),
         deblock_luma_h: Some(dbk_io::luma_h),
         deblock_luma_v: Some(dbk_io::luma_v),
@@ -42,6 +44,7 @@ pub fn avx2_table() -> Table {
         sad16: Some(avx2::sad16),
         sad16_x4: Some(avx2::sad16_x4),
         satd: Some(avx2::satd),
+        half_row: Some(avx2_half::half_row),
         quant_luma: Some(avx2_quant::quant_luma),
         quant_chroma: Some(avx2_quant::quant_chroma),
         ..sse41_table()

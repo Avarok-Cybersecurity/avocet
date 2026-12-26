@@ -6,7 +6,7 @@
 use avocet_core::encoder::{CoreEncoder, Output, Recon};
 use avocet_core::frame::{PaddedPlane, RefPicture};
 use avocet_core::input::{Layout, PlaneRef, SourceFrame};
-use avocet_core::inter::interp::{half_planes, half_planes_band};
+use avocet_core::inter::interp::{half_planes, half_planes_band_with};
 use avocet_core::kernels::Kernels;
 use avocet_core::params::{Crf, Fps, FrameSize, Params, Preset, RateControl};
 use std::collections::HashSet;
@@ -89,20 +89,26 @@ fn luma(seed: u32) -> PaddedPlane {
 #[test]
 fn kept_rows_give_the_planes_of_fresh_ones() {
     let fresh = RefPicture::blank(48, 40);
+    let k = Kernels::portable();
     // Large enough that a stale entry read in place of a computed one changes h and j.
     let mut dirty_scratch = vec![9000i16; 1 << 16];
     for seed in [1, 2, 3] {
         let l = luma(seed);
         let (mut a, mut b) = (fresh.clone(), fresh.clone());
         let rows = l.data().len() / l.stride();
-        half_planes_band(
+        half_planes_band_with(
             &l,
             0..rows,
-            a.half_h.data_mut(),
-            a.half_v.data_mut(),
-            a.half_c.data_mut(),
+            (a.half_h.data_mut(), a.half_v.data_mut(), a.half_c.data_mut()),
+            &mut Vec::new(),
+            &k,
         );
-        half_planes(&l, (&mut b.half_h, &mut b.half_v, &mut b.half_c), &mut dirty_scratch);
+        half_planes(
+            &l,
+            (&mut b.half_h, &mut b.half_v, &mut b.half_c),
+            &mut dirty_scratch,
+            &k,
+        );
         assert_eq!(
             (a.half_h, a.half_v, a.half_c),
             (b.half_h, b.half_v, b.half_c),

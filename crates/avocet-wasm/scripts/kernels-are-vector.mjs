@@ -19,6 +19,7 @@ export const KERNELS = [
   { kernel: "macroblock luma transform + quantiser", fn: "avocet_core::transform::quant16::quant_luma" },
   { kernel: "macroblock chroma transform + quantiser", fn: "avocet_core::transform::quant16::quant_chroma" },
   { kernel: "luma DC scaling", fn: "avocet_core::transform::scale::luma_dc" },
+  { kernel: "a row of the half-sample planes (autovectorised)", fn: "avocet_core::kernels::mc::half_row" },
 ];
 
 const SHAPES = "(?:v128|i8x16|i16x8|i32x4|i64x2|f32x4|f64x2)";
