@@ -135,12 +135,14 @@ def report(a):
     med = statistics.median
     T = {(r["clip"], r["mode"], r["preset"], r["threads"], r["build"]): r for r in rows if r["kind"] == "time"}
     I = {(r["clip"], r["mode"], r["preset"], r["build"]): r["per_mb"] for r in rows if r["kind"] == "instructions"}
-    for n in names:
+    for i, n in enumerate(names):
+        ref = "before" if a.against == "before" or i == 0 else names[i - 1]
         eq = [r for r in rows if r["kind"] == "equal" and r["build"] == n]
         bad = [r for r in eq if r["before_sha256"] != r["after_sha256"]]
         print(f"## {n}\n\nStreams: equal to before's in {len(eq) - len(bad)} of {len(eq)} cells (clip x mode x preset x threads).\n")
         for r in bad:
             print(f"- NOT EQUAL: {r['clip']} {r['mode']} {r['preset']} {r['threads']} threads, CRF {r['crf']:.3f}")
+        print(f"Compared with: {ref}.\n")
         print("Time: ns per macroblock (wall), after / before per round, median and range; idle: 1 - CPU / (threads x wall). "
               "Instructions per macroblock at one thread (callgrind), after - before. x264's spread: its rounds over its median.\n")
         print("| clip | mode | preset | threads | before | after | change | before idle | after idle | instructions/MB, "
@@ -152,11 +154,11 @@ def report(a):
                     for k in clips:
                         if (k, m, p, t, n) not in T:
                             continue
-                        b, f, x = (T[(k, m, p, t, q)] for q in ("before", n, "x264"))
+                        b, f, x = (T[(k, m, p, t, q)] for q in (ref, n, "x264"))
                         ratios = [v / u for u, v in zip(b["ns_per_mb_runs"], f["ns_per_mb_runs"])]
                         if k in STANDARD:
                             std.append(ratios)
-                        ib, ia = I.get((k, m, p, "before")), I.get((k, m, p, n))
+                        ib, ia = I.get((k, m, p, ref)), I.get((k, m, p, n))
                         ins = f"{ib:.0f} | {ia - ib:+.0f} ({100 * (ia / ib - 1):+.2f} %)" if t == 1 and ib and ia else " | "
                         xs = x["ns_per_mb_runs"]
                         print(f"| {k} | {m} | {p} | {t} | {med(b['ns_per_mb_runs']):.0f} | {med(f['ns_per_mb_runs']):.0f} | "
@@ -177,7 +179,10 @@ def main():
     r.add_argument("--rounds", type=int, required=True)
     r.add_argument("--min-wall-s", type=float, required=True)
     r.add_argument("--cg-frames", type=int, required=True)
-    sub.add_parser("report").add_argument("dir")
+    rep = sub.add_parser("report")
+    rep.add_argument("dir")
+    rep.add_argument("--against", choices=("before", "previous"), required=True,
+                     help="each change against the base, or against the change listed before it in AFTERS")
     a = p.parse_args()
     report(a) if a.cmd == "report" else run(a)
 
