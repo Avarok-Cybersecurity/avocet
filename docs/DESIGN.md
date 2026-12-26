@@ -75,7 +75,7 @@ behavioural specification it is built from: [spec/](spec/README.md).
   `neon` and `x86` modules: each intrinsic body is a `#[target_feature]` function behind a
   safe wrapper, every `unsafe` block carries a `// SAFETY:` note, and loads and stores go
   through blocks whose extent is checked once against the slice. The ISA is chosen once
-  (`Isa::from_env`, `AVOCET_SIMD=off|force|neon|sse4.1|avx2`), and its kernel table is
+  (`Isa::from_env`, `AVOCET_SIMD=off|force|neon|neon-dot|sse4.1|avx2|avx512`, best tier first), and its kernel table is
   injected into `avocet-core` (`Kernels`, plain function pointers, shared read-only by every
   thread), which stays `forbid(unsafe_code)`. The portable kernels are the reference: each
   native kernel is differential-tested against them, CI runs the whole suite with each table

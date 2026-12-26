@@ -49,7 +49,7 @@ pub struct CoreEncoder {
     pub(super) store: Vec<RefPicture>,
     /// Storage of references that left the buffer, reused for the next ones.
     pub(super) spare: Vec<RefPicture>,
-    /// The half-sample planes' intermediate rows (`interp::half_planes`), kept.
+    /// The half-sample planes' intermediate row (`interp::half_planes`), kept.
     pub(super) half_scratch: Vec<i16>,
     /// Source frames' storage no task holds any more, for the caller's next frames
     /// (`source_storage`).

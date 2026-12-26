@@ -193,7 +193,8 @@ fn chroma_vs_equation_8_270() {
 /// bands that end inside the border) equal the planes computed in one pass (WP7).
 #[test]
 fn halfpel_bands_equal_whole_planes() {
-    use avocet_core::inter::interp::half_planes_band;
+    use avocet_core::inter::interp::half_planes_band_with;
+    use avocet_core::kernels::Kernels;
     let mut rng = Rng(0x0dd_ba11_cafe_f00d);
     let pic = picture(48, 32, &mut rng);
     let whole = RefPicture::new(&pic, 0, 0);
@@ -219,7 +220,13 @@ fn halfpel_bands_equal_whole_planes() {
             let (hb, hr) = h.split_at_mut(n * s);
             let (vb, vr) = v.split_at_mut(n * s);
             let (cb, cr) = c.split_at_mut(n * s);
-            half_planes_band(&banded.luma, first..first + n, hb, vb, cb);
+            half_planes_band_with(
+                &banded.luma,
+                first..first + n,
+                (hb, vb, cb),
+                &mut Vec::new(),
+                &Kernels::portable(),
+            );
             (h, v, c, first) = (hr, vr, cr, first + n);
         }
         assert_eq!(banded.half_h, whole.half_h, "b plane");
