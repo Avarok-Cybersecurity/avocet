@@ -1,0 +1,45 @@
+name: driver-flags
+
+# The bench driver's options against its preset rows, and its streams without options against
+# the base branch's driver (bench/ci/driver_flags.py). Runs where the driver changes.
+
+on:
+  pull_request:
+    paths: ["bench/drivers/avocet/**", "bench/ci/driver_flags.py", ".github/workflows/driver-flags.yml"]
+  push:
+    branches: [main]
+    paths: ["bench/drivers/avocet/**", "bench/ci/driver_flags.py", ".github/workflows/driver-flags.yml"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+jobs:
+  flags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bench/drivers/avocet -> target
+          key: driver-flags
+      - name: Build this driver and the base branch's
+        run: |
+          cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+          git fetch -q --depth 1 origin "$BASE"
+          git worktree add -q "$RUNNER_TEMP/base" "$BASE"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/base/bench/drivers/avocet/Cargo.toml"
+      - name: Options against the preset rows
+        run: >-
+          python3 bench/ci/driver_flags.py
+          "$RUNNER_TEMP/base/bench/drivers/avocet/target/release/avocet-bench-driver"
+          bench/drivers/avocet/target/release/avocet-bench-driver
