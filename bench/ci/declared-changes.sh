@@ -18,7 +18,7 @@ allowed=" ultrafast superfast "
 GATE_FILES=(bench/ci/gate.py bench/ci/bdrate.py bench/ci/common.py bench/ci/clips.py bench/ci/clips.json bench/wp9.py
   .github/actions/bench-setup/action.yml)
 # bench-ab.yml's gate and gate-verdict jobs at a commit (empty if the file has no such jobs).
-gate_jobs() { git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null | awk '/^  gate:$/ { p = 1 } /^  report:$/ { p = 0 } p'; }
+gate_jobs() { git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null | awk '/^  [A-Za-z0-9_-]+:/ { p = ($1 == "gate:" || $1 == "gate-verdict:") } p'; }
 setting() { git show "$1:.github/workflows/bench-ab.yml" | sed -n "s/^  $2: *//p" | head -1 | tr -d '"'; }
 presets=""
 fail=0

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Controls of bench/ci/declared-changes.sh against real runs: one declaration it must accept, and
-# one per rule it must reject, each by that rule's own error and no other.
-# Usage: test-declared-changes.sh   (in a full clone; GH_TOKEN and GITHUB_REPOSITORY set)
-# Fixtures: bench-ab run 52000169485 (branch bench-ab/gate-pass-screen, commit 43a0abd) passed the
-# gate on ultrafast with AFTER 3e6a20d; bench.yml run 51824141567 measured fac0610; bench-ab run
-# 51858688976 (commit 2934169) predates the gate. Only run and job metadata (workflow path,
-# conclusion, head SHA, jobs' conclusions) and files at commits are read, never logs or artifacts,
-# which expire; the commits are kept by the tags fixture/declared-changes/*.
+# Controls of bench/ci/declared-changes.sh: one declaration it must accept, and one per rule it
+# must reject, each by that rule's own error and no other.
+# Usage: test-declared-changes.sh   (in a full clone)
+# The runs are real: bench-ab run 52000169485 (commit 43a0abd) passed the gate on ultrafast with
+# AFTER 3e6a20d; bench.yml run 51824141567 measured fac0610; bench-ab run 51858688976 (commit
+# 2934169) predates the gate. GitHub deletes runs after the retention period (90 days here), so
+# their API answers are recorded in declared-changes-runs.json and a stand-in `gh` serves them; the
+# commits are kept by the tags fixture/declared-changes/*.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 GATED_RUN=52000169485 GATED_COMMIT=43a0abda62b4ebf9d596a11a89b2a7a6f5f905d6
@@ -18,6 +18,20 @@ OLD_AFTER=$(git show "$OLD_COMMIT:.github/workflows/bench-ab.yml" | sed -n 's/^ 
 git fetch -q origin "$OLD_AFTER"
 tmp=$(mktemp -d)
 trap 'git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+export GITHUB_REPOSITORY=recorded/runs RUNS="$here/declared-changes-runs.json"
+mkdir "$tmp/bin"
+cat > "$tmp/bin/gh" << 'STUB'
+#!/usr/bin/env bash
+# gh api repos/<owner>/<repo>/actions/runs/<id>[/jobs?...] --jq <filter>
+set -euo pipefail
+[ "$1" = api ] && [ "$3" = --jq ] || { echo "stand-in gh: unexpected call: $*" >&2; exit 1; }
+path=${2#*/actions/runs/}
+part=run
+case "$path" in */jobs*) part=jobs ;; esac
+jq -er --arg id "${path%%/*}" --arg part "$part" '.[$id][$part]' "$RUNS" | jq -r "$4"
+STUB
+chmod +x "$tmp/bin/gh"
+PATH="$tmp/bin:$PATH"
 commit() { git -C "$tmp/w" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false commit -qm "$1"; git -C "$tmp/w" rev-parse HEAD; }
 
 # A base, and a head on it with the measured commit's codec sources and one declaration.
@@ -25,6 +39,7 @@ case_of() { # <base> <presets> <run> <measured>
   git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
   git worktree add -q --detach "$tmp/w" "$1"
   git -C "$tmp/w" checkout -q "$4" -- crates bench/drivers
+  mkdir -p "$tmp/w/stream-changes"
   printf 'presets: %s\nquality-run: %s\nmeasured: %s\n' "$2" "$3" "$4" > "$tmp/w/stream-changes/control.md"
   git -C "$tmp/w" add -A crates bench/drivers stream-changes/control.md
   commit control
