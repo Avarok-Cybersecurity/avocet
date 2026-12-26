@@ -1,6 +1,6 @@
 [package]
 name = "avocet-simd"
-description = "avocet's native SIMD kernels (NEON, SSE4.1, AVX2): the only crate of avocet with unsafe code"
+description = "avocet's native SIMD kernels (NEON, NEON dot product, SSE4.1, AVX2, AVX-512): the only crate of avocet with unsafe code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

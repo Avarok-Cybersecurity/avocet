@@ -1,5 +1,6 @@
-//! avocet's native SIMD kernels: NEON on aarch64 (baseline, always present) and SSE4.1 /
-//! AVX2 on x86_64 (chosen at run time). Each kernel computes exactly what its portable
+//! avocet's native SIMD kernels, in tiers chosen at run time: on aarch64 NEON (baseline,
+//! always present) and NEON with dot product; on x86_64 AVX2 (the base), AVX-512 where
+//! present, and SSE4.1 as the fallback. Each kernel computes exactly what its portable
 //! counterpart in `avocet-core` computes (differential tests in `avocet-core/tests/simd_*`);
 //! the encoder never depends on which one ran.
 //!
@@ -8,7 +9,8 @@
 //! were checked first, and calls into functions compiled for a CPU feature that the `Isa`
 //! token proves present. An `Isa` other than the portable one can only be obtained from
 //! detection (`Isa::detect`, `Isa::from_env`) or, on aarch64, `Isa::neon` (NEON is part of
-//! the base architecture), so a `Table` never holds a kernel the CPU cannot run.
+//! the base architecture), so a `Table` never holds a kernel the CPU cannot run. Every tier
+//! gives the same output.
 //!
 //! `no_std`, no allocation; nothing here keeps state. The selection is made once by the
 //! caller and the `Table` passed down by value (read only, shareable across threads).

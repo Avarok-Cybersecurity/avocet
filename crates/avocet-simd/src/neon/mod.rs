@@ -1,6 +1,9 @@
 //! NEON kernels (aarch64). NEON is part of the base architecture, so each public wrapper
 //! calls its `#[target_feature(enable = "neon")]` body directly; the `unsafe` here is that
-//! call and the vector loads, each from a slice whose length was checked first.
+//! call and the vector loads, each from a slice whose length was checked first. Kernels that
+//! use the dot-product instructions (`#[target_feature(enable = "neon,dotprod")]`) are
+//! reachable only through `dot_table`, which only an `Isa` whose detection found `dotprod`
+//! returns.
 
 mod deblock;
 mod edges;
@@ -36,4 +39,9 @@ pub fn table() -> Table {
         deblock_chroma_h: Some(edges::chroma_h),
         deblock_chroma_v: Some(edges::chroma_v),
     }
+}
+
+/// NEON's kernels, with dot-product versions where those pay.
+pub fn dot_table() -> Table {
+    Table { ..table() }
 }
