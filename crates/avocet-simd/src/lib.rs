@@ -17,6 +17,8 @@
 #[cfg(feature = "std")]
 extern crate std;
 
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+mod halve_rows;
 mod isa;
 mod table;
 
@@ -31,6 +33,6 @@ mod x86;
 pub use isa::{ENV_VAR, SelectError};
 pub use isa::{Isa, IsaKind};
 pub use table::{
-    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, IdctAddFn, Quant4,
+    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, HalveFn, IdctAddFn, Quant4,
     Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn, Table,
 };

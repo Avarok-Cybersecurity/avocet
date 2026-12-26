@@ -44,18 +44,12 @@ fn histogram_of(px: &[u8]) -> [u32; 32] {
 }
 
 impl LowRes {
-    /// From the (macroblock-padded) source luma, with its histogram if `histogram`.
-    pub fn new(luma: &Plane, histogram: bool) -> LowRes {
+    /// From the (macroblock-padded) source luma, with its histogram if `histogram`: each
+    /// sample the rounded average of a 2x2 block (the `halve` kernel).
+    pub fn new(luma: &Plane, histogram: bool, k: &Kernels) -> LowRes {
         let (w, h) = (luma.width() / 2, luma.height() / 2);
         let mut px = vec![0u8; w * h];
-        for (y, out) in px.chunks_exact_mut(w).enumerate() {
-            let (r0, r1) = (&luma.row(2 * y)[..2 * w], &luma.row(2 * y + 1)[..2 * w]);
-            let (pairs0, pairs1) = (r0.as_chunks::<2>().0, r1.as_chunks::<2>().0);
-            for ((o, a), b) in out.iter_mut().zip(pairs0).zip(pairs1) {
-                let s = u16::from(a[0]) + u16::from(a[1]) + u16::from(b[0]) + u16::from(b[1]);
-                *o = ((s + 2) >> 2) as u8;
-            }
-        }
+        k.halve(&mut px, w, luma.data(), luma.width(), w, h);
         let histogram = histogram.then(|| histogram_of(&px));
         LowRes { w, h, px, histogram }
     }

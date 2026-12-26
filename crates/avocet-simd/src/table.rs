@@ -74,6 +74,11 @@ pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
 /// horizontal 6 taps over `mid`, 8-247) are written for the columns whose six taps lie inside
 /// the row, 2..n - 3; the caller writes the other five.
 pub type HalfRowFn = fn(&mut [u8], &mut [u8], &mut [u8], &mut [i16], [&[u8]; 6]);
+/// The 2x2 box average `(a + b + c + d + 2) >> 2`, a picture at half the resolution:
+/// `(dst, stride_dst, src, stride_src, w, h)`. Output (x, y) averages the samples at columns
+/// 2x and 2x + 1 of rows 2y and 2y + 1 of `src`; any `w` and `h`, which a call of one row
+/// (`h` 1) or of many gives the same. Reads 2h rows of 2w samples.
+pub type HalveFn = fn(&mut [u8], usize, &[u8], usize, usize, usize);
 
 /// Decoder-side reconstruction of a 4x4 block (8.5.12.2, 8-354, 8-299): the inverse core
 /// transform of the scaled coefficients `d` (raster), `(r + 32) >> 6`, plus the prediction,
@@ -117,6 +122,7 @@ pub struct Table {
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
     pub half_row: Option<HalfRowFn>,
+    pub halve: Option<HalveFn>,
     pub idct4x4_add: Option<IdctAddFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
