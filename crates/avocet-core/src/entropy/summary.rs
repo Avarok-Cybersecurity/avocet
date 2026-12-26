@@ -23,7 +23,10 @@ pub struct MbSummary {
     pub chroma_dc_coded: [bool; 2],
 }
 
-const _: () = assert!(core::mem::offset_of!(MbSummary, luma) == 0 && size_of::<MbSummary>() == 32);
+// The layout the stores and loads above depend on; a field change that breaks it fails here.
+const _: () = assert!(core::mem::offset_of!(MbSummary, luma) == 0);
+const _: () = assert!(size_of::<MbSummary>() == 32);
+const _: () = assert!(align_of::<MbSummary>() == 16);
 
 impl MbSummary {
     /// A macroblock without a level: every skipped one (7.3.4 codes no residual for it).
