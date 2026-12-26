@@ -2,6 +2,8 @@
 //! inverse (8.5.13.2), including the final (m + 32) >> 6. Blocks are row-major `[i32; 64]`,
 //! element `8 * i + j` being c_ij.
 
+use super::lanes::{self, Elem, Lanes, raster, transpose};
+
 /// The forward core matrix: 8 times the basis vectors of the inverse (row k is the inverse of
 /// a coefficient 8 at frequency k). Its rows are orthogonal; their squared norms, the gain per
 /// frequency, are folded into the quantiser (`quant::quant8x8`).
@@ -16,50 +18,42 @@ pub const FORWARD: [[i32; 8]; 8] = [
     [3, -6, 10, -12, 12, -10, 6, -3],
 ];
 
-/// One-dimensional forward transform: y = FORWARD x, as even and odd butterflies.
-#[inline]
-fn forward_1d(x: [i32; 8]) -> [i32; 8] {
+/// One-dimensional forward transform: y = FORWARD x, as even and odd butterflies, on eight
+/// `Lanes` (eight transforms at once).
+#[inline(always)]
+fn forward_1d<T: Elem>(x: [T; 8]) -> [T; 8] {
     let (a0, a1, a2, a3) = (x[0] + x[7], x[1] + x[6], x[2] + x[5], x[3] + x[4]);
     let (b0, b1, b2, b3) = (x[0] - x[7], x[1] - x[6], x[2] - x[5], x[3] - x[4]);
     let (s03, d03, s12, d12) = (a0 + a3, a0 - a3, a1 + a2, a1 - a2);
     [
-        8 * (s03 + s12),
-        12 * b0 + 10 * b1 + 6 * b2 + 3 * b3,
-        8 * d03 + 4 * d12,
-        10 * b0 - 3 * b1 - 12 * b2 - 6 * b3,
-        8 * (s03 - s12),
-        6 * b0 - 12 * b1 + 3 * b2 + 10 * b3,
-        4 * d03 - 8 * d12,
-        3 * b0 - 6 * b1 + 10 * b2 - 12 * b3,
+        (s03 + s12) * 8,
+        b0 * 12 + b1 * 10 + b2 * 6 + b3 * 3,
+        d03 * 8 + d12 * 4,
+        b0 * 10 - b1 * 3 - b2 * 12 - b3 * 6,
+        (s03 - s12) * 8,
+        b0 * 6 - b1 * 12 + b2 * 3 + b3 * 10,
+        d03 * 4 - d12 * 8,
+        b0 * 3 - b1 * 6 + b2 * 10 - b3 * 12,
     ]
 }
 
-/// W = FORWARD X FORWARD^T.
+/// W = FORWARD X FORWARD^T, computed as (FORWARD X) FORWARD^T: the columns first, all eight
+/// at once with the rows as lanes, then the rows the same way after a transpose. Integer
+/// matrix products are exact and associative (|W| < 2^21), so the order changes nothing.
 pub fn forward8x8(x: &[i32; 64]) -> [i32; 64] {
-    let mut t = [0i32; 64];
-    for i in 0..8 {
-        let row = forward_1d(core::array::from_fn(|j| x[8 * i + j]));
-        t[8 * i..8 * i + 8].copy_from_slice(&row);
-    }
-    let mut w = [0i32; 64];
-    for j in 0..8 {
-        let col = forward_1d(core::array::from_fn(|i| t[8 * i + j]));
-        for i in 0..8 {
-            w[8 * i + j] = col[i];
-        }
-    }
-    w
+    let t = forward_1d(lanes::rows(x));
+    raster(transpose(forward_1d(transpose(t))))
 }
 
-/// One-dimensional inverse of 8-358..8-381 on (d0, ..., d7).
-#[inline]
-fn inverse_1d(d: [i32; 8]) -> [i32; 8] {
+/// One-dimensional inverse of 8-358..8-381 on (d0, ..., d7), on eight `Lanes`.
+#[inline(always)]
+fn inverse_1d<T: Elem>(d: [T; 8]) -> [T; 8] {
     let e0 = d[0] + d[4];
-    let e1 = -d[3] + d[5] - d[7] - (d[7] >> 1);
+    let e1 = d[5] - d[3] - d[7] - (d[7] >> 1);
     let e2 = d[0] - d[4];
     let e3 = d[1] + d[7] - d[3] - (d[3] >> 1);
     let e4 = (d[2] >> 1) - d[6];
-    let e5 = -d[1] + d[7] + d[5] + (d[5] >> 1);
+    let e5 = d[7] + d[5] + (d[5] >> 1) - d[1];
     let e6 = d[2] + (d[6] >> 1);
     let e7 = d[3] + d[5] + d[1] + (d[1] >> 1);
     let f0 = e0 + e6;
@@ -74,18 +68,10 @@ fn inverse_1d(d: [i32; 8]) -> [i32; 8] {
 }
 
 /// Residual r from scaled coefficients d: rows, then columns, then (m + 32) >> 6 (8-406).
+/// The row stage runs on the columns as lanes (one lane per row), the column stage on the
+/// rows as lanes (one lane per column): the normative order, eight rows or columns at once.
 pub fn inverse8x8(d: &[i32; 64]) -> [i32; 64] {
-    let mut g = [0i32; 64];
-    for i in 0..8 {
-        let row = inverse_1d(core::array::from_fn(|j| d[8 * i + j]));
-        g[8 * i..8 * i + 8].copy_from_slice(&row);
-    }
-    let mut r = [0i32; 64];
-    for j in 0..8 {
-        let m = inverse_1d(core::array::from_fn(|i| g[8 * i + j]));
-        for i in 0..8 {
-            r[8 * i + j] = (m[i] + 32) >> 6;
-        }
-    }
-    r
+    let g = transpose(inverse_1d(transpose(lanes::rows(d))));
+    let m = inverse_1d(g);
+    raster(m.map(|r| Lanes(r.0.map(|v| (v + 32) >> 6))))
 }

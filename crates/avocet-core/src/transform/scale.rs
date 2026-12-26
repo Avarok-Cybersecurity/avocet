@@ -99,16 +99,30 @@ pub const fn level_scale8(m: usize, pos: usize) -> i32 {
 /// 8.5.13.1 for a raster 8x8 block of levels.
 pub fn scale8x8(c: &[i32; 64], qp: u8) -> [i32; 64] {
     let (m, e) = (usize::from(qp % 6), i32::from(qp / 6));
-    let mut out = [0i32; 64];
-    for (pos, (o, &c)) in out.iter_mut().zip(c).enumerate() {
-        *o = if e >= 6 {
-            (c * level_scale8(m, pos)) << (e - 6)
-        } else {
-            (c * level_scale8(m, pos) + (1 << (5 - e))) >> (6 - e)
-        };
+    let ls = &LEVEL_SCALE8[m];
+    // One branch per block, not per coefficient, so that each arm vectorises.
+    if e >= 6 {
+        core::array::from_fn(|pos| (c[pos] * ls[pos]) << (e - 6))
+    } else {
+        let (round, shift) = (1 << (5 - e), 6 - e);
+        core::array::from_fn(|pos| (c[pos] * ls[pos] + round) >> shift)
+    }
+}
+
+/// `level_scale8` per qP % 6 and raster position.
+static LEVEL_SCALE8: [[i32; 64]; 6] = {
+    let mut out = [[0; 64]; 6];
+    let mut m = 0;
+    while m < 6 {
+        let mut pos = 0;
+        while pos < 64 {
+            out[m][pos] = level_scale8(m, pos);
+            pos += 1;
+        }
+        m += 1;
     }
     out
-}
+};
 
 /// LevelScale4x4(m, i, j) with the flat weight 16 (no scaling matrices).
 pub const fn level_scale(m: usize, pos: usize) -> i32 {

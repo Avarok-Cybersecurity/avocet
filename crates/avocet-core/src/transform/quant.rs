@@ -97,15 +97,23 @@ pub fn mf8(m: usize, pos: usize) -> i32 {
     MF8[m][pos]
 }
 
-fn quantise(w: i32, mf: i32, qbits: u32, max_level: i32) -> i32 {
-    quantise_dz(w, mf, qbits, max_level, DeadZone::Intra)
-}
-
-fn quantise_dz(w: i32, mf: i32, qbits: u32, max_level: i32, dz: DeadZone) -> i32 {
-    let f = (1i64 << qbits) / dz.divisor();
-    let mag = ((i64::from(w.unsigned_abs()) * i64::from(mf) + f) >> qbits) as i32;
-    let mag = mag.min(max_level);
-    if w < 0 { -mag } else { mag }
+/// The levels of `w` under one quantiser: `min((|W| x MF + f) >> qbits, max_level)` with W's
+/// sign, in u32 x u32 -> u64 products (one widening multiply per lane, which vectorises),
+/// with `f` = 2^qbits / 3 (intra) or / 6 (inter) computed once.
+#[inline(always)]
+fn levels_dz<const N: usize>(
+    w: &[i32; N],
+    mf: impl Fn(usize) -> u32,
+    qbits: u32,
+    max_level: i32,
+    dz: DeadZone,
+) -> [i32; N] {
+    let f = (1u64 << qbits) / dz.divisor() as u64;
+    core::array::from_fn(|pos| {
+        let mag = (((u64::from(w[pos].unsigned_abs()) * u64::from(mf(pos)) + f) >> qbits) as i64)
+            .min(i64::from(max_level)) as i32;
+        if w[pos] < 0 { -mag } else { mag }
+    })
 }
 
 /// Quantises a forward-transformed 4x4 block (raster order). `max_level` is the largest
@@ -117,23 +125,18 @@ pub fn quant4x4(w: &[i32; 16], qp: u8, max_level: i32) -> [i32; 16] {
 /// Quantises a forward-transformed 8x8 block (raster order).
 pub fn quant8x8(w: &[i32; 64], qp: u8, max_level: i32) -> [i32; 64] {
     let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
-    let mut out = [0i32; 64];
-    for ((o, &w), &mf) in out.iter_mut().zip(w).zip(&MF8[m]) {
-        *o = quantise(w, mf, qbits, max_level);
-    }
-    out
+    levels_dz(w, |pos| MF8[m][pos] as u32, qbits, max_level, DeadZone::Intra)
 }
 
 /// Quantises the forward luma DC transform (`hadamard::forward_luma_dc`).
 pub fn quant_luma_dc(wd: &[i32; 16], qp: u8, max_level: i32) -> [i32; 16] {
     let (m, qbits) = (usize::from(qp % 6), 16 + u32::from(qp / 6));
-    wd.map(|w| quantise(w, MF[m][0], qbits, max_level))
+    levels_dz(wd, |_| MF[m][0] as u32, qbits, max_level, DeadZone::Intra)
 }
 
 /// Quantises the 2x2 chroma DC transform (`hadamard::chroma_dc` of the block DCs).
 pub fn quant_chroma_dc(wd: &[i32; 4], qp: u8, max_level: i32) -> [i32; 4] {
-    let (m, qbits) = (usize::from(qp % 6), 16 + u32::from(qp / 6));
-    wd.map(|w| quantise(w, MF[m][0], qbits, max_level))
+    quant_chroma_dc_dz(wd, qp, max_level, DeadZone::Intra)
 }
 
 /// `quant4x4` with the rounding offset of `dz`. The wasm32 simd128 build quantises in u32
@@ -210,7 +213,7 @@ fn quant4_levels(w: &[i32; 16], q: &avocet_simd::Quant4) -> [i32; 16] {
 /// `quant4x4_dz` in plain Rust: every target but wasm32 with simd128, and the reference.
 pub fn quant4x4_dz_portable(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 16] {
     let (mf, f, qbits) = quant4x4_params(qp, dz);
-    // u32 x u32 -> u64 products (one widening multiply per lane), as `quantise_dz` computes.
+    // u32 x u32 -> u64 products (one widening multiply per lane), as `levels_dz` computes.
     let cap = max_level as u64;
     core::array::from_fn(|pos| {
         let mag = ((u64::from(w[pos].unsigned_abs()) * u64::from(mf[pos]) + f) >> qbits).min(cap) as i32;
@@ -221,7 +224,7 @@ pub fn quant4x4_dz_portable(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone)
 /// `quant_chroma_dc` with the rounding offset of `dz`.
 pub fn quant_chroma_dc_dz(wd: &[i32; 4], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 4] {
     let (m, qbits) = (usize::from(qp % 6), 16 + u32::from(qp / 6));
-    wd.map(|w| quantise_dz(w, MF[m][0], qbits, max_level, dz))
+    levels_dz(wd, |_| MF[m][0] as u32, qbits, max_level, dz)
 }
 
 /// The smallest |W00| of a 4x4 block that `quant4x4_dz` turns into a non-zero DC level.
