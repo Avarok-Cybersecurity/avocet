@@ -19,6 +19,8 @@ const WDC: i32 = 255 * 16 * 16 * 16 / 2;
 fn coef(range: i32) -> impl Strategy<Value = i32> {
     prop_oneof![
         -range..=range,
+        // Most coefficients of a real block: a uniform draw over the range never gives them.
+        -256..=256,
         -(1 << 30)..=(1 << 30),
         Just(range),
         Just(-range),
@@ -34,11 +36,13 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
     #[test]
-    fn quant8x8_is_its_definition(w in prop::collection::vec(coef(W8), 64), qp in 0u8..=51, cap in max_level()) {
+    fn quant8x8_is_its_definition(w in prop::collection::vec(coef(W8), 64), qp in 0u8..=51, cap in max_level(), inter in any::<bool>()) {
         let w: [i32; 64] = w.try_into().expect("64");
         let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
-        let want: [i32; 64] = core::array::from_fn(|p| by_definition(w[p], i64::from(quant::mf8(m, p)), qbits, cap, 3));
-        prop_assert_eq!(quant::quant8x8(&w, qp, cap), want);
+        let (dz, divisor) = if inter { (DeadZone::Inter, 6) } else { (DeadZone::Intra, 3) };
+        let level = |p: usize, divisor| by_definition(w[p], i64::from(quant::mf8(m, p)), qbits, cap, divisor);
+        prop_assert_eq!(quant::quant8x8_dz(&w, qp, cap, dz), core::array::from_fn(|p| level(p, divisor)));
+        prop_assert_eq!(quant::quant8x8(&w, qp, cap), core::array::from_fn(|p| level(p, 3)));
     }
 
     #[test]
