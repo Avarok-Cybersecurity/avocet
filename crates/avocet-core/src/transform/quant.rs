@@ -53,7 +53,7 @@ impl DeadZone {
     pub(super) const fn divisor(self) -> i64 {
         match self {
             DeadZone::Intra => 3,
-            DeadZone::Inter => 6,
+            DeadZone::Inter => 7,
         }
     }
 }
