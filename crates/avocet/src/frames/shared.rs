@@ -18,6 +18,7 @@ use crate::pool::progress::{Aborted, Progress, Then};
 use avocet_core::analysis::MbRecord;
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
 use avocet_core::inter::interp::half_planes_band_with;
+use avocet_core::kernels::Kernels;
 use std::ops::Range;
 use std::sync::{Arc, RwLock};
 
@@ -102,11 +103,12 @@ pub(crate) struct Publisher {
     done: bool,
     /// The half-sample bands' intermediate rows, kept from band to band.
     scratch: Vec<i16>,
+    kernels: Kernels,
 }
 
 impl Publisher {
     /// `col`: whether B pictures will read the picture's co-located motion.
-    pub(crate) fn new(shared: Arc<SharedRef>, col: bool) -> Publisher {
+    pub(crate) fn new(shared: Arc<SharedRef>, col: bool, kernels: Kernels) -> Publisher {
         let mut pic = shared.pic.write().expect("reference lock");
         (pic.frame_num, pic.id, pic.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
         pic.col.clear();
@@ -119,6 +121,7 @@ impl Publisher {
             col,
             done: false,
             scratch: Vec::new(),
+            kernels,
         }
     }
 
@@ -185,6 +188,7 @@ impl Publisher {
                 &mut hc.data_mut()[band],
             ),
             &mut self.scratch,
+            &self.kernels,
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
     }

@@ -41,6 +41,17 @@ fn every_kernel_refuses_a_short_buffer() {
         refuses(&format!("{name} chroma_mc"), || {
             (k.chroma_mc)(&mut dst, 16, &src, 16, 8, 8, 3, 5)
         });
+        let line = [0u8; 80];
+        for at in 0..5 {
+            // One of h, c, the sums, the first and the last row a sample short.
+            let n = |i: usize| if i == at { 79 } else { 80 };
+            let (mut h, mut v, mut c, mut mid) = (vec![0; n(0)], vec![0; 80], vec![0; n(1)], vec![0; n(2)]);
+            let mut rows = [&line[..]; 6];
+            (rows[0], rows[5]) = (&line[..n(3)], &line[..n(4)]);
+            refuses(&format!("{name} half_row {at}"), || {
+                (k.half_row)(&mut h, &mut v, &mut c, &mut mid, rows)
+            });
+        }
         let mut dst = vec![0u8; 16 * 3 + 3];
         refuses(&format!("{name} idct4x4_add"), || {
             (k.idct4x4_add)(&mut dst, 16, &full, 16, &[0; 16])

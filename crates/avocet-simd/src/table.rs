@@ -68,6 +68,12 @@ pub type Avg2Fn = fn(&mut [u8], usize, &[u8], usize, &[u8], usize, usize, usize)
 /// + 32) >> 6`: `(dst, stride_dst, src, stride_src, w, h, x_frac, y_frac)`, `src` at the
 /// top-left integer sample, `w` 8 or 4, fractions 0..8. Reads (w + 1) x (h + 1) samples.
 pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
+/// One row of the three half-sample planes (8.4.2.2.1), from rows -2..=3 of the full samples
+/// around it: `(h, v, c, mid, rows)`, every slice `n >= 37` long. `mid` receives the row's
+/// vertical 6-tap sums (h1, 8-242) and `v` those rounded and clipped; `h` (b) and `c` (j, the
+/// horizontal 6 taps over `mid`, 8-247) are written for the columns whose six taps lie inside
+/// the row, 2..n - 3; the caller writes the other five.
+pub type HalfRowFn = fn(&mut [u8], &mut [u8], &mut [u8], &mut [i16], [&[u8]; 6]);
 
 /// Decoder-side reconstruction of a 4x4 block (8.5.12.2, 8-354, 8-299): the inverse core
 /// transform of the scaled coefficients `d` (raster), `(r + 32) >> 6`, plus the prediction,
@@ -110,6 +116,7 @@ pub struct Table {
     pub quant_chroma: Option<QuantChromaFn>,
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
+    pub half_row: Option<HalfRowFn>,
     pub idct4x4_add: Option<IdctAddFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
@@ -124,10 +131,14 @@ impl Isa {
             IsaKind::Portable => Table::default(),
             #[cfg(target_arch = "aarch64")]
             IsaKind::Neon => crate::neon::table(),
+            #[cfg(target_arch = "aarch64")]
+            IsaKind::NeonDot => crate::neon::dot_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Sse41 => crate::x86::sse41_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Avx2 => crate::x86::avx2_table(),
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx512 => crate::x86::avx512_table(),
         }
     }
 }

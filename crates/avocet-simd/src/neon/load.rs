@@ -173,3 +173,67 @@ impl<'a> BlockMut<'a> {
         unsafe { core::ptr::copy_nonoverlapping(w.as_ptr(), at, 4) };
     }
 }
+
+/// Six runs of `n` elements read at one common offset: checked once, a group of loads then
+/// checks only the offset.
+#[derive(Clone, Copy, Debug)]
+pub struct Six<'a, T> {
+    p: [&'a [T]; 6],
+    n: usize,
+}
+
+impl<'a, T> Six<'a, T> {
+    #[inline(always)]
+    pub fn new(p: [&'a [T]; 6], n: usize) -> Six<'a, T> {
+        Six {
+            p: p.map(|s| &s[..n]),
+            n,
+        }
+    }
+
+    /// The six runs that start 0..=5 elements into `line`: a 6-tap filter's operands.
+    #[inline(always)]
+    pub fn shifted(line: &'a [T]) -> Six<'a, T> {
+        let n = line.len() - 5;
+        Six {
+            p: core::array::from_fn(|k| &line[k..k + n]),
+            n,
+        }
+    }
+}
+
+impl Six<'_, u8> {
+    /// The 16 bytes from offset `x` of each run.
+    #[inline(always)]
+    pub fn q8(&self, x: usize) -> [uint8x16_t; 6] {
+        assert!(x <= self.n && self.n - x >= 16, "16 bytes at {x} of {}", self.n);
+        // SAFETY: each pointer starts 16 readable bytes (the slice before it).
+        self.p.map(|p| unsafe { vld1q_u8(p[x..x + 16].as_ptr()) })
+    }
+}
+
+impl Six<'_, i16> {
+    /// The 8 values from offset `x` of each run.
+    #[inline(always)]
+    pub fn q16(&self, x: usize) -> [int16x8_t; 6] {
+        assert!(x <= self.n && self.n - x >= 8, "8 values at {x} of {}", self.n);
+        // SAFETY: each pointer starts 8 readable values (the slice before it).
+        self.p.map(|p| unsafe { vld1q_s16(p[x..x + 8].as_ptr()) })
+    }
+}
+
+/// Stores 16 bytes at `out[x..]`.
+#[inline(always)]
+pub fn put_q8(out: &mut [u8], x: usize, v: uint8x16_t) {
+    let to = &mut out[x..x + 16];
+    // SAFETY: `to` is 16 writable bytes.
+    unsafe { vst1q_u8(to.as_mut_ptr(), v) };
+}
+
+/// Stores 8 values at `out[x..]`.
+#[inline(always)]
+pub fn put_q16(out: &mut [i16], x: usize, v: int16x8_t) {
+    let to = &mut out[x..x + 8];
+    // SAFETY: `to` is 8 writable values.
+    unsafe { vst1q_s16(to.as_mut_ptr(), v) };
+}

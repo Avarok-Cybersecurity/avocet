@@ -87,9 +87,9 @@ impl Schedule for Pool {
         coded.into_iter().map(|(_, c)| c).collect()
     }
 
-    /// Bands on threads, each with its own intermediate rows; `_scratch` is not used.
-    fn half_planes(&mut self, r: &mut RefPicture, _scratch: &mut Vec<i16>) {
-        halfpel::run(r, self.threads);
+    /// Bands on threads, each with its own intermediate row; `_scratch` is not used.
+    fn half_planes(&mut self, r: &mut RefPicture, _scratch: &mut Vec<i16>, k: &Kernels) {
+        halfpel::run(r, self.threads, k);
     }
 
     fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
