@@ -22,12 +22,30 @@ pub struct LowRes {
     w: usize,
     h: usize,
     px: Vec<u8>,
-    histogram: [u32; 32],
+    /// Absent where nothing reads an inter cost (`ratecontrol::reads_inter_costs`), so no
+    /// scene-cut test compares histograms.
+    histogram: Option<[u32; 32]>,
+}
+
+/// The 32-level histogram of the samples: four interleaved partial histograms, so that runs
+/// of equal samples do not wait on one counter, summed at the end.
+fn histogram_of(px: &[u8]) -> [u32; 32] {
+    let mut part = [[0u32; 32]; 4];
+    let (quads, rest) = px.as_chunks::<4>();
+    for q in quads {
+        for (h, &v) in part.iter_mut().zip(q) {
+            h[usize::from(v >> 3)] += 1;
+        }
+    }
+    for &v in rest {
+        part[0][usize::from(v >> 3)] += 1;
+    }
+    core::array::from_fn(|i| part.iter().map(|h| h[i]).sum())
 }
 
 impl LowRes {
-    /// From the (macroblock-padded) source luma.
-    pub fn new(luma: &Plane) -> LowRes {
+    /// From the (macroblock-padded) source luma, with its histogram if `histogram`.
+    pub fn new(luma: &Plane, histogram: bool) -> LowRes {
         let (w, h) = (luma.width() / 2, luma.height() / 2);
         let mut px = vec![0u8; w * h];
         for (y, out) in px.chunks_exact_mut(w).enumerate() {
@@ -38,30 +56,15 @@ impl LowRes {
                 *o = ((s + 2) >> 2) as u8;
             }
         }
-        // Four interleaved partial histograms, so that runs of equal samples do not wait on
-        // one counter, summed at the end.
-        let mut part = [[0u32; 32]; 4];
-        let (quads, rest) = px.as_chunks::<4>();
-        for q in quads {
-            for (h, &v) in part.iter_mut().zip(q) {
-                h[usize::from(v >> 3)] += 1;
-            }
-        }
-        for &v in rest {
-            part[0][usize::from(v >> 3)] += 1;
-        }
-        let histogram: [u32; 32] = core::array::from_fn(|i| part.iter().map(|h| h[i]).sum());
+        let histogram = histogram.then(|| histogram_of(&px));
         LowRes { w, h, px, histogram }
     }
 
     /// Total variation distance between the two luma histograms, in thousandths.
     fn histogram_change(&self, prev: &LowRes) -> u16 {
-        let l1: u64 = self
-            .histogram
-            .iter()
-            .zip(&prev.histogram)
-            .map(|(a, b)| u64::from(a.abs_diff(*b)))
-            .sum();
+        let with = "the costs of a frame that reads inter costs keep histograms";
+        let (cur, prev_h) = (self.histogram.expect(with), prev.histogram.expect(with));
+        let l1: u64 = cur.iter().zip(&prev_h).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
         (500 * l1 / self.px.len() as u64) as u16
     }
 

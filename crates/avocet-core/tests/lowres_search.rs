@@ -129,7 +129,7 @@ proptest! {
         let (w, h) = (96, 64);
         let prev_p = plane(w, h, seed, 0, 0);
         let cur_p = if fresh { plane(w, h, seed ^ 0x5bd1_e995, 0, lift) } else { plane(w, h, seed, dx, lift) };
-        let (cur, prev) = (LowRes::new(&cur_p), LowRes::new(&prev_p));
+        let (cur, prev) = (LowRes::new(&cur_p, true), LowRes::new(&prev_p, true));
         let (hc, hp) = (half(&cur_p), half(&prev_p));
         for isa in Isa::available() {
             let k = Kernels::new(isa);
