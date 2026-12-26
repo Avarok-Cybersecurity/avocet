@@ -2,7 +2,7 @@
 //! to code, otherwise the cheapest of the searched partitionings and Intra, then the residual.
 
 use super::cost::{I16X16_MB_BITS, lambda};
-use super::decide::{AnalysisParams, analyse_mb_with};
+use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
 use super::decision::{InterPred, LumaMode, MbHead};
 use super::inter_code;
 use super::luma16;
@@ -137,12 +137,13 @@ fn skip_pred(mv: Mv) -> InterPred {
 }
 
 /// Names `out`'s macroblock, whose map is in place: an inter one has no chroma mode.
-pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, out: &mut MbState) {
+pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, inter_8x8: bool, out: &mut MbState) {
     out.head = MbHead {
         luma_mode,
         chroma_mode: 0,
         qp,
         map,
+        inter_8x8,
     };
 }
 
@@ -182,7 +183,7 @@ pub fn analyse_p_mb(
             predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut out.recon);
             held = Held::All;
             if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
-                return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
+                return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), false, out);
             }
         }
     }
@@ -231,10 +232,11 @@ pub fn analyse_p_mb(
     if held != Held::All {
         predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &p, k, &mut out.recon);
     }
-    inter_code::code(src, qp, qpc, ap, out);
-    let map = out.head.map;
+    let mode = LumaMode::Inter(p);
+    inter_code::code(src, qp, qpc, ap, inter_transform(&mode, src, qp, ap, out), out);
+    let (map, t8) = (out.head.map, out.head.inter_8x8);
     if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && map.is_empty() {
-        return head(LumaMode::PSkip { mv: skip }, qp, map, out);
+        return head(LumaMode::PSkip { mv: skip }, qp, map, t8, out);
     }
-    head(LumaMode::Inter(p), qp, map, out);
+    head(mode, qp, map, t8, out);
 }

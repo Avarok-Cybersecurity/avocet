@@ -124,8 +124,13 @@ pub fn quant4x4(w: &[i32; 16], qp: u8, max_level: i32) -> [i32; 16] {
 
 /// Quantises a forward-transformed 8x8 block (raster order).
 pub fn quant8x8(w: &[i32; 64], qp: u8, max_level: i32) -> [i32; 64] {
+    quant8x8_dz(w, qp, max_level, DeadZone::Intra)
+}
+
+/// `quant8x8` with the rounding offset of `dz`.
+pub fn quant8x8_dz(w: &[i32; 64], qp: u8, max_level: i32, dz: DeadZone) -> [i32; 64] {
     let (m, qbits) = (usize::from(qp % 6), 20 + u32::from(qp / 6));
-    levels_dz(w, |pos| MF8[m][pos] as u32, qbits, max_level, DeadZone::Intra)
+    levels_dz(w, |pos| MF8[m][pos] as u32, qbits, max_level, dz)
 }
 
 /// Quantises the forward luma DC transform (`hadamard::forward_luma_dc`).

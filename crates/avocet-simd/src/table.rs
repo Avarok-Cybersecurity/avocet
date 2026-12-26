@@ -13,6 +13,9 @@ pub type Sad4Fn = fn(&[u8], usize, [&[u8]; 4], usize, usize) -> [u32; 4];
 pub type SatdFn = fn(&[u8], usize, &[u8], usize, usize, usize) -> u32;
 /// SATD of one 4x4 block given source and prediction in raster order.
 pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
+/// `(s, v, taps)`: for each of the nine Intra_4x4 modes, the 4x4 SATD of `s` against the
+/// prediction whose sample n is `v[taps[mode][n]]` (every index below 48).
+pub type Intra4x4SatdFn = fn(&[u8; 16], &[u8; 48], &[[u8; 16]; 9]) -> [u32; 9];
 
 /// The quantiser of a 4x4 block: MF per raster position (at most 0xFFFF), the rounding
 /// offset `f` (below 2^31), the shift and the largest magnitude. A level is
@@ -74,6 +77,13 @@ pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
 /// horizontal 6 taps over `mid`, 8-247) are written for the columns whose six taps lie inside
 /// the row, 2..n - 3; the caller writes the other five.
 pub type HalfRowFn = fn(&mut [u8], &mut [u8], &mut [u8], &mut [i16], [&[u8]; 6]);
+/// The 2x2 box average `(a + b + c + d + 2) >> 2`, a picture at half the resolution:
+/// `(dst, stride_dst, src, stride_src, w, h)`. Output (x, y) averages the samples at columns
+/// 2x and 2x + 1 of rows 2y and 2y + 1 of `src`; `w` at least `HALVE_MIN_WIDTH`, any `h`, and
+/// a call of one row (`h` 1) gives what a call of many gives. Reads 2h rows of 2w samples.
+pub type HalveFn = fn(&mut [u8], usize, &[u8], usize, usize, usize);
+/// The narrowest row a native `HalveFn` takes: one 16-wide vector step.
+pub const HALVE_MIN_WIDTH: usize = 16;
 
 /// Decoder-side reconstruction of a 4x4 block (8.5.12.2, 8-354, 8-299): the inverse core
 /// transform of the scaled coefficients `d` (raster), `(r + 32) >> 6`, plus the prediction,
@@ -111,12 +121,14 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub intra4x4_satd: Option<Intra4x4SatdFn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
     pub quant_luma: Option<QuantLumaFn>,
     pub quant_chroma: Option<QuantChromaFn>,
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
     pub half_row: Option<HalfRowFn>,
+    pub halve: Option<HalveFn>,
     pub idct4x4_add: Option<IdctAddFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
@@ -131,10 +143,14 @@ impl Isa {
             IsaKind::Portable => Table::default(),
             #[cfg(target_arch = "aarch64")]
             IsaKind::Neon => crate::neon::table(),
+            #[cfg(target_arch = "aarch64")]
+            IsaKind::NeonDot => crate::neon::dot_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Sse41 => crate::x86::sse41_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Avx2 => crate::x86::avx2_table(),
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx512 => crate::x86::avx512_table(),
         }
     }
 }

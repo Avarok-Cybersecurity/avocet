@@ -1,7 +1,7 @@
 // The parity cases: frames for the module, and the frames and --input-csp that make the
 // native CLI write the stream the module must reproduce byte for byte.
 
-import { clip, i420ToNv12, rgbaToBgra, syntheticI420, syntheticRgba } from "./media.mjs";
+import { clip, i420ToNv12, rgbaToBgra, roundingI420, syntheticI420, syntheticRgba } from "./media.mjs";
 
 export const CLIP = "fourpeople_720p60_300f.y4m";
 const CLIP_FRAMES = 3;
@@ -41,6 +41,10 @@ export function parityCases() {
   const gop = { width: 64, height: 48, fps: [25, 1], input: "i420", annexb: true, frames: moving, cliCsp: "i420", cliFrames: moving, keyint: 4 };
   cases.push({ name: "64x48 keyint 4 ABR 300", ...gop, preset: "ultrafast", rate: { bitrateKbps: 300 } });
   cases.push({ name: "64x48 keyint 4 CRF 30 medium (CABAC)", ...gop, preset: "medium", rate: { crf: 30 } });
+  // The lookahead's half-resolution samples reach the stream only through the QP; 40 of them
+  // a row, two vector steps and a rest.
+  const dither = [roundingI420(80, 48)];
+  cases.push({ name: "80x48 half-resolution rounding CRF 23", width: 80, height: 48, fps: [25, 1], preset: "ultrafast", rate: { crf: 23 }, input: "i420", annexb: true, frames: dither, cliCsp: "i420", cliFrames: dither });
   // The optional tunings, against the CLI's --tune, --aq-mode and --aq-strength.
   cases.push({ name: "64x48 keyint 4 CRF 30 medium tune psnr", ...gop, preset: "medium", rate: { crf: 30 }, tuning: { tune: "psnr" } });
   cases.push({ name: "64x48 keyint 4 CRF 30 medium aqMode 0", ...gop, preset: "medium", rate: { crf: 30 }, tuning: { aqMode: 0 } });

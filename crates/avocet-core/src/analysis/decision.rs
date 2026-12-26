@@ -1,8 +1,10 @@
 //! What the analysis decides about one macroblock: type, modes and motion (`LumaMode`), and
 //! `MbHead`, everything the macroblock syntax (7.3.5) needs but the level values.
 
+use super::decide::AnalysisParams;
 use super::state::LevelMap;
 use crate::inter::{BiMotion, Mv, Partition};
+use crate::syntax::sps::DIRECT_8X8_INFERENCE;
 
 /// The list-0 prediction of an inter macroblock: per partition (mbPartIdx) the reference
 /// index, the vector and the coded vector difference mvd_l0 (vector minus prediction).
@@ -61,6 +63,31 @@ pub enum LumaMode {
     BInter(BPred),
 }
 
+/// The luma transform of a macroblock that may choose it (transform_size_8x8_flag).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransformSize {
+    T4x4,
+    T8x8,
+}
+
+impl TransformSize {
+    /// Whether an inter macroblock of mode `mode` may use the 8x8 transform: only where
+    /// macroblock_layer() can say so (7.3.5), so with transform_8x8_mode_flag 1, no partition
+    /// under 8x8, and direct motion only with direct_8x8_inference_flag 1; and never under
+    /// transform bypass, whose path codes 4x4 blocks.
+    pub fn may_be_8x8(mode: &LumaMode, ap: &AnalysisParams) -> bool {
+        let shape = match mode {
+            LumaMode::Inter(p) => match p.part {
+                Partition::P16x16 | Partition::P16x8 | Partition::P8x16 | Partition::P8x8 => true,
+            },
+            LumaMode::BInter(_) => true,
+            LumaMode::BDirect { .. } => DIRECT_8X8_INFERENCE,
+            LumaMode::PSkip { .. } | LumaMode::I16x16 { .. } | LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. } => false,
+        };
+        shape && ap.transform_8x8_mode && !ap.transform_bypass
+    }
+}
+
 /// Everything the macroblock syntax (7.3.5) needs of a macroblock but its level values:
 /// type, modes, motion, QP, and which levels are not zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +96,8 @@ pub struct MbHead {
     pub chroma_mode: u8,
     pub qp: u8,
     pub map: LevelMap,
+    /// An inter macroblock whose luma levels are of the 8x8 transform; false without any.
+    pub inter_8x8: bool,
 }
 
 impl MbHead {
@@ -79,6 +108,7 @@ impl MbHead {
             chroma_mode,
             qp,
             map: LevelMap::default(),
+            inter_8x8: false,
         }
     }
 
@@ -103,7 +133,7 @@ impl MbHead {
 
     /// transform_size_8x8_flag.
     pub fn transform_8x8(&self) -> bool {
-        matches!(self.luma_mode, LumaMode::I8x8 { .. })
+        matches!(self.luma_mode, LumaMode::I8x8 { .. }) || self.inter_8x8
     }
 
     /// CodedBlockPatternLuma (`LevelMap::cbp_luma`).

@@ -41,6 +41,10 @@ fn exact_sad_and_satd() {
             core::array::from_fn(|i| (i * 91) as u8),
         );
         assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name} satd4x4");
+        let v: [u8; 48] = core::array::from_fn(|i| (i * 53) as u8);
+        let taps: [[u8; 16]; 9] = core::array::from_fn(|m| core::array::from_fn(|n| ((m * 7 + n * 3) % 48) as u8));
+        let want = taps.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)])));
+        assert_eq!(k.intra4x4_satd(&s, &v, &taps), want, "{name} intra4x4_satd");
     }
 }
 
@@ -111,6 +115,25 @@ fn exact_half_row() {
         };
         for (name, k) in every_isa() {
             assert_eq!(run(k.half_row), run(r.half_row), "{name} {n}");
+        }
+    }
+}
+
+/// Rows of every kind the native forms take: one 16-wide step, a step and one, one short of
+/// a 32-wide step, one such step, a step and one, and more.
+#[test]
+fn exact_halve() {
+    let r = reference();
+    for (w, h) in [(16, 3), (17, 2), (31, 1), (32, 2), (33, 3), (40, 1)] {
+        let (ss, ds) = (2 * w + 1, w + 2);
+        let src = exact(2 * w, ss, 2 * h, 11);
+        let run = |f: avocet_simd::HalveFn| {
+            let mut dst = vec![7; (h - 1) * ds + w];
+            f(&mut dst, ds, &src, ss, w, h);
+            dst
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.halve), run(r.halve), "{name} {w}x{h}");
         }
     }
 }

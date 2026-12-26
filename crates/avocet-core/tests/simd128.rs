@@ -6,6 +6,7 @@
 #![cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 
 use avocet_core::analysis::cost::satd4x4;
+use avocet_core::kernels::halve::halve_portable;
 use avocet_core::kernels::sad::sad_portable;
 use avocet_core::kernels::satd::satd_portable;
 use avocet_core::kernels::simd128;
@@ -58,5 +59,14 @@ proptest! {
             None => prop_assert!(w.iter().any(|v| v.unsigned_abs() > simd128::QUANT_U32_LIMIT)),
         }
         prop_assert!(simd128::quant4x4(&w, qp, max, dz).is_some() || w.iter().any(|v| v.unsigned_abs() > 9180));
+    }
+
+    /// Every width from 1 past two 16-wide steps (the rest of a row is the portable loop).
+    #[test]
+    fn halve_equals_the_portable_kernel(src in samples(10 * 162), w in 1usize..=80, h in 1usize..=5) {
+        let (mut got, mut want) = (vec![7u8; h * w], vec![7u8; h * w]);
+        simd128::halve(&mut got, w, &src, 2 * w + 1, w, h);
+        halve_portable(&mut want, w, &src, 2 * w + 1, w, h);
+        prop_assert_eq!(got, want);
     }
 }
