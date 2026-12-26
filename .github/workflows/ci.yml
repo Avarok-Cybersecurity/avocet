@@ -136,6 +136,7 @@ jobs:
           done
           if [ "$native" = 1 ]; then
             echo "AVX-512 (x86-64-v4) present: tests run natively"
+            echo "AVX512_SCOPE=--workspace" >> "$GITHUB_ENV"
           else
             echo "No AVX-512 on this runner: tests run under the emulator"
             curl -sSfL --retry 3 -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
@@ -144,13 +145,16 @@ jobs:
             tar xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
             sudo sysctl -w kernel.yama.ptrace_scope=0
             echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/sde/sde64 -spr --" >> "$GITHUB_ENV"
+            # Not the crates whose tests start other processes (the CLI, FFmpeg): those run
+            # outside the emulator. The encoder's own tests run every kernel.
+            echo "AVX512_SCOPE=-p avocet-simd -p avocet-core -p avocet" >> "$GITHUB_ENV"
           fi
 
       # AVOCET_SIMD=avx512 makes every test that builds its kernels from the environment use
       # the AVX-512 table (an error, failing the test, if the tier were not detected); the
       # kernel tests compare every available tier with the portable kernels.
       - name: test (AVX-512)
-        run: cargo test --workspace --locked -- --test-threads 4
+        run: cargo test $AVX512_SCOPE --locked -- --test-threads 4
 
   miri:
     name: miri (kernels, portable and x86 SIMD)
