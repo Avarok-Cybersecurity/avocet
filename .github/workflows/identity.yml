@@ -1,10 +1,12 @@
 name: identity
 
-# The identity gate of a stream-identical change (bench/ci/identity.sh): the base's bench
-# driver with the portable kernels is the reference, and the head's driver must give the same
-# stream in every cell of bench/wp9-identity.sh, at 1, 2, 4, 8 and 16 threads, with the
-# portable kernels and with every kernel table the runner can run. A change that alters the
-# stream fails it by design and is judged by bench.yml / bench-ab.yml instead.
+# The identity gate of a change (bench/ci/identity.sh): the driver of the change's merge base
+# with the portable kernels is the reference, and the head's driver must give the same stream
+# in every cell of bench/wp9-identity.sh, at 1, 2, 4, 8 and 16 threads, with the portable
+# kernels and with every kernel table the runner can run. A change may alter the streams of
+# some presets only by adding a declaration under stream-changes/ that names a green
+# quality-gate run of its codec sources (bench/ci/declared-changes.sh, stream-changes/README.md);
+# those presets must then give one stream per cell and differ from the base.
 
 on:
   pull_request:
@@ -14,12 +16,15 @@ on:
       - "bench/wp9-identity.sh"
       - "bench/ci/identity.sh"
       - ".github/workflows/identity.yml"
+      - "bench/ci/identity-compare.sh"
+      - "bench/ci/declared-changes.sh"
+      - "stream-changes/**"
       - "Cargo.lock"
       - "rust-toolchain.toml"
   workflow_dispatch:
     inputs:
       base:
-        description: "Reference ref (branch, tag or SHA)"
+        description: "Reference ref (branch, tag or SHA); the gate compares against its merge base with head"
         required: true
         default: main
       head:
@@ -28,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the quality-gate runs that declarations name
 
 concurrency:
   group: identity-${{ github.ref }}-${{ inputs.head }}
@@ -48,19 +54,33 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The merge base, so that what landed on the base branch meanwhile is not this change's.
       - name: Refs
         id: refs
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base }}
-          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || inputs.head }}
         run: |
-          echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          echo "head=$HEAD" >> "$GITHUB_OUTPUT"
+          base=$(git rev-parse --verify "$BASE^{commit}" 2>/dev/null || git rev-parse --verify "origin/$BASE^{commit}")
+          head=$(git rev-parse HEAD)
+          mb=$(git merge-base "$base" "$head")
+          echo "merge base $mb (base $base, head $head)"
+          echo "base=$mb" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.refs.outputs.head }}
-          persist-credentials: false
+      - name: Declared stream changes
+        id: declared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          presets=$(bench/ci/declared-changes.sh "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.head }}")
+          echo "declared: ${presets:-none}"
+          echo "presets=$presets" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,6 +147,7 @@ jobs:
       - name: Identity, head against base
         env:
           TABLES: ${{ steps.tables.outputs.tables }}
+          DECLARED: ${{ steps.declared.outputs.presets }}
         run: |
           # shellcheck disable=SC2086
           bench/ci/identity.sh base/bench/drivers/avocet/target/release/avocet-bench-driver \
