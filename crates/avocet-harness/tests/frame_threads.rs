@@ -96,6 +96,36 @@ fn frame_threads_keep_the_stream_at_the_reach() {
     }
 }
 
+/// P pictures with two and three references list the same references in different orders
+/// from picture to picture ([a, b], then [b, a]); a picture that took its references' locks in
+/// list order deadlocked with a publisher. Fails rather than hangs.
+#[test]
+fn frame_threads_lock_references_in_one_order() {
+    use avocet_harness::pattern::{Pattern, render};
+    let (w, h) = (1280u32, 720u32);
+    let frames: Vec<Vec<u8>> = (0..8)
+        .map(|t| render([Pattern::Gradient, Pattern::Noise { seed: 3 }][t as usize % 2], w, h, t))
+        .collect();
+    for (refs, bframes) in [(2, 0), (3, 2)] {
+        let mut s = settings(Preset::Ultrafast, Rate::Cqp, Fps { num: 25, den: 1 });
+        (s.refs, s.bframes) = (Some(refs), Some(bframes));
+        let (frames, done) = (frames.clone(), std::sync::mpsc::channel());
+        let what = format!("refs {refs}, bframes {bframes}");
+        std::thread::spawn(move || {
+            for _ in 0..3 {
+                assert_invariant(&what, &s, (w, h), &frames, None);
+            }
+            done.0.send(()).expect("test waits");
+        });
+        // Seconds of work; a deadlock never answers.
+        let waited = done.1.recv_timeout(std::time::Duration::from_secs(120));
+        assert!(
+            waited.is_ok(),
+            "refs {refs}, bframes {bframes}: frame threads deadlocked (or failed)"
+        );
+    }
+}
+
 /// zerolatency keeps `encode` returning its own frame on several threads (frame threads
 /// would hold frames back; with zerolatency the threads work inside each picture instead).
 #[test]

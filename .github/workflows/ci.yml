@@ -60,12 +60,26 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # Every kernel table this runner can build: the best one forced (AVX2 on ubuntu, NEON
-      # on macOS), SSE4.1 alone on ubuntu, and the portable kernels with SIMD off.
+      # Every kernel table this runner can build: the best one forced (AVX-512 or AVX2 on
+      # ubuntu, depending on the runner's CPU; NEON with dot product on macOS), the AVX2 base
+      # and SSE4.1 on ubuntu, plain NEON on macOS, and the portable kernels with SIMD off.
+      # AVX-512 on a runner without it: the avx512 job.
       - name: test (SIMD forced)
         run: cargo test --workspace --locked -- --test-threads 4
         env:
           AVOCET_SIMD: force
+
+      - name: test (AVX2)
+        if: runner.os == 'Linux'
+        run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_SIMD: avx2
+
+      - name: test (NEON without dot product)
+        if: runner.os == 'macOS'
+        run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_SIMD: neon
 
       - name: test (SSE4.1)
         if: runner.os == 'Linux'
@@ -78,11 +92,91 @@ jobs:
         env:
           AVOCET_SIMD: "off"
 
-      - name: loom model of the row wavefront (own target dir, so --cfg loom does not rebuild the rest)
-        run: cargo test -p avocet --test loom_wavefront --release --locked
+      - name: loom models of the row wavefront and row progress (own target dir, so --cfg loom does not rebuild the rest)
+        run: cargo test -p avocet --test loom_wavefront --test loom_progress --release --locked
         env:
           RUSTFLAGS: --cfg loom
           CARGO_TARGET_DIR: target/loom
+
+  # The AVX-512 tier on every run. GitHub's x64 runners are a mix of CPUs with and without
+  # AVX-512, so where the runner lacks it the tests run under Intel's Software Development
+  # Emulator (a Sapphire Rapids CPU), pinned by version and SHA-512.
+  avx512:
+    name: avx512 (native, or emulated where the runner lacks it)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      AVOCET_SIMD: avx512
+      SDE_URL: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
+      SDE_SHA512: 9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+          grep -m1 'model name' /proc/cpuinfo
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: AVX-512 on this CPU, or the emulator
+        run: |
+          flags=$(grep -m1 '^flags' /proc/cpuinfo)
+          native=1
+          for f in avx512f avx512bw avx512cd avx512dq avx512vl; do
+            case " $flags " in *" $f "*) ;; *) native=0 ;; esac
+          done
+          if [ "$native" = 1 ]; then
+            echo "AVX-512 (x86-64-v4) present: tests run natively"
+            echo "AVX512_SCOPE=--workspace" >> "$GITHUB_ENV"
+          else
+            echo "No AVX-512 on this runner: tests run under the emulator"
+            curl -sSfL --retry 3 -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
+            echo "$SDE_SHA512  $RUNNER_TEMP/sde.tar.xz" | sha512sum -c -
+            mkdir "$RUNNER_TEMP/sde"
+            tar xJf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components 1
+            sudo sysctl -w kernel.yama.ptrace_scope=0
+            # Pin aborts when an application mmap lands on its own mappings: no ASLR, and
+            # Pin kept to one range the application does not use.
+            sudo sysctl -w kernel.randomize_va_space=0
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$RUNNER_TEMP/sde/sde64 -pin_memory_range 0x10000000000:0x20000000000 -spr --" >> "$GITHUB_ENV"
+            # Not the crates whose tests start other processes (the CLI, FFmpeg): those run
+            # outside the emulator. The encoder's own tests run every kernel.
+            echo "AVX512_SCOPE=-p avocet-simd -p avocet-core -p avocet" >> "$GITHUB_ENV"
+          fi
+
+      # AVOCET_SIMD=avx512 makes every test that builds its kernels from the environment use
+      # the AVX-512 table (an error, failing the test, if the tier were not detected); the
+      # kernel tests compare every available tier with the portable kernels.
+      - name: test (AVX-512)
+        run: cargo test $AVX512_SCOPE --locked -- --test-threads 4
+
+  bench-tools:
+    name: bench tools (Python unit tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The benchmark and profile workflows run these only inside their measuring jobs, which
+      # pull requests never start.
+      - name: bench/profile
+        run: python3 -m unittest discover -s bench/profile -p 'test_*.py'
+
+      - name: bench/ci
+        run: python3 -m unittest discover -s bench/ci -p 'test_*.py'
 
   miri:
     name: miri (kernels, portable and x86 SIMD)

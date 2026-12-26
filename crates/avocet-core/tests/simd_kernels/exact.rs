@@ -41,6 +41,10 @@ fn exact_sad_and_satd() {
             core::array::from_fn(|i| (i * 91) as u8),
         );
         assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name} satd4x4");
+        let v: [u8; 48] = core::array::from_fn(|i| (i * 53) as u8);
+        let taps: [[u8; 16]; 9] = core::array::from_fn(|m| core::array::from_fn(|n| ((m * 7 + n * 3) % 48) as u8));
+        let want = taps.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)])));
+        assert_eq!(k.intra4x4_satd(&s, &v, &taps), want, "{name} intra4x4_satd");
     }
 }
 
@@ -105,6 +109,30 @@ fn exact_macroblock_quantisers() {
     for (name, k) in every_isa() {
         for (qp, dz) in [(0, DeadZone::Intra), (27, DeadZone::Inter), (51, DeadZone::Inter)] {
             super::quant_mb::check(name, &k, &src, &pred, qp, dz);
+        }
+    }
+}
+
+/// A row of exactly the shortest length, one more, and lengths either side of a whole number
+/// of steps.
+#[test]
+fn exact_half_row() {
+    let r = reference();
+    for n in [37, 38, 64, 69, 70] {
+        let src = exact(n, n, 6, 7);
+        let run = |f: avocet_simd::HalfRowFn| {
+            let (mut h, mut v, mut c, mut mid) = (vec![7; n], vec![7; n], vec![7; n], vec![7; n]);
+            f(
+                &mut h,
+                &mut v,
+                &mut c,
+                &mut mid,
+                core::array::from_fn(|k| &src[k * n..(k + 1) * n]),
+            );
+            (h, v, c, mid)
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.half_row), run(r.half_row), "{name} {n}");
         }
     }
 }
