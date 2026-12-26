@@ -151,10 +151,12 @@ impl PictureJob<'_> {
             FrameKind::P => analyse_p_mb(&nb, &MotionNb::from_window(win, 0), &mb, &inter, self.analysis, out),
             FrameKind::B => {
                 let mnb = [0, 1].map(|l| MotionNb::from_window(win, l));
+                // The co-located motion of the lent RefPicList1[0] (a driver lends it by rows).
+                let col = l1.first().map_or(self.col, |r| &r.col[..]);
                 let bp = BParams {
                     l0: inter,
                     l1: inter1,
-                    col: self.col,
+                    col,
                 };
                 analyse_b_mb(&nb, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis, out)
             }
