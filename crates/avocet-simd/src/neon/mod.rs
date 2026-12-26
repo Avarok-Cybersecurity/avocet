@@ -22,6 +22,7 @@ pub fn table() -> Table {
         sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
+        intra4x4_satd: Some(satd::intra4x4_satd),
         sub_quant8x8: Some(quant::sub_quant8x8),
         quant_luma: Some(quant16::quant_luma),
         quant_chroma: Some(quant16::quant_chroma),

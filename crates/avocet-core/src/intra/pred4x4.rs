@@ -1,6 +1,8 @@
 //! Intra_4x4 luma prediction (8.3.1.2.1-8.3.1.2.9).
 
 use super::{Edges, avg2, avg3};
+use crate::analysis::cost::satd4x4_of;
+use crate::kernels::Kernels;
 
 /// Edges of a 4x4 block: `top` holds p[0..7, -1] after the substitution of p[3, -1] for an
 /// unavailable top-right (8.3.1.2), so `has_top` covers all eight samples.
@@ -83,8 +85,8 @@ const fn tap(mode: u8, x: i32, y: i32) -> Tap {
 }
 
 /// Index into `Line::v` (line, then two-tap, then three-tap values) of each mode's samples;
-/// 255 for DC.
-const TAPS: [[u8; 16]; 9] = {
+/// DC reads entry `DC_ENTRY`, which holds its one value.
+pub const TAPS: [[u8; 16]; 9] = {
     let mut out = [[0u8; 16]; 9];
     let mut mode = 0;
     while mode < 9 {
@@ -95,7 +97,7 @@ const TAPS: [[u8; 16]; 9] = {
                 Tap::Line(k) => k as u8,
                 Tap::Avg2(k) => (16 + k) as u8,
                 Tap::Avg3(k) => (32 + k) as u8,
-                Tap::Dc => 255,
+                Tap::Dc => DC_ENTRY as u8,
             };
             n += 1;
         }
@@ -104,11 +106,14 @@ const TAPS: [[u8; 16]; 9] = {
     out
 };
 
-/// The edges of one block prepared once for all nine modes.
+/// The entry of `Line::v` past the line (15 samples) that holds the DC value.
+const DC_ENTRY: usize = LINE;
+
+/// The edges of one block prepared once for all nine modes: every sample of every mode is
+/// one entry of `v` (`TAPS`).
 #[derive(Clone, Copy, Debug)]
 pub struct Line {
     v: [u8; 48],
-    dc: u8,
     edge: Edge4,
 }
 
@@ -130,7 +135,8 @@ impl Line {
         for k in 1..LINE - 1 {
             v[32 + k] = avg3(l[k - 1], l[k], l[k + 1]);
         }
-        Line { v, dc: dc(e), edge: *e }
+        v[DC_ENTRY] = dc(e);
+        Line { v, edge: *e }
     }
 
     /// The 16 prediction samples of `mode`, row-major. The mode must be `allowed`.
@@ -139,12 +145,21 @@ impl Line {
             allowed(mode, &self.edge),
             "Intra_4x4 mode {mode} used without its neighbours"
         );
-        if mode == DC {
-            return [self.dc; 16];
-        }
         let taps = &TAPS[usize::from(mode)];
         core::array::from_fn(|n| self.v[usize::from(taps[n])])
     }
+
+    /// The SATD of `s` against every mode's prediction, by mode; entries of modes that are not
+    /// `allowed` are meaningless.
+    pub fn satd_all(&self, s: &[u8; 16], k: &Kernels) -> [u32; 9] {
+        k.intra4x4_satd(s, &self.v, &TAPS)
+    }
+}
+
+/// `Kernels::intra4x4_satd` without SIMD: each mode's prediction gathered from `v` by `taps`,
+/// then its 4x4 SATD.
+pub fn satd_all(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9] {
+    taps.map(|t| satd4x4_of(s, &t.map(|i| v[usize::from(i)])))
 }
 
 /// The 16 prediction samples, row-major (`4 * y + x`). The mode must be `allowed`.

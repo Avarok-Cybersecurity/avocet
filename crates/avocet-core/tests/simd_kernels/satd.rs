@@ -1,6 +1,10 @@
-//! SATD wxh (w 4, 8, 16; h a multiple of 4) and the raster 4x4 SATD.
+//! SATD wxh (w 4, 8, 16; h a multiple of 4), the raster 4x4 SATD, and the nine Intra_4x4
+//! modes' SATDs in one call.
 
 use super::common::{buffer, every_isa, reference};
+use avocet_core::intra::Edges;
+use avocet_core::intra::pred4x4::{self, Line, TAPS};
+use avocet_core::params::Metric;
 use proptest::prelude::*;
 
 proptest! {
@@ -31,6 +35,53 @@ proptest! {
             prop_assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{}", name);
         }
     }
+
+    /// Any taps (indices below 48): each mode's SATD is the 4x4 SATD of its gathered prediction.
+    #[test]
+    fn intra4x4_satd_equals_per_mode(
+        s in buffer(16),
+        v in buffer(48),
+        taps in prop::collection::vec(prop::collection::vec(0u8..48, 16), 9),
+    ) {
+        let s: [u8; 16] = s.try_into().unwrap();
+        let v: [u8; 48] = v.try_into().unwrap();
+        let taps: [[u8; 16]; 9] = core::array::from_fn(|m| taps[m].clone().try_into().unwrap());
+        let r = reference();
+        let want = taps.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)])));
+        for (name, k) in every_isa() {
+            prop_assert_eq!(k.intra4x4_satd(&s, &v, &taps), want, "{}", name);
+            prop_assert_eq!(k.intra4x4_satd(&s, &v, &TAPS), TAPS.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)]))), "{} TAPS", name);
+        }
+    }
+
+    /// The batch against the per-mode path the mode search used before it: every allowed mode
+    /// of real edges, under every availability.
+    #[test]
+    fn line_satd_all_equals_each_mode(
+        s in buffer(16),
+        top in buffer(8),
+        left in buffer(4),
+        corner in any::<u8>(),
+        flags in (any::<bool>(), any::<bool>(), any::<bool>()),
+    ) {
+        let s: [u8; 16] = s.try_into().unwrap();
+        let e = Edges {
+            top: top.try_into().unwrap(),
+            left: left.try_into().unwrap(),
+            corner,
+            has_top: flags.0,
+            has_left: flags.1,
+            has_corner: flags.2,
+        };
+        let line = Line::new(&e);
+        for (name, k) in every_isa() {
+            let all = line.satd_all(&s, &k);
+            for mode in (0..9).filter(|&m| pred4x4::allowed(m, &e)) {
+                let one = k.distortion4x4(Metric::Satd, &s, &line.predict(mode));
+                prop_assert_eq!(all[usize::from(mode)], one, "{} mode {}", name, mode);
+            }
+        }
+    }
 }
 
 #[test]
@@ -52,5 +103,13 @@ fn satd_of_the_largest_differences() {
         }
         let (s, p): ([u8; 16], [u8; 16]) = (a[..16].try_into().unwrap(), b[..16].try_into().unwrap());
         assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name}");
+        // Every mode's prediction the complement of the source: the largest 4x4 SATD, nine times.
+        let v: [u8; 48] = core::array::from_fn(|i| if i < 16 { p[i] } else { 0 });
+        let taps: [[u8; 16]; 9] = [core::array::from_fn(|n| n as u8); 9];
+        assert_eq!(
+            k.intra4x4_satd(&s, &v, &taps),
+            [(r.satd4x4)(&s, &p); 9],
+            "{name} intra4x4"
+        );
     }
 }
