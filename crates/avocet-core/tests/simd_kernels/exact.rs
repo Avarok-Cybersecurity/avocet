@@ -45,6 +45,18 @@ fn exact_sad_and_satd() {
 }
 
 #[test]
+fn exact_mb_sums() {
+    for stride in [16, 19] {
+        let p = exact(16, stride, 16, 10);
+        let rows = || p.chunks(stride).flat_map(|r| &r[..16]).map(|&v| u32::from(v));
+        let want = [rows().sum::<u32>(), rows().map(|v| v * v).sum::<u32>()];
+        for (name, k) in every_isa() {
+            assert_eq!((k.mb_sums)(&p, stride), want, "{name} stride {stride}");
+        }
+    }
+}
+
+#[test]
 fn exact_pixel_kernels() {
     let r = reference();
     let q = quant4(20, DeadZone::Intra, 15);
