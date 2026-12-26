@@ -8,6 +8,7 @@ use super::state::level16;
 use crate::intra::modes::{block_neighbour_modes, block_origin, predicted_mode};
 use crate::intra::pred4x4::{self, Edge4};
 use crate::kernels::Kernels;
+use crate::params::Metric;
 use crate::transform::scan::significant;
 
 #[derive(Clone, Debug)]
@@ -78,6 +79,7 @@ pub fn encode(
     src: &[u8; 256],
     lambda: u32,
     max_level: i32,
+    m: Metric,
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra4x4> {
@@ -99,7 +101,7 @@ pub fn encode(
         let (mut best, mut best_cost) = (pred4x4::DC, u32::MAX);
         for mode in (0..9).filter(|&m| pred4x4::allowed(m, &e)) {
             let pred = line.predict(mode);
-            let cost = k.satd4x4(&s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
+            let cost = k.distortion4x4(m, &s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost) = (mode, cost);
             }

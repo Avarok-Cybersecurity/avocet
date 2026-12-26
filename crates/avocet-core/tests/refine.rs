@@ -6,7 +6,7 @@ use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::inter::interp::predict_luma;
 use avocet_core::inter::search::{Block, Search, Window};
 use avocet_core::inter::{Area, Mv};
-use avocet_core::params::{Geometry, SubpelRing};
+use avocet_core::params::{Geometry, Metric, SubpelRing};
 
 /// A textured picture (an xorshift sequence), so every vector predicts differently.
 fn picture() -> Picture {
@@ -57,7 +57,7 @@ fn refine(target: Mv, level: u8, ring: SubpelRing) -> Mv {
         },
         k: &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
     };
-    s.refine(Mv::new(0, 0), level, ring).0
+    s.refine(Mv::new(0, 0), level, ring, Metric::Satd).0
 }
 
 #[test]
