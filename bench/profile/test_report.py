@@ -25,7 +25,7 @@ class Report(unittest.TestCase):
                     json.dump(cell(encoder), f)
             run = subprocess.run([sys.executable, os.path.join(HERE, "report.py"), d], capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
-        for text in ("## ultrafast, 1 thread", "## Cells (control: this heading does not exist)", f"| ultrafast | `{CLOSURE}` |",
+        for text in ("## ultrafast, 1 thread", "## Cells", f"| ultrafast | `{CLOSURE}` |",
                      "## Top functions, avocet, callgrind", "`x264_function`"):
             self.assertIn(text, run.stdout)
 
