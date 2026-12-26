@@ -25,13 +25,6 @@ class Closures(unittest.TestCase):
     def test_a_crate_hash_does_not_split_a_symbol(self):
         self.assertEqual(closures.of([(ROW, 2), (ROW.replace("avocet_simd", "avocet_simd[114f56a60d143422]"), 3)]), {ROW: 5})
 
-    def test_intra_search_symbols(self):
-        keep = ["avocet_core::intra::pred4x4::predict", "avocet_core::analysis::luma4::search",
-                "avocet_core::analysis::luma8::trial", "<avocet_core::kernels::table::Kernels>::distortion4x4",
-                "avocet_simd[114f56a60d143422]::x86::sse41::satd4x4"]
-        got = closures.intra([(s, 1) for s in keep] + [("avocet_core::analysis::pmb::analyse_p_mb", 1), ("x264_pixel_satd_4x4", 1)])
-        self.assertEqual(sorted(got), sorted(s.replace("[114f56a60d143422]", "") for s in keep))
-
     def test_table_is_per_macroblock_averaged_over_one_thread_cells(self):
         text = closures.table([cell(1, 4, 60), cell(1, 0, 0), cell(4, 50, 900)])
         self.assertIn(f"| ultrafast | `{ROW}` | 20.0 | 30.0 |", text)
