@@ -3,7 +3,8 @@
 
   bench/profile/report.py <dir with *.json, searched recursively> > report.md
 
-Per preset and thread count, summed over clips and modes: instructions (callgrind) and time per
+Per clip set (bench/ci/clips.json "headline": the standard clips, then the extra ones), preset and
+thread count, summed over clips and modes: instructions (callgrind) and time per
 area for avocet and x264, their ratio, each area's share of the encoder's total, and the gap
 (avocet's cost minus x264's) as a share of avocet's total, by which the rows are ranked.
 Time: the perf cpu-clock shares scaled to the untraced runs' CPU time; at more than one thread
@@ -13,7 +14,9 @@ shares are of threads x wall time.
 
 import collections, glob, json, os, sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "ci")]
+import clips  # noqa: E402
 from areas import AREAS  # noqa: E402
 
 SYNC = "threading sync and idle"
@@ -104,12 +107,13 @@ def main():
     print("# Function-level profile: avocet against x264\n")
     print(f"Cores: {env['cores']}; x264 CPU capabilities: {env.get('x264_cpu')}; "
           f"hardware counters: {'available' if any(c.get('counters') for c in cells) else 'not available (no PMU)'}.\n")
-    groups = sorted({(c["preset"], c["threads"]) for c in cells})
-    for preset, threads in groups:
-        sel = [c for c in cells if c["preset"] == preset and c["threads"] == threads]
-        clips = sorted({c["clip"] for c in sel})
+    kind = {c["clip"]: clips.CLIPS[c["clip"]]["headline"] for c in cells}
+    groups = sorted({(kind[c["clip"]] != "standard", c["preset"], c["threads"]) for c in cells})
+    for extra, preset, threads in groups:
+        sel = [c for c in cells if (kind[c["clip"]] != "standard", c["preset"], c["threads"]) == (extra, preset, threads)]
+        names = sorted({c["clip"] for c in sel})
         modes = sorted({c["mode"] for c in sel})
-        print(f"## {preset}, {threads} thread{'s' if threads > 1 else ''} ({', '.join(clips)}; modes {', '.join(modes)})\n")
+        print(f"## {preset}, {threads} thread{'s' if threads > 1 else ''} ({', '.join(names)}; modes {', '.join(modes)})\n")
         print("### Instructions (callgrind, G Ir summed over cells)\n")
         print(table(sel, "ir", "G Ir") + "\n")
         print("### Time (cpu-clock samples scaled to untraced CPU time, plus idle core time; seconds summed over cells)\n")
