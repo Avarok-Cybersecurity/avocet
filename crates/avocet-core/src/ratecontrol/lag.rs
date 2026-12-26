@@ -119,7 +119,7 @@ impl RateController {
         if let Mode::Abr(abr) = &mut self.mode {
             abr.commit(bits, qscale(q), complexity_weight(ty, cost) / qscale(4.0 + offset));
         }
-        if self.reads_costs() {
+        if self.predicts_bits() {
             self.predictors[slot(ty)].update(cost.for_type(ty), q, bits);
         }
         if let Some(cpb) = &mut self.cpb {
