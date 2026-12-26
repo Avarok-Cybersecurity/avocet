@@ -2,11 +2,12 @@
 """The bench driver's options against its preset rows: what each option does, and that adding
 options changed nothing else.
 
-  bench/ci/driver_flags.py <base driver> <driver>
+  bench/ci/driver_flags.py <base driver> <driver> [<declared presets>]
 
 On a generated clip (moving texture, a flat area and a cut; integer arithmetic, no files):
-1. Without options, <driver> writes the same stream as <base driver> (the base branch's build)
-   for every preset at one thread.
+1. Without options, <driver> writes the same stream as <base driver> (the merge base's build)
+   for every preset at one thread, except the presets the change declares it changes
+   (bench/ci/declared-changes.sh, stream-changes/README.md), which must write a different one.
 2. An option set to the row's own value writes the row's stream (NOOP).
 3. An option set to another value writes a different stream (EFFECTIVE).
 Any failure exits 1.
@@ -20,13 +21,13 @@ NOOP = [("ultrafast", "--no-cabac"), ("superfast", "--cabac"), ("ultrafast", "--
         ("ultrafast", "--ref", "1"), ("ultrafast", "--me", "dia"), ("ultrafast", "--scenecut", "0"),
         ("superfast", "--scenecut", "40"), ("ultrafast", "--fast-pskip"), ("superfast", "--aq-strength", "1.0"),
         ("ultrafast", "--subpel-ring", "cross"), ("superfast", "--subpel-ring", "square"),
-        ("ultrafast", "--subpel-metric", "satd"), ("ultrafast", "--decision-metric", "satd"),
+        ("superfast", "--subpel-metric", "satd"), ("ultrafast", "--decision-metric", "satd"),
         ("ultrafast", "--intra-nxn-inter", "1")]
 EFFECTIVE = [("ultrafast", "--cabac"), ("superfast", "--no-cabac"), ("ultrafast", "--8x8dct"),
              ("superfast", "--no-8x8dct"), ("ultrafast", "--deblock", "0:0"), ("superfast", "--deblock", "2:2"),
              ("ultrafast", "--ref", "2"), ("ultrafast", "--me", "hex"), ("ultrafast", "--scenecut", "40"),
              ("ultrafast", "--no-fast-pskip"), ("superfast", "--aq-strength", "0.5"),
-             ("ultrafast", "--subpel-ring", "square"), ("ultrafast", "--subpel-metric", "sad"),
+             ("ultrafast", "--subpel-ring", "square"), ("superfast", "--subpel-metric", "sad"),
              ("ultrafast", "--decision-metric", "sad"), ("ultrafast", "--intra-nxn-inter", "0")]
 PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"]
 
@@ -61,9 +62,13 @@ def encode(driver, path, preset, out, *opts):
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
-    base, new = sys.argv[1:]
+    base, new = sys.argv[1:3]
+    declared = set(sys.argv[3].split()) if len(sys.argv) == 4 else set()
+    unknown = declared - set(PRESETS)
+    if unknown:
+        sys.exit(f"declared presets this check does not encode: {' '.join(sorted(unknown))}")
     bad = []
     with tempfile.TemporaryDirectory() as tmp:
         path, a, b = (os.path.join(tmp, n) for n in ("clip.y4m", "a.264", "b.264"))
@@ -72,9 +77,12 @@ def main():
             encode(base, path, preset, a)
             encode(new, path, preset, b)
             same = filecmp.cmp(a, b, shallow=False)
-            print(f"{preset} without options, equal to the base driver: {same}", flush=True)
-            if not same:
-                bad.append(f"{preset}: differs from the base driver")
+            changes = preset in declared
+            print(f"{preset} without options, equal to the base driver: {same}"
+                  f"{' (declared as changed)' if changes else ''}", flush=True)
+            if same == changes:
+                bad.append(f"{preset}: declared as changed, but equal to the base driver" if changes
+                           else f"{preset}: differs from the base driver")
         for cases, want in ((NOOP, True), (EFFECTIVE, False)):
             for preset, *opts in cases:
                 encode(new, path, preset, a)

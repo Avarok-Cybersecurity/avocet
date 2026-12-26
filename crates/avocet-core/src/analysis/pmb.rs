@@ -42,37 +42,78 @@ pub fn predict_mb(
     k: &Kernels,
     out: &mut MbPixels,
 ) {
+    predict_mb_luma(refs, wp, x0, y0, p, k, out);
+    predict_mb_chroma(refs, wp, x0, y0, p, k, out);
+}
+
+/// Partition `idx` of `p` at luma (x0, y0): its luma area and its offset (px, py) in the
+/// macroblock.
+fn part_area(p: &InterPred, idx: usize, x0: isize, y0: isize) -> (Area, usize, usize) {
+    let r = p.part.rect(idx);
+    let (px, py, w, h) = (4 * r.x, 4 * r.y, 4 * r.w, 4 * r.h);
+    let area = Area {
+        x: x0 + px as isize,
+        y: y0 + py as isize,
+        w,
+        h,
+    };
+    (area, px, py)
+}
+
+/// The luma samples of [`predict_mb`] alone.
+fn predict_mb_luma(
+    refs: &[&RefPicture],
+    wp: &PredWeights,
+    x0: isize,
+    y0: isize,
+    p: &InterPred,
+    k: &Kernels,
+    out: &mut MbPixels,
+) {
     for idx in 0..p.part.count() {
-        let r = p.part.rect(idx);
+        let (luma, px, py) = part_area(p, idx, x0, y0);
         let pic = refs[usize::from(p.ref_idx[idx])];
-        let (px, py, w, h) = (4 * r.x, 4 * r.y, 4 * r.w, 4 * r.h);
-        let mv = p.mv[idx];
-        let luma = Area {
-            x: x0 + px as isize,
-            y: y0 + py as isize,
-            w,
-            h,
-        };
-        predict_luma(pic, luma, mv, &mut out.y[py * 16 + px..], 16, k);
+        predict_luma(pic, luma, p.mv[idx], &mut out.y[py * 16 + px..], 16, k);
+        if let (0, Some(l)) = (p.ref_idx[idx], wp.luma) {
+            weigh(&mut out.y[py * 16 + px..], 16, luma.w, luma.h, wp.luma_log2_denom, l);
+        }
+    }
+}
+
+/// The chroma samples of [`predict_mb`] alone.
+fn predict_mb_chroma(
+    refs: &[&RefPicture],
+    wp: &PredWeights,
+    x0: isize,
+    y0: isize,
+    p: &InterPred,
+    k: &Kernels,
+    out: &mut MbPixels,
+) {
+    for idx in 0..p.part.count() {
+        let (luma, px, py) = part_area(p, idx, x0, y0);
+        let pic = refs[usize::from(p.ref_idx[idx])];
+        let (mv, w, h) = (p.mv[idx], luma.w / 2, luma.h / 2);
         let chroma = Area {
             x: luma.x / 2,
             y: luma.y / 2,
-            w: w / 2,
-            h: h / 2,
+            w,
+            h,
         };
         let at = (py / 2) * 8 + px / 2;
         predict_chroma(&pic.cb, chroma, mv, &mut out.cb[at..], 8, k);
         predict_chroma(&pic.cr, chroma, mv, &mut out.cr[at..], 8, k);
-        if p.ref_idx[idx] == 0 {
-            if let Some(l) = wp.luma {
-                weigh(&mut out.y[py * 16 + px..], 16, w, h, wp.luma_log2_denom, l);
-            }
-            if let Some([cb, cr]) = wp.chroma {
-                weigh(&mut out.cb[at..], 8, w / 2, h / 2, wp.chroma_log2_denom, cb);
-                weigh(&mut out.cr[at..], 8, w / 2, h / 2, wp.chroma_log2_denom, cr);
-            }
+        if let (0, Some([cb, cr])) = (p.ref_idx[idx], wp.chroma) {
+            weigh(&mut out.cb[at..], 8, w, h, wp.chroma_log2_denom, cb);
+            weigh(&mut out.cr[at..], 8, w, h, wp.chroma_log2_denom, cr);
         }
     }
+}
+
+/// Whether `a` and `b` predict the same samples: the coded differences do not matter.
+fn same_prediction(a: &InterPred, b: &InterPred) -> bool {
+    let n = a.part.count();
+    a.part == b.part && a.ref_idx[..n] == b.ref_idx[..n] && a.mv[..n] == b.mv[..n]
 }
 
 fn skip_pred(mv: Mv) -> InterPred {
@@ -110,14 +151,22 @@ pub fn analyse_p_mb(
     // A 16x16 residual with a smaller SAD may quantise to nothing; with a larger one some
     // block's DC survives.
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
+    // The skip probe's prediction, kept for the final one when the decision lands on it;
+    // its chroma is predicted only once the luma could permit a skip.
+    let (sp, k) = (skip_pred(skip), &ap.kernels);
+    let mut probe: Option<(MbPixels, bool)> = None;
     if ip.motion.early_skip {
-        let pred = &mut out.recon;
-        predict_mb(ip.refs, &ip.weights, x0, y0, &skip_pred(skip), &ap.kernels, pred);
-        if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
-            && inter_code::codes_nothing(src, pred, qp, qpc, ap, &mut out.levels)
-        {
-            return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
+        let mut pred = MbPixels::ZERO;
+        predict_mb_luma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut pred);
+        let luma_permits = k.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound;
+        if luma_permits {
+            predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut pred);
+            if inter_code::codes_nothing(src, &pred, qp, qpc, ap, &mut out.levels) {
+                out.recon = pred;
+                return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
+            }
         }
+        probe = Some((pred, luma_permits));
     }
     let search = MbSearch {
         src: &src.y,
@@ -127,7 +176,7 @@ pub fn analyse_p_mb(
         ip,
         lambda: lam,
         metric: ap.metric,
-        k: &ap.kernels,
+        k,
     };
     let c16 = search.best_16x16(skip);
     let mut best: Candidate = Candidate {
@@ -149,13 +198,24 @@ pub fn analyse_p_mb(
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).
     if best.cost > skip_bound {
-        let i16 = luma16::choose(nb, &src.y, ap.metric, &ap.kernels);
+        let i16 = luma16::choose(nb, &src.y, ap.metric, k);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
             return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
-    let (p, mut pred) = (best.pred, MbPixels::ZERO);
-    predict_mb(ip.refs, &ip.weights, x0, y0, &p, &ap.kernels, &mut pred);
+    let p = best.pred;
+    let pred = match probe {
+        Some((pred, true)) if same_prediction(&p, &sp) => pred,
+        Some((mut pred, false)) if same_prediction(&p, &sp) => {
+            predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &p, k, &mut pred);
+            pred
+        }
+        _ => {
+            let mut pred = MbPixels::ZERO;
+            predict_mb(ip.refs, &ip.weights, x0, y0, &p, k, &mut pred);
+            pred
+        }
+    };
     inter_code::code(src, &pred, qp, qpc, ap, out);
     let map = out.head.map;
     if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && map.is_empty() {
