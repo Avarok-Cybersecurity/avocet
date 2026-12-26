@@ -50,8 +50,10 @@ impl Frames {
             let job_task = task.clone();
             self.workers.spawn(move || {
                 let (w, h) = (16 * geo.mb_width(), 16 * geo.mb_height());
-                let publisher = publisher
-                    .map(|(shared, local)| Publisher::new(shared, local.unwrap_or_else(|| RefPicture::blank(w, h))));
+                let publisher = publisher.map(|(shared, local)| {
+                    let local = local.unwrap_or_else(|| RefPicture::blank(w, h));
+                    Publisher::new(shared, local, *ctx.kernels())
+                });
                 let own =
                     theirs.unwrap_or_else(|| (recon.expect("output storage"), vec![MbRecord::BLANK; geo.mb_count()]));
                 let coded = code::finish(&ctx, &job_task, qp, &rows_rx, publisher, own);

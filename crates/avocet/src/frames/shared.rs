@@ -19,6 +19,7 @@ use crate::pool::progress::{Aborted, Progress};
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
 use avocet_core::inter::BlockMotion;
 use avocet_core::inter::interp::half_planes_band_with;
+use avocet_core::kernels::Kernels;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -112,11 +113,12 @@ pub(crate) struct Publisher {
     done: bool,
     /// The half-sample bands' intermediate rows, kept from band to band.
     scratch: Vec<i16>,
+    kernels: Kernels,
 }
 
 impl Publisher {
     /// `local` is storage of the picture's size for the rows as they are built.
-    pub(crate) fn new(shared: Arc<SharedRef>, mut local: RefPicture) -> Publisher {
+    pub(crate) fn new(shared: Arc<SharedRef>, mut local: RefPicture, kernels: Kernels) -> Publisher {
         (local.frame_num, local.id, local.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
         local.col.clear();
         Publisher {
@@ -127,6 +129,7 @@ impl Publisher {
             half: 0,
             done: false,
             scratch: Vec::new(),
+            kernels,
         }
     }
 
@@ -184,6 +187,7 @@ impl Publisher {
                 &mut hc.data_mut()[band],
             ),
             &mut self.scratch,
+            &self.kernels,
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
     }
