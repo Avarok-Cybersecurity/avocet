@@ -235,7 +235,7 @@ pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stri
 }
 
 /// Rows of `W` samples as fixed-size copies (vector moves, not `memcpy` calls).
-fn copy_rows<const W: usize>(src: &[u8], s: usize, out: &mut [u8], out_stride: usize, h: usize) {
+pub(super) fn copy_rows<const W: usize>(src: &[u8], s: usize, out: &mut [u8], out_stride: usize, h: usize) {
     for y in 0..h {
         let row: &[u8; W] = src[y * s..y * s + W].try_into().expect("W samples");
         out[y * out_stride..y * out_stride + W].copy_from_slice(row);

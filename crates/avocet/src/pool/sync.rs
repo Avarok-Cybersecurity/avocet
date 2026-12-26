@@ -3,13 +3,13 @@
 //! model (`--cfg loom`, in a test) they are loom's atomics, locks and yield, otherwise std's.
 
 #[cfg(all(loom, test))]
-pub(crate) use loom::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+pub(crate) use loom::sync::Mutex;
 #[cfg(all(loom, test))]
-pub(crate) use loom::sync::{Condvar, Mutex};
+pub(crate) use loom::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(not(all(loom, test)))]
+pub(crate) use std::sync::Mutex;
 #[cfg(not(all(loom, test)))]
 pub(crate) use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-#[cfg(not(all(loom, test)))]
-pub(crate) use std::sync::{Condvar, Mutex};
 
 /// One turn of a wait loop that has gone round `spins` times: spin briefly, then give the
 /// core away (other processes may hold the core the awaited thread needs).
@@ -27,10 +27,3 @@ pub(crate) fn pause(spins: u32) {
 pub(crate) fn pause(_spins: u32) {
     loom::thread::yield_now();
 }
-
-/// Turns a waiter for another picture spins before it sleeps (progress.rs). Under loom one,
-/// so that the model reaches the sleep.
-#[cfg(not(all(loom, test)))]
-pub(crate) const SPINS_BEFORE_SLEEP: u32 = 512;
-#[cfg(all(loom, test))]
-pub(crate) const SPINS_BEFORE_SLEEP: u32 = 1;
