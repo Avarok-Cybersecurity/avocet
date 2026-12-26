@@ -6,7 +6,7 @@
 
 use super::job::{PictureJob, split_slices};
 use super::slice::CodedSlice;
-use crate::analysis::MbDecision;
+use crate::analysis::MbRecord;
 use crate::frame::{Picture, RefPicture};
 use crate::inter::interp::half_planes;
 use crate::kernels::Kernels;
@@ -15,9 +15,9 @@ use alloc::vec::Vec;
 
 pub trait Schedule {
     /// Codes every slice of `job` and deblocks the picture. Afterwards `recon` holds the
-    /// deblocked picture, `decisions` (one per macroblock) every macroblock's record, and the
+    /// deblocked picture, `records` every macroblock's (one each), and the
     /// result the coded slices in address order.
-    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, decisions: &mut [MbDecision]) -> Vec<CodedSlice>;
+    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice>;
 
     /// Computes the half-sample planes of `r` from its full-sample luma; `scratch` is the
     /// caller's kept storage for intermediate rows (`interp::half_planes`), which a schedule
@@ -33,13 +33,13 @@ pub trait Schedule {
 pub struct Sequential;
 
 impl Schedule for Sequential {
-    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, decisions: &mut [MbDecision]) -> Vec<CodedSlice> {
-        let coded = split_slices(job.slices(), decisions)
+    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice> {
+        let coded = split_slices(job.slices(), records)
             .into_iter()
             .enumerate()
             .map(|(si, part)| job.code_slice(si, recon, part))
             .collect();
-        job.deblock_picture(recon, decisions);
+        job.deblock_picture(recon, records);
         coded
     }
 

@@ -12,7 +12,7 @@ use super::slice::{self, CodedSlice, SliceSpan};
 use super::stats::FrameSummary;
 use super::task::FrameTask;
 use crate::analysis::weights::search_copy;
-use crate::analysis::{AnalysisParams, InterParams, MbDecision, aq};
+use crate::analysis::{AnalysisParams, InterParams, MbRecord, aq};
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::entropy::cabac::stuffing::cabac_zero_words;
 use crate::entropy::cavlc::MAX_LEVEL;
@@ -158,7 +158,7 @@ impl Context {
     }
 
     /// Codes `task` at slice QP `qp` from the pictures of its lists, with the parts run as
-    /// `sched` runs them, into the access unit; `recon` and `decisions` (one per macroblock)
+    /// `sched` runs them, into the access unit; `recon` and `records` (one per macroblock)
     /// receive the picture and its records, `weighted` the weighted copy of RefPicList0[0]
     /// if the task has weights (storage reused from picture to picture).
     #[allow(clippy::too_many_arguments)]
@@ -170,15 +170,15 @@ impl Context {
         (l0, l1): (&[&RefPicture], &[&RefPicture]),
         sched: &mut S,
         recon: &mut Picture,
-        decisions: &mut [MbDecision],
+        records: &mut [MbRecord],
         weighted: &mut Option<RefPicture>,
     ) -> (NalBuffer, FrameSummary) {
         assert_eq!(l0.len(), task.l0.len(), "RefPicList0 resolved");
         assert_eq!(l1.len(), task.l1.len(), "RefPicList1 resolved");
         let copy = search_copy(&task.weights, l0, weighted);
         let job = self.job(task, qp, offsets, l0, l1, copy);
-        let coded = sched.code(&job, recon, decisions);
-        self.assemble(task, coded, decisions)
+        let coded = sched.code(&job, recon, records);
+        self.assemble(task, coded, records)
     }
 
     /// The access unit of `task` from its coded slices (address order) and its records: the
@@ -187,7 +187,7 @@ impl Context {
         &self,
         task: &FrameTask,
         coded: Vec<CodedSlice>,
-        decisions: &[MbDecision],
+        records: &[MbRecord],
     ) -> (NalBuffer, FrameSummary) {
         use super::core::FrameKind;
         let mut nals = NalBuffer::new();
@@ -224,6 +224,6 @@ impl Context {
             let bins = coded.iter().map(|c| c.bins).sum();
             nals.append_zero_words(cabac_zero_words(bins, self.geo.mb_count(), nal_bytes));
         }
-        (nals, FrameSummary::of(decisions))
+        (nals, FrameSummary::of(records))
     }
 }

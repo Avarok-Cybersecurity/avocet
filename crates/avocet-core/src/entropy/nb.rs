@@ -1,7 +1,7 @@
 //! What the context derivations of 9.3.3.1.1 read from a neighbouring macroblock (as a
 //! whole) or from a neighbouring partition (6.4.11.7).
 
-use crate::analysis::decision::{LumaMode, MbDecision};
+use crate::analysis::decision::LumaMode;
 use crate::analysis::window::{CtxEntry, EntryKind, abs_mvd, flag};
 
 /// The prediction class of a neighbouring macroblock, as the ctxIdxInc rules of 9.3.3.1.1
@@ -111,32 +111,28 @@ impl PartNb {
         }
     }
 
-    /// The partitions of `d`'s 4x4 blocks (raster, 4 * by + bx) as list `list` sees them.
-    /// Outside B slices every inter partition predicts from list 0, whichever `list`.
-    pub fn of_mb(d: &MbDecision, list: usize) -> [PartNb; 16] {
-        match &d.luma_mode {
-            LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. } | LumaMode::I16x16 { .. } => [PartNb::Intra; 16],
-            LumaMode::PSkip { .. } | LumaMode::BDirect { skip: true, .. } => [PartNb::Skip; 16],
-            LumaMode::BDirect { skip: false, .. } => [PartNb::OtherList; 16],
+    /// The partition covering 4x4 block (bx, by) (block units) of a macroblock predicted as
+    /// `mode`, as list `list` sees it. Outside B slices every inter partition predicts from
+    /// list 0, whichever `list`.
+    pub fn in_mb(mode: &LumaMode, list: usize, bx: usize, by: usize) -> PartNb {
+        match mode {
+            LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. } | LumaMode::I16x16 { .. } => PartNb::Intra,
+            LumaMode::PSkip { .. } | LumaMode::BDirect { skip: true, .. } => PartNb::Skip,
+            LumaMode::BDirect { skip: false, .. } => PartNb::OtherList,
             LumaMode::Inter(p) => {
-                let parts: [PartNb; 4] = core::array::from_fn(|k| PartNb::Inter {
+                let k = p.part.part_of(bx, by);
+                PartNb::Inter {
                     ref_idx: p.ref_idx[k],
                     mvd: abs_mvd(p.mvd[k]),
-                });
-                core::array::from_fn(|i| parts[p.part.part_of(i % 4, i / 4)])
+                }
             }
-            LumaMode::BInter(p) => {
-                let ref_idx = p.motion.list(list).ref_idx;
-                let part = if ref_idx >= 0 {
-                    PartNb::Inter {
-                        ref_idx: ref_idx as u8,
-                        mvd: abs_mvd(p.mvd[list]),
-                    }
-                } else {
-                    PartNb::OtherList
-                };
-                [part; 16]
-            }
+            LumaMode::BInter(p) => match p.motion.list(list).ref_idx {
+                r if r >= 0 => PartNb::Inter {
+                    ref_idx: r as u8,
+                    mvd: abs_mvd(p.mvd[list]),
+                },
+                _ => PartNb::OtherList,
+            },
         }
     }
 }

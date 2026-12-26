@@ -15,10 +15,10 @@
 //! (lookahead.rs).
 //!
 //! Threads hand each other data through the wavefront (wavefront.rs), written against the
-//! `sync` facade the loom model swaps out, and through write-once `OnceLock` cells and
-//! mutexes, whose ordering is the standard library's. Each phase is one `std::thread::scope` (the
-//! workers borrow the frame's data; nothing is `unsafe`); the record
-//! (docs/design/15-wp7-record.md) has their cost per frame.
+//! `sync` facade the loom model swaps out, and through mutexes, whose ordering is the
+//! standard library's. Each phase is one `std::thread::scope` (the workers borrow the frame's
+//! data; nothing is `unsafe`); the record (docs/design/15-wp7-record.md) has their cost per
+//! frame.
 
 mod analyse;
 mod copy;
@@ -33,7 +33,7 @@ mod tests;
 pub(crate) mod wavefront;
 pub(crate) mod workers;
 
-use avocet_core::analysis::MbDecision;
+use avocet_core::analysis::MbRecord;
 use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, split_slices};
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::kernels::Kernels;
@@ -44,6 +44,7 @@ pub(crate) struct Pool {
     threads: usize,
     analyser: Option<analyse::Analyser>,
     deblocker: Option<deblock::Deblocker>,
+    handover: Option<entropy::Handover>,
     lookahead: lookahead::Lookahead,
 }
 
@@ -54,26 +55,30 @@ impl Pool {
             threads,
             analyser: None,
             deblocker: None,
+            handover: None,
             lookahead: lookahead::Lookahead::new(),
         }
     }
 }
 
 impl Schedule for Pool {
-    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, decisions: &mut [MbDecision]) -> Vec<CodedSlice> {
+    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice> {
         let geo = job.geometry();
         let analyser = self.analyser.get_or_insert_with(|| analyse::Analyser::new(geo));
-        let codings = entropy::Codings::new(job);
-        let owner = analyser.run(job, decisions, &codings, self.threads);
-        for part in split_slices(job.slices(), decisions) {
-            job.settle(part);
+        let handover = self
+            .handover
+            .get_or_insert_with(|| entropy::Handover::new(geo.mb_height()));
+        let codings = entropy::Codings::new(job, handover);
+        let owner = analyser.run(job, records, &codings, self.threads);
+        for part in split_slices(job.slices(), records) {
+            job.settle_after(part, None);
         }
         let sources: Vec<&Picture> = owner.iter().map(|&k| &analyser.pictures()[k]).collect();
-        let (decisions, cells) = (&*decisions, analyser.cells());
-        let entropy = || codings.finish(job, cells);
+        let records = &*records;
+        let entropy = || codings.finish(job);
         let done = if job.deblocks() {
             let deblocker = self.deblocker.get_or_insert_with(|| deblock::Deblocker::new(geo));
-            deblocker.run(job, &sources, decisions, recon, self.threads, entropy)
+            deblocker.run(job, &sources, records, recon, self.threads, entropy)
         } else {
             copy::run(&sources, recon, self.threads, entropy)
         };

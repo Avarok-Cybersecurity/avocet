@@ -13,6 +13,7 @@ use avocet_core::entropy::cabac::{Contexts, Engine, InitSet, ctxinc, elements};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, NbKind};
 use common::bins::{ctx_bins, nb, record, syntax_ctx};
 use common::cabac_decoder::CabacDecoder;
+use common::state::with_block;
 use proptest::prelude::*;
 
 #[test]
@@ -161,7 +162,7 @@ fn roundtrip(blocks: &[Vec<i32>], qp: u8) {
         ctxs: Contexts::new(InitSet::I, qp),
     };
     for coeffs in blocks {
-        residual_block(&mut coder, BlockCat::Luma8x8, 0, coeffs);
+        with_block(coeffs, |b| residual_block(&mut coder, BlockCat::Luma8x8, 0, b));
     }
     coder.engine.terminate(true);
     let rbsp = coder.engine.finish();

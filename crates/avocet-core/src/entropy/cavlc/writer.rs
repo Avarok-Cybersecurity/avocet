@@ -3,9 +3,10 @@
 
 use super::{cbp, coeff_token, levels, runs, zeros};
 use crate::bitstream::BitWriter;
-use crate::entropy::writer::{BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind, SyntaxCtx};
+use crate::entropy::ctx::{SyntaxCtx, combine};
+use crate::entropy::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
 use crate::inter::Mv;
-use crate::transform::scan::interleave8x8;
+use crate::transform::scan::{ORDER8X4, deinterleave};
 use alloc::vec::Vec;
 
 #[derive(Debug)]
@@ -22,77 +23,67 @@ impl Cavlc {
     }
 }
 
-/// nC from the available neighbours' counts (9.2.1 step 7).
-fn combine(a: Option<u8>, b: Option<u8>) -> i32 {
-    match (a, b) {
-        (Some(a), Some(b)) => (i32::from(a) + i32::from(b) + 1) >> 1,
-        (Some(n), None) | (None, Some(n)) => i32::from(n),
-        (None, None) => 0,
-    }
-}
-
 /// nC for luma block `blk` (Intra16x16DCLevel uses block 0).
 pub fn luma_nc(ctx: &SyntaxCtx, blk: usize) -> i32 {
-    let (a, b) = ctx.luma_neighbours(blk);
-    combine(a, b)
+    i32::from(combine(ctx.luma_neighbours(blk)))
 }
 
 /// nC for chroma AC block `blk` (raster in the 8x8 block) of component `comp`.
 pub fn chroma_nc(ctx: &SyntaxCtx, comp: usize, blk: usize) -> i32 {
-    let (a, b) = ctx.chroma_neighbours(comp, blk);
-    combine(a, b)
+    i32::from(combine(ctx.chroma_neighbours(comp, blk)))
 }
 
-/// residual_block_cavlc for `coeffs` (coding order, length maxNumCoeff) with context nC.
-/// The non-zero positions are one bit mask, walked from the highest frequency down.
-pub fn residual_block(w: &mut BitWriter, nc: i32, coeffs: &[i32]) {
-    let max = coeffs.len();
-    assert!(max <= 16, "CAVLC codes at most 16 coefficients per block");
-    let mask = coeffs
-        .iter()
-        .enumerate()
-        .fold(0u32, |m, (k, &c)| m | (u32::from(c != 0) << k));
-    let total = mask.count_ones() as usize;
+/// residual_block_cavlc for `b` (at most 16 levels) with context nC. The bits of `b.sig`
+/// are walked from the highest frequency down; no zero level is read.
+pub fn residual_block(w: &mut BitWriter, nc: i32, b: Block) {
+    let max = b.order.len();
+    assert!(
+        max <= 16 && b.sig >> max == 0,
+        "CAVLC codes at most 16 coefficients per block"
+    );
+    let sig = b.sig as u32;
+    let total = sig.count_ones() as usize;
     if total == 0 {
         w.code_fitted(coeff_token::code_direct(nc, 0, 0));
         return;
     }
-    // Levels highest frequency first, with their positions.
-    let (mut levels, mut pos) = ([0i32; 16], [0u8; 16]);
-    let mut m = mask;
-    for i in 0..total {
-        let k = 31 - m.leading_zeros();
-        levels[i] = coeffs[k as usize];
-        pos[i] = k as u8;
-        m ^= 1 << k;
-    }
-    let levels = &levels[..total];
-    let mut t1 = 0;
-    while t1 < total.min(3) && levels[t1].unsigned_abs() == 1 {
+    let (mut left, mut t1, mut signs) = (sig, 0, 0u32);
+    while t1 < 3 && left != 0 {
+        let k = left.ilog2();
+        let level = b.level(k as usize);
+        if level.unsigned_abs() != 1 {
+            break;
+        }
+        signs = signs << 1 | u32::from(level < 0);
         t1 += 1;
+        left ^= 1 << k;
     }
     // coeff_token, then the trailing ones' signs, in one write (at most 16 + 3 bits).
     let ct = coeff_token::code_direct(nc, t1, total);
-    let signs = levels[..t1].iter().fold(0u32, |s, &l| (s << 1) | u32::from(l < 0));
     w.put_fitted(u32::from(ct.len) + t1 as u32, (u32::from(ct.bits) << t1) | signs);
-    levels::write(w, levels, t1);
-    let mut zeros_left = usize::from(pos[0]) + 1 - total;
-    if total < max {
-        w.code_fitted(zeros::code_direct(zeros_left, total, max));
+    if left != 0 {
+        levels::write(w, &b, left, total, t1);
     }
-    let mut i = 0;
-    while zeros_left > 0 && i + 1 < total {
-        let run = usize::from(pos[i] - pos[i + 1] - 1);
-        w.code_fitted(runs::code_direct(run, zeros_left));
-        zeros_left -= run;
-        i += 1;
+    let zeros = sig.ilog2() as usize + 1 - total;
+    if total < max {
+        w.code_fitted(zeros::code_direct(zeros, total, max));
+    }
+    if zeros > 0 {
+        runs::write(w, sig);
+    }
+}
+
+impl Cavlc {
+    /// P_Skip or B_Skip: one more macroblock in the next mb_skip_run.
+    pub(crate) fn count_skip(&mut self) {
+        self.skip_run += 1;
     }
 }
 
 impl EntropyWriter for Cavlc {
     fn skip(&mut self, _ctx: &SyntaxCtx, skipped: bool) {
         if skipped {
-            self.skip_run += 1;
+            self.count_skip();
         } else {
             self.bits.ue(self.skip_run);
             self.skip_run = 0;
@@ -152,23 +143,30 @@ impl EntropyWriter for Cavlc {
         self.bits.se(i32::from(delta));
     }
 
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, coeffs: &[i32]) {
-        assert_eq!(coeffs.len(), cat.max_num_coeff(), "residual block length for {cat:?}");
-        if cat == BlockCat::Luma8x8 {
-            let levels: &[i32; 64] = coeffs.try_into().expect("64 levels");
-            for (k, list) in interleave8x8(levels).iter().enumerate() {
-                self.residual(ctx, BlockCat::Luma4x4, 4 * blk + k as u8, list);
-            }
-            return;
-        }
+    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block) {
+        debug_assert_eq!(
+            block.order.len(),
+            cat.max_num_coeff(),
+            "residual block length for {cat:?}"
+        );
         let nc = match cat {
             BlockCat::LumaDc => luma_nc(ctx, 0),
             BlockCat::LumaAc | BlockCat::Luma4x4 => luma_nc(ctx, usize::from(blk)),
             BlockCat::ChromaDc { .. } => -1,
             BlockCat::ChromaAc { comp } => chroma_nc(ctx, usize::from(comp), usize::from(blk)),
-            BlockCat::Luma8x8 => unreachable!("split into its 4x4 lists above"),
+            BlockCat::Luma8x8 => {
+                for (k, sig) in deinterleave(block.sig).into_iter().enumerate() {
+                    let list = Block {
+                        order: &ORDER8X4[k],
+                        sig: u64::from(sig),
+                        ..block
+                    };
+                    self.residual(ctx, BlockCat::Luma4x4, 4 * blk + k as u8, list);
+                }
+                return;
+            }
         };
-        residual_block(&mut self.bits, nc, coeffs);
+        residual_block(&mut self.bits, nc, block);
     }
 
     fn end_mb(&mut self, _last_in_slice: bool) {}

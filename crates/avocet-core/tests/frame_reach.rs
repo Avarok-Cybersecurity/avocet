@@ -9,13 +9,14 @@
 
 mod common;
 
-use avocet_core::analysis::MbDecision;
-use avocet_core::encoder::{CoreEncoder, FrameTask, Sequential, blank_decision};
+use avocet_core::analysis::{MbHead, MbRecord, MbState};
+use avocet_core::encoder::{CoreEncoder, FrameTask, Sequential};
 use avocet_core::frame::{PaddedPlane, Picture, RefPicture};
 use avocet_core::input::{PlaneRef, SourceFrame};
 use avocet_core::inter::{MAX_DOWN_REACH, ref_rows_needed};
 use avocet_core::params::{Deblock, Fps, FrameSize, Params, Preset, RateControl};
 use avocet_core::ratecontrol::FrameCost;
+use common::state::Recorder;
 use std::sync::Arc;
 
 const W: usize = 320;
@@ -84,7 +85,7 @@ fn a_row_reads_no_reference_row_past_the_bound() {
     for shift in [0, MAX_DOWN_REACH as usize] {
         enc.admit(source(&frame(shift), &geo), FrameCost::UNREAD, &mut tasks);
     }
-    let blank = || vec![blank_decision(); geo.mb_count()];
+    let blank = || vec![MbRecord::BLANK; geo.mb_count()];
     let (mut recon0, mut d0) = (Picture::new(&geo), blank());
     let _ = ctx.code(
         &tasks[0],
@@ -98,18 +99,20 @@ fn a_row_reads_no_reference_row_past_the_bound() {
     );
     let meta = tasks[0].becomes.expect("the IDR picture is a reference");
     let reference = RefPicture::new(&recon0, meta.frame_num, meta.id);
+    let mut coded = Recorder::default();
     let (mut recon1, mut d1) = (Picture::new(&geo), blank());
     let _ = ctx.code(
         &tasks[1],
         QP,
         None,
         (&[&reference], &[]),
-        &mut Sequential,
+        &mut coded,
         &mut recon1,
         &mut d1,
         &mut None,
     );
 
+    let d1 = &coded.0[0];
     let lowest = d1.iter().filter_map(down_mv).max().expect("inter macroblocks");
     assert!(
         lowest >= 4 * (MAX_DOWN_REACH - 8),
@@ -139,8 +142,9 @@ fn a_row_reads_no_reference_row_past_the_bound() {
             false,
             |addr, mb, win| {
                 if addr >= r * w {
-                    let want = clean.analyse(mb, &recon1, win);
-                    let got = dirty.analyse(mb, &recon1, win);
+                    let (mut want, mut got) = (MbState::new(), MbState::new());
+                    clean.analyse(mb, &recon1, win, &mut want);
+                    dirty.analyse(mb, &recon1, win, &mut got);
                     assert_eq!(
                         got, want,
                         "macroblock {addr} (row {r}) read a reference row from {k} on"
@@ -154,7 +158,7 @@ fn a_row_reads_no_reference_row_past_the_bound() {
 }
 
 /// The vertical vector of an inter macroblock's first partition, in quarter samples.
-fn down_mv(d: &MbDecision) -> Option<i16> {
-    let m = d.block_motion(0, 0);
+fn down_mv(d: &MbHead) -> Option<i16> {
+    let m = common::state::bi_motion(d, 0, 0).l0;
     (m.ref_idx >= 0).then_some(m.mv.y)
 }

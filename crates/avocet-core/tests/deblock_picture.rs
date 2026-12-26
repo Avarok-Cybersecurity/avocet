@@ -2,19 +2,21 @@
 //! returns at once when every slice has the filter off; it must filter exactly as
 //! `deblock_mb` called in address order (the per-macroblock part WP7's threads use).
 
-use avocet_core::analysis::LevelCounts;
-use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
+mod common;
+
+use avocet_core::analysis::{InterPred, LumaMode, MbRecord};
 use avocet_core::deblock::{SliceFilter, deblock_mb, deblock_picture};
 use avocet_core::frame::Picture;
 use avocet_core::inter::{Mv, Partition};
 use avocet_core::kernels::{Isa, Kernels};
 use avocet_core::params::{Deblock, Geometry};
+use common::state::{Lists, state};
 use proptest::prelude::*;
 
 const W: usize = 4;
 const H: usize = 3;
 
-fn mb(kind: u8, coded: u16, mv: (i16, i16), r: u8, qp: u8) -> MbDecision {
+fn mb(kind: u8, coded: u16, mv: (i16, i16), r: u8, qp: u8) -> MbRecord {
     let luma_mode = match kind {
         0 => LumaMode::I16x16 { mode: 0 },
         1 => LumaMode::PSkip {
@@ -33,26 +35,16 @@ fn mb(kind: u8, coded: u16, mv: (i16, i16), r: u8, qp: u8) -> MbDecision {
         }),
     };
     let skip = kind == 1;
-    MbDecision {
-        luma_mode,
-        chroma_mode: 0,
-        qp,
-        luma_dc: [0; 16],
-        luma: core::array::from_fn(|b| {
-            let mut l = [0; 16];
-            if !skip && coded >> b & 1 == 1 {
-                l[3] = 1;
-            }
-            l
-        }),
-        chroma_dc: [[0; 4]; 2],
-        chroma_ac: [[[0; 16]; 4]; 2],
-        counts: LevelCounts::default(),
+    let mut lists = Lists::default();
+    for (b, l) in lists.luma.iter_mut().enumerate() {
+        if !skip && coded >> b & 1 == 1 {
+            l[3] = 1;
+        }
     }
-    .recounted()
+    MbRecord::of(&state(luma_mode, 0, qp, &lists).head)
 }
 
-fn decisions() -> impl Strategy<Value = Vec<MbDecision>> {
+fn records() -> impl Strategy<Value = Vec<MbRecord>> {
     let one = (0u8..3, any::<u16>(), (-9i16..9, -9i16..9), 0u8..2, 10u8..=51)
         .prop_map(|(k, c, mv, r, qp)| mb(k, c, mv, r, qp));
     prop::collection::vec(one, W * H)
@@ -83,7 +75,7 @@ proptest! {
 
     #[test]
     fn picture_equals_macroblocks_in_order(
-        ds in decisions(),
+        ds in records(),
         seed in prop::collection::vec(any::<u8>(), 97),
         idc in prop::array::uniform2(0u8..2),
         second in prop_oneof![Just(W), Just(2 * W), Just(W + 1)],
@@ -110,7 +102,7 @@ proptest! {
     /// macroblocks give bS 4 and 3, coded blocks 2, motion 1 and 0, one or two slices).
     #[test]
     fn every_isa_filters_the_picture_as_portable(
-        ds in decisions(),
+        ds in records(),
         seed in prop::collection::vec(any::<u8>(), 97),
         smooth in any::<bool>(),
         second in prop_oneof![Just(W), Just(2 * W), Just(W + 1)],
@@ -138,7 +130,7 @@ proptest! {
 #[test]
 fn low_qp_macroblock_filters_edges_with_a_high_qp_neighbour() {
     let geo = Geometry::new(32, 32).expect("size");
-    let ds: Vec<MbDecision> = [40u8, 0, 0, 0].into_iter().map(|qp| mb(0, 0, (0, 0), 0, qp)).collect();
+    let ds: Vec<MbRecord> = [40u8, 0, 0, 0].into_iter().map(|qp| mb(0, 0, (0, 0), 0, qp)).collect();
     let slices = [SliceFilter::new(0, Deblock::On { alpha: 0, beta: 0 }, &[])];
     let mut pic = Picture::new(&geo);
     for (i, v) in pic.y.data_mut().iter_mut().enumerate() {

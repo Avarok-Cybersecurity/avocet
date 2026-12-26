@@ -3,7 +3,8 @@
 use super::code::{self, Lists, Storage};
 use super::shared::{Publisher, SharedRef};
 use super::{Flying, Frames};
-use avocet_core::encoder::{CoreEncoder, FrameTask, blank_decision};
+use avocet_core::analysis::MbRecord;
+use avocet_core::encoder::{CoreEncoder, FrameTask};
 use avocet_core::frame::{Picture, RefPicture};
 use std::sync::Arc;
 use std::sync::mpsc::{channel, sync_channel};
@@ -34,16 +35,16 @@ impl Frames {
         let (tx, rx) = sync_channel(1);
         let ctx = Arc::clone(&self.ctx);
         if task.l1.is_empty() {
-            let parts = storage.map(|s| (s.scratch, s.analysed, s.recon, s.settled));
+            let parts = storage.map(|s| (s.scratch, s.rows, s.recon, s.records));
             let (mine, theirs) = match parts {
-                Some((scratch, analysed, recon, settled)) => (Some((scratch, analysed)), Some((recon, settled))),
+                Some((scratch, rows, recon, records)) => (Some((scratch, rows)), Some((recon, records))),
                 None => (None, None),
             };
             let (rows_tx, rows_rx) = channel();
             let (a_ctx, a_task) = (Arc::clone(&ctx), task.clone());
             // The analyser first: the finisher waits for it (workers.rs).
             self.workers.spawn(move || {
-                let own = mine.unwrap_or_else(|| (Picture::new(&geo), vec![blank_decision(); geo.mb_count()]));
+                let own = mine.unwrap_or_else(|| (Picture::new(&geo), Vec::new()));
                 code::analyse(&a_ctx, &a_task, qp, &lists.0, own, &rows_tx);
             });
             let job_task = task.clone();
@@ -52,7 +53,7 @@ impl Frames {
                 let publisher = publisher
                     .map(|(shared, local)| Publisher::new(shared, local.unwrap_or_else(|| RefPicture::blank(w, h))));
                 let own =
-                    theirs.unwrap_or_else(|| (recon.expect("output storage"), vec![blank_decision(); geo.mb_count()]));
+                    theirs.unwrap_or_else(|| (recon.expect("output storage"), vec![MbRecord::BLANK; geo.mb_count()]));
                 let coded = code::finish(&ctx, &job_task, qp, &rows_rx, publisher, own);
                 let _ = tx.send(coded);
             });

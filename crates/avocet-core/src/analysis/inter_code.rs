@@ -7,14 +7,13 @@
 //! (`lossless::inter`) codes the residual itself.
 
 use super::block::reconstruct16;
-use super::chroma::{self, Chroma};
-use super::counts::LevelCounts;
+use super::chroma::{self, ChromaQuant};
 use super::decide::AnalysisParams;
-use super::decision::MbPixels;
+use super::state::{LevelMap, Levels, MbPixels, MbState};
 use crate::kernels::BlockMask;
 use crate::transform::quant::DeadZone;
 use crate::transform::quant16::quant16;
-use crate::transform::scan::{bits, scan_into, significant};
+use crate::transform::scan::{bits, significant};
 
 /// Cost of a ±1 level after `run` zeros in coding order; larger levels are never dropped.
 const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -71,96 +70,55 @@ pub fn luma_kept(coef: &[[i16; 16]; 16], mask: BlockMask) -> u16 {
         .fold(0, |kept, q| kept | mask.nonzero & 0xF << (4 * q))
 }
 
-/// The coded residual and the constructed samples of an inter macroblock.
-#[derive(Clone, Debug)]
-pub struct InterCoded {
-    /// Levels per luma4x4BlkIdx, zig-zag order.
-    pub luma: [[i32; 16]; 16],
-    pub chroma: Chroma,
-    pub recon: MbPixels,
-    pub counts: LevelCounts,
-}
-
-impl InterCoded {
-    /// A macroblock with no level: its constructed samples are the prediction.
-    pub fn nothing(pred: MbPixels) -> InterCoded {
-        InterCoded {
-            luma: [[0; 16]; 16],
-            chroma: Chroma {
-                mode: 0,
-                dc_levels: [[0; 4]; 2],
-                ac_levels: [[[0; 16]; 4]; 2],
-                ac_counts: [[0; 4]; 2],
-                recon: [pred.cb, pred.cr],
-            },
-            recon: pred,
-            counts: LevelCounts::default(),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.counts.is_empty()
-    }
-}
-
 /// Whether `code` would produce no level at all, without constructing anything; when it
-/// is true the constructed samples are the prediction itself.
-pub fn codes_nothing(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams) -> bool {
+/// is true the constructed samples are the prediction itself. `levels` is overwritten with
+/// what it had to quantise.
+pub fn codes_nothing(
+    src: &MbPixels,
+    pred: &MbPixels,
+    qp: u8,
+    qpc: u8,
+    ap: &AnalysisParams,
+    levels: &mut Levels,
+) -> bool {
     if ap.transform_bypass {
-        return code(src, pred, qp, qpc, ap).is_empty();
+        // The levels are the residual itself.
+        return src == pred;
     }
-    let mut coef = [[0i16; 16]; 16];
     let mask = ap
         .kernels
-        .quant_luma(&mut coef, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
+        .quant_luma(&mut levels.luma, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
     mask.beyond_one == 0
-        && luma_kept(&coef, mask) == 0
+        && luma_kept(&levels.luma, mask) == 0
         && chroma::codes_nothing(
             [&src.cb, &src.cr],
             [&pred.cb, &pred.cr],
-            qpc,
-            ap.max_level,
-            DeadZone::Inter,
-            &ap.kernels,
+            &ChromaQuant::new(qpc, ap, DeadZone::Inter),
+            levels,
         )
 }
 
-pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams) -> InterCoded {
+/// Codes `src` against `pred` into `out`: its levels, their map and the constructed samples.
+pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: &mut MbState) {
     if ap.transform_bypass {
-        return super::lossless::inter(src, pred);
+        return super::lossless::inter(src, pred, out);
     }
     let k = &ap.kernels;
-    let mut coef = [[0i16; 16]; 16];
-    let mask = k.quant_luma(&mut coef, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
-    let mut luma = [[0i32; 16]; 16];
-    let mut counts = LevelCounts::default();
-    let mut y = pred.y;
-    for blk in bits(luma_kept(&coef, mask)) {
-        let sig = significant(&coef[blk]);
-        scan_into(&mut luma[blk], &coef[blk], sig);
-        counts.luma[blk] = sig.count_ones() as u8;
+    let MbState { head, levels, recon } = out;
+    let mask = k.quant_luma(&mut levels.luma, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
+    head.map = LevelMap::default();
+    recon.y = pred.y;
+    for blk in bits(luma_kept(&levels.luma, mask)) {
+        let coef = &levels.luma[blk];
+        head.map.luma[blk] = significant(coef);
         let (xo, yo) = crate::intra::modes::block_origin(blk);
         let at = 16 * yo + xo;
-        reconstruct16(k, &mut y[at..], &pred.y[at..], 16, &coef[blk], qp, None);
+        reconstruct16(k, &mut recon.y[at..], &pred.y[at..], 16, coef, qp, None);
     }
-    let ch = chroma::encode_pred(
+    chroma::encode_pred(
         [&src.cb, &src.cr],
         [&pred.cb, &pred.cr],
-        qpc,
-        ap.max_level,
-        DeadZone::Inter,
-        k,
+        &ChromaQuant::new(qpc, ap, DeadZone::Inter),
+        out,
     );
-    counts.chroma = ch.ac_counts;
-    counts.chroma_dc = ch.dc_coded();
-    InterCoded {
-        luma,
-        recon: MbPixels {
-            y,
-            cb: ch.recon[0],
-            cr: ch.recon[1],
-        },
-        chroma: ch,
-        counts,
-    }
 }

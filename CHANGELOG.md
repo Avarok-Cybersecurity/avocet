@@ -73,9 +73,14 @@ All notable changes to this project are documented here. The format follows
 - Residual: a macroblock's luma, and its chroma, is transformed and quantised by one 16-bit
   kernel call (`quant_luma`, `quant_chroma`: portable, NEON, SSE4.1 and AVX2) that returns
   which blocks have levels (design 23b.3 step 5); the inter residual, Intra_16x16, chroma and
-  the skip test visit only those. `MbDecision::counts` carries the coefficient counts, from
-  which the coded block patterns, the summaries and the deblocking strengths come. Streams
-  unchanged.
+  the skip test visit only those. Streams unchanged.
+- Macroblocks are coded in place (design 23b.3 step 6): each is analysed into one `MbState`
+  the driver owns (16-bit levels, and a `LevelMap` naming those that are not zero), and its
+  syntax is written from it at once; `MbDecision`, `MbOutcome`, `LevelCounts` and the decision
+  record of every macroblock are gone. The map drives the residual coders, which read no zero
+  level. The loop filter, the statistics and later B pictures read a compact `MbRecord`;
+  threaded drivers hand entropy coding a row's syntax in recycled buffers (`RowSyntax`,
+  `RowCoder`). Emulation prevention is one pass over the finished slice. Streams unchanged.
 - Motion search: the integer search starts from the best of its candidates (the predicted
   vector, the skip or direct vector, zero, and the left, top, top-right and top-left
   neighbours' vectors) wherever it lies within the stream's limits, and descends within the

@@ -3,7 +3,7 @@
 //! default weighted average (8-273) where both lists are used. The luma is computed once
 //! for the decision and reused by the residual coding, which adds only the chroma.
 
-use super::decision::MbPixels;
+use super::state::MbPixels;
 use crate::frame::RefPicture;
 use crate::inter::chroma_mc::predict_chroma;
 use crate::inter::interp::predict_luma;

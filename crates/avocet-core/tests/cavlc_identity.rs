@@ -3,9 +3,13 @@
 //! at a time to a vector, residual_block_cavlc (7.3.5.3.2) element by element in the order of
 //! the syntax table, levels by 9.2.2, the codes read from the Table 9-5/9-7..9-10 data.
 
+mod common;
+
 use avocet_core::bitstream::{BitWriter, Code};
 use avocet_core::entropy::cavlc::writer::residual_block;
 use avocet_core::entropy::cavlc::{MAX_LEVEL, coeff_token, runs, zeros};
+use avocet_core::transform::bypass::COEFF_MAX;
+use common::state::with_block;
 use proptest::prelude::*;
 
 #[derive(Default)]
@@ -114,6 +118,8 @@ fn level() -> impl Strategy<Value = i32> {
         2 => -20i32..=20,
         1 => -MAX_LEVEL..=MAX_LEVEL,
         1 => prop_oneof![Just(MAX_LEVEL), Just(-MAX_LEVEL)],
+        // The High profiles' levels, whose escapes have level_prefix 16 and more.
+        1 => prop_oneof![-COEFF_MAX..=COEFF_MAX, Just(COEFF_MAX), Just(-COEFF_MAX)],
     ]
 }
 
@@ -156,7 +162,7 @@ proptest! {
         w.put(lead - lead.min(32), 0);
         r.put(lead, 0);
         for (nc, coeffs) in &blocks {
-            residual_block(&mut w, *nc, coeffs);
+            with_block(coeffs, |b| residual_block(&mut w, *nc, b));
             reference_block(&mut r, *nc, coeffs);
         }
         prop_assert_eq!(w.bit_len(), r.0.len());
@@ -186,6 +192,21 @@ proptest! {
         }
         w.trailing_bits();
         prop_assert_eq!(w.into_bytes(), r.bytes());
+    }
+}
+
+/// Every set of coded positions of every block length, whose zero runs come from a table.
+#[test]
+fn every_run_pattern_matches_the_reference() {
+    for (max, nc) in [(4usize, -1), (15, 3), (16, 0)] {
+        let (mut w, mut r) = (BitWriter::new(), Bits::default());
+        for sig in 0u32..1 << max {
+            let coeffs: Vec<i32> = (0..max).map(|k| (sig >> k & 1) as i32).collect();
+            with_block(&coeffs, |b| residual_block(&mut w, nc, b));
+            reference_block(&mut r, nc, &coeffs);
+        }
+        w.trailing_bits();
+        assert!(w.into_bytes() == r.bytes(), "blocks of {max} levels");
     }
 }
 

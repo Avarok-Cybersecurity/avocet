@@ -13,7 +13,7 @@
 
 use super::on_threads;
 use super::wavefront::{RowJob, Shape, Wavefront};
-use avocet_core::analysis::MbDecision;
+use avocet_core::analysis::MbRecord;
 use avocet_core::deblock::SliceFilter;
 use avocet_core::encoder::PictureJob;
 use avocet_core::frame::{Picture, Plane};
@@ -55,7 +55,7 @@ impl Deblocker {
         &mut self,
         job: &PictureJob<'_>,
         sources: &[&Picture],
-        decisions: &[MbDecision],
+        records: &[MbRecord],
         recon: &mut Picture,
         threads: usize,
         first: impl Fn() -> T + Sync,
@@ -82,7 +82,7 @@ impl Deblocker {
                 let mut row = Row {
                     job,
                     filters: &filters,
-                    decisions,
+                    records,
                     strip: &mut *strip,
                     r,
                 };
@@ -98,7 +98,7 @@ impl Deblocker {
 struct Row<'a, 'p> {
     job: &'a PictureJob<'p>,
     filters: &'a [SliceFilter<'a>],
-    decisions: &'a [MbDecision],
+    records: &'a [MbRecord],
     strip: &'a mut Picture,
     r: usize,
 }
@@ -114,8 +114,7 @@ impl RowJob<WORDS> for Row<'_, '_> {
 
     fn mb(&mut self, col: usize) {
         let addr = self.r * self.job.geometry().mb_width() + col;
-        self.job
-            .deblock_mb(self.strip, ABOVE, self.filters, self.decisions, addr);
+        self.job.deblock_mb(self.strip, ABOVE, self.filters, self.records, addr);
     }
 
     /// The row's last 4 luma and chroma lines in column `col`: final as far as this row

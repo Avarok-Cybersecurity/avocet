@@ -6,7 +6,7 @@ mod common;
 use avocet_core::entropy::cabac::inter::PartNb;
 use avocet_core::entropy::cabac::{ctxinc, elements, inter};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, MbType, NbKind};
-use common::bins::{B, T, ctx_bins, nb, record, syntax_ctx};
+use common::bins::{B, Counts, T, ctx_bins, nb, record, syntax_ctx, syntax_ctx_counting};
 
 #[test]
 fn mb_type_in_i_slices() {
@@ -119,12 +119,13 @@ fn coded_block_flag_neighbours() {
     );
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaDc { comp: 0 }, 0), 2);
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaDc { comp: 1 }, 0), 0);
-    let mut ctx = syntax_ctx(Some(i16), Some(i16));
-    ctx.cur_luma[4] = 2; // block 5's A, inside the macroblock
-    ctx.luma_top = Some([0, 0, 0, 1]); // block 5's B, in macroblock B
+    let mut counts = Counts::default();
+    counts.cur_luma[4] = 2; // block 5's A, inside the macroblock
+    counts.luma_top = [0, 0, 0, 1]; // block 5's B, in macroblock B
+    counts.cur_chroma[1] = [0, 3, 1, 0];
+    let ctx = syntax_ctx_counting(i16, i16, &counts);
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 5), 3);
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::LumaAc, 4), 0);
-    ctx.cur_chroma[1] = [0, 3, 1, 0];
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaAc { comp: 1 }, 3), 1 + 2);
     assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaAc { comp: 0 }, 3), 0);
     let edge = syntax_ctx(None, None);

@@ -1,13 +1,15 @@
 //! Mode decision for one I macroblock: Intra_16x16 against Intra_4x4 and Intra_8x8 by
-//! estimated cost, then chroma. Produces the decision record and the constructed samples
-//! together. Lossless macroblocks take their own path (`lossless`).
+//! estimated cost, then chroma. Leaves the decision, its levels and the constructed samples
+//! in the caller's `MbState`. Lossless macroblocks take their own path (`lossless`).
 
+use super::chroma::ChromaQuant;
 use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
-use super::counts::LevelCounts;
-use super::decision::{LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};
+use super::decision::{LumaMode, MbHead};
 use super::neighbours::Neighbours;
+use super::state::{MbState, SourceMb};
 use super::{chroma, lossless, luma4, luma8, luma16};
 use crate::kernels::Kernels;
+use crate::transform::quant::DeadZone;
 use crate::transform::scale::chroma_qp;
 
 /// The analysis knobs, taken from `Params` once per encoder.
@@ -25,18 +27,18 @@ pub struct AnalysisParams {
     pub kernels: Kernels,
 }
 
-pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams) -> MbOutcome {
+pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, out: &mut MbState) {
     if ap.transform_bypass {
         // The lossless path chooses by its own cost; the SATD choice would be discarded.
-        return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8);
+        return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8, out);
     }
-    analyse_mb_with(nb, src, ap, luma16::choose(nb, &src.y, &ap.kernels))
+    analyse_mb_with(nb, src, ap, luma16::choose(nb, &src.y, &ap.kernels), out);
 }
 
 /// `analyse_mb` with the Intra_16x16 choice (mode, SATD) already made by `luma16::choose`.
-pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16: (u8, u32)) -> MbOutcome {
+pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16: (u8, u32), out: &mut MbState) {
     if ap.transform_bypass {
-        return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8);
+        return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8, out);
     }
     let qp = nb.ctx.qp;
     let lam = lambda(qp);
@@ -64,60 +66,22 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels, limit8))
         .flatten();
     let cost8 = i8.as_ref().map_or(u32::MAX, |i8| i8.cost + lam * I8X8_MB_BITS);
-    let (luma_mode, luma_dc, luma, luma_counts, y) = match (i4, i8) {
-        (_, Some(i8)) if cost8 < cost16 && cost8 <= cost4 => {
-            let counts = LevelCounts::of_luma(&i8.levels);
-            (LumaMode::I8x8 { modes: i8.modes }, [0; 16], i8.levels, counts, i8.recon)
-        }
-        (Some(i4), _) if cost4 < cost16 => {
-            let counts = LevelCounts::of_luma(&i4.levels);
-            (LumaMode::I4x4 { modes: i4.modes }, [0; 16], i4.levels, counts, i4.recon)
-        }
-        _ => {
-            let i16 = luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels);
-            (
-                LumaMode::I16x16 { mode: mode16 },
-                i16.dc_levels,
-                i16.ac_levels,
-                i16.ac_counts,
-                i16.recon,
-            )
-        }
-    };
     let csrc = [&src.cb, &src.cr];
     let cmode = chroma::choose(nb, csrc, lam, &ap.kernels);
-    let ch = chroma::encode(
-        nb,
-        csrc,
-        cmode,
-        chroma_qp(qp, ap.chroma_qp_offset),
-        ap.max_level,
-        &ap.kernels,
-    );
-    let counts = LevelCounts {
-        luma: luma_counts,
-        chroma: ch.ac_counts,
-        luma_dc: luma_dc != [0; 16],
-        chroma_dc: ch.dc_coded(),
-    };
-    let decision = MbDecision {
-        luma_mode,
-        chroma_mode: cmode,
-        qp,
-        luma_dc,
-        luma,
-        chroma_dc: ch.dc_levels,
-        chroma_ac: ch.ac_levels,
-        counts,
-    };
-    MbOutcome {
-        decision,
-        recon: MbPixels {
-            y,
-            cb: ch.recon[0],
-            cr: ch.recon[1],
-        },
+    let qpc = chroma_qp(qp, ap.chroma_qp_offset);
+    out.head = MbHead::new(LumaMode::I16x16 { mode: mode16 }, cmode, qp);
+    match (i4, i8) {
+        (_, Some(i8)) if cost8 < cost16 && cost8 <= cost4 => {
+            out.head.luma_mode = LumaMode::I8x8 { modes: i8.modes };
+            (out.levels.luma, out.head.map.luma, out.recon.y) = (i8.levels, i8.map, i8.recon);
+        }
+        (Some(i4), _) if cost4 < cost16 => {
+            out.head.luma_mode = LumaMode::I4x4 { modes: i4.modes };
+            (out.levels.luma, out.head.map.luma, out.recon.y) = (i4.levels, i4.map, i4.recon);
+        }
+        _ => luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels, out),
     }
+    chroma::encode(nb, csrc, cmode, &ChromaQuant::new(qpc, ap, DeadZone::Intra), out);
 }
 
 /// The running cost at which an intra search stops: the least sum of block costs whose

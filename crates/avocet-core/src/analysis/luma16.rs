@@ -3,24 +3,13 @@
 
 use super::block::{reconstruct_dc, reconstruct16};
 use super::neighbours::Neighbours;
+use super::state::{MbState, level16};
 use crate::intra::modes::block_at;
 use crate::intra::pred16x16::{self, Edge16};
 use crate::kernels::Kernels;
 use crate::transform::quant16::quant16;
-use crate::transform::scan::{bits, scan, scan_into, significant};
+use crate::transform::scan::{bits, significant};
 use crate::transform::{hadamard, quant, scale};
-
-#[derive(Clone, Debug)]
-pub struct Intra16x16 {
-    pub mode: u8,
-    /// Intra16x16DCLevel in zig-zag order.
-    pub dc_levels: [i32; 16],
-    /// AC levels per luma4x4BlkIdx, zig-zag order, entry 0 zero.
-    pub ac_levels: [[i32; 16]; 16],
-    /// TotalCoeff of each of `ac_levels`' lists.
-    pub ac_counts: [u8; 16],
-    pub recon: [u8; 256],
-}
 
 pub fn edges(nb: &Neighbours) -> Edge16 {
     let av = nb.ctx.avail;
@@ -47,39 +36,35 @@ pub fn choose(nb: &Neighbours, src: &[u8; 256], k: &Kernels) -> (u8, u32) {
         .expect("Intra_16x16 DC is always allowed")
 }
 
-pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Kernels) -> Intra16x16 {
+/// Codes the luma predicted with `mode` into `out`: AC and DC levels, the map's luma fields
+/// and the constructed samples.
+pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Kernels, out: &mut MbState) {
     let qp = nb.ctx.qp;
     let pred = pred16x16::predict(mode, &edges(nb));
-    let mut coef = [[0i16; 16]; 16];
+    let MbState { head, levels, recon } = out;
+    let (coef, map) = (&mut levels.luma, &mut head.map);
     // Entry 0 of every block is left its DC coefficient, for the luma DC transform.
     let coded = k
-        .quant_luma(&mut coef, src, &pred, quant16(qp, quant::DeadZone::Intra), true)
+        .quant_luma(coef, src, &pred, quant16(qp, quant::DeadZone::Intra), true)
         .nonzero;
-    let (mut ac_levels, mut ac_counts) = ([[0i32; 16]; 16], [0u8; 16]);
+    map.luma = [0; 16];
     for blk in bits(coded) {
-        let sig = significant(&coef[blk]) & !1;
-        scan_into(&mut ac_levels[blk], &coef[blk], sig);
-        ac_counts[blk] = sig.count_ones() as u8;
+        map.luma[blk] = significant(&coef[blk]) & !1;
     }
     let dc = core::array::from_fn(|raster| i32::from(coef[block_at(raster % 4, raster / 4)][0]));
     let dc_levels = quant::quant_luma_dc(&hadamard::forward_luma_dc(&dc), qp, max_level);
     let dc_scaled = scale::luma_dc(&hadamard::inverse_luma_dc(&dc_levels), qp);
-    let mut recon = pred;
+    levels.luma_dc = dc_levels.map(level16);
+    map.luma_dc = significant(&levels.luma_dc);
+    recon.y = pred;
     for (raster, &dc) in dc_scaled.iter().enumerate() {
         let (bx, by) = (raster % 4, raster / 4);
         let blk = block_at(bx, by);
         let at = 16 * 4 * by + 4 * bx;
         if coded >> blk & 1 != 0 {
-            reconstruct16(k, &mut recon[at..], &pred[at..], 16, &coef[blk], qp, Some(dc));
+            reconstruct16(k, &mut recon.y[at..], &pred[at..], 16, &coef[blk], qp, Some(dc));
         } else {
-            reconstruct_dc(&mut recon[at..], &pred[at..], 16, dc);
+            reconstruct_dc(&mut recon.y[at..], &pred[at..], 16, dc);
         }
-    }
-    Intra16x16 {
-        mode,
-        dc_levels: scan(&dc_levels),
-        ac_levels,
-        ac_counts,
-        recon,
     }
 }

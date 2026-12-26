@@ -25,6 +25,31 @@ const fn parse<const N: usize, const W: usize>(src: &[u8]) -> [usize; N] {
     out
 }
 
+/// `ZIGZAG` as the residual coders read it (`entropy::Block::order`).
+pub static ORDER4: [u8; 16] = bytes(&ZIGZAG);
+/// `ZIGZAG8` likewise.
+pub static ORDER8: [u8; 64] = bytes(&ZIGZAG8);
+/// The orders of an 8x8 block's four interleaved lists.
+pub static ORDER8X4: [[u8; 16]; 4] = {
+    let mut out = [[0; 16]; 4];
+    let mut n = 0;
+    while n < 64 {
+        out[n % 4][n / 4] = ZIGZAG8[n] as u8;
+        n += 1;
+    }
+    out
+};
+
+const fn bytes<const N: usize>(order: &[usize; N]) -> [u8; N] {
+    let mut out = [0; N];
+    let mut n = 0;
+    while n < N {
+        out[n] = order[n] as u8;
+        n += 1;
+    }
+    out
+}
+
 /// Raster 8x8 block to scan-order list.
 pub fn scan8(raster: &[i32; 64]) -> [i32; 64] {
     core::array::from_fn(|idx| raster[ZIGZAG8[idx]])
@@ -53,10 +78,38 @@ pub fn unscan(list: &[i32; 16]) -> [i32; 16] {
     out
 }
 
-/// The four interleaved 4x4 lists of an 8x8 block's 64 levels (7.3.5.3.1): list `k` holds
-/// levels `4 * i + k`. CAVLC codes them, and `MbDecision` stores them, in this form.
-pub fn interleave8x8(levels: &[i32; 64]) -> [[i32; 16]; 4] {
-    core::array::from_fn(|k| core::array::from_fn(|i| levels[4 * i + k]))
+/// Which levels of a raster 8x8 block are not zero, as the bits of its four interleaved 4x4
+/// lists (7.3.5.3.1): bit `i` of list `k` is level `4 * i + k` of the scan.
+pub fn significant8(levels: &[i16; 64]) -> [u16; 4] {
+    let mut out = [0; 4];
+    for (n, &at) in ZIGZAG8.iter().enumerate() {
+        out[n % 4] |= u16::from(levels[at] != 0) << (n / 4);
+    }
+    out
+}
+
+/// The bits of four interleaved lists as one map: bit `4 * i + k` is bit `i` of `lists[k]`.
+pub fn interleave(lists: [u16; 4]) -> u64 {
+    // Each step halves the groups of bits and moves the upper half to twice the distance.
+    let spread = |v: u16| {
+        let v = u64::from(v);
+        let v = (v | v << 24) & 0x0000_00FF_0000_00FF;
+        let v = (v | v << 12) & 0x000F_000F_000F_000F;
+        let v = (v | v << 6) & 0x0303_0303_0303_0303;
+        (v | v << 3) & 0x1111_1111_1111_1111
+    };
+    (0..4).fold(0, |m, k| m | spread(lists[k]) << k)
+}
+
+/// `interleave` undone.
+pub fn deinterleave(map: u64) -> [u16; 4] {
+    core::array::from_fn(|k| {
+        let v = map >> k & 0x1111_1111_1111_1111;
+        let v = (v | v >> 3) & 0x0303_0303_0303_0303;
+        let v = (v | v >> 6) & 0x000F_000F_000F_000F;
+        let v = (v | v >> 12) & 0x0000_00FF_0000_00FF;
+        (v | v >> 24) as u16
+    })
 }
 
 /// Bit `idx` of a raster position's scan index.
@@ -78,15 +131,6 @@ pub fn significant(levels: &[i16; 16]) -> u16 {
         .zip(&SCAN_BIT)
         .map(|(&l, &bit)| if l == 0 { 0 } else { bit })
         .fold(0, |a, b| a | b)
-}
-
-/// Stores the levels named by `sig` (`significant`) of a raster block into a zero scan-order
-/// list.
-#[inline]
-pub fn scan_into(list: &mut [i32; 16], levels: &[i16; 16], sig: u16) {
-    for idx in bits(sig) {
-        list[idx] = i32::from(levels[ZIGZAG[idx] & 15]);
-    }
 }
 
 /// The indices of the set bits, lowest first.

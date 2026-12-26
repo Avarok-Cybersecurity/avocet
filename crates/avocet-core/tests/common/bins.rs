@@ -1,8 +1,10 @@
 //! Bin-level helpers for the CABAC syntax tests: a sink that records every bin with its
 //! context, and neighbour contexts built by hand.
 
+use avocet_core::analysis::window::{CtxEntry, EntryKind, flag};
+use avocet_core::analysis::{LumaMode, MbHead, Window};
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
-use avocet_core::entropy::{NbKind, NbMb, PartNb, SliceKind, SyntaxCtx};
+use avocet_core::entropy::{MbSummary, NbKind, NbMb, SliceKind, SyntaxCtx};
 use avocet_core::intra::modes::ModeNb;
 
 #[derive(Debug, Default)]
@@ -50,46 +52,68 @@ pub fn nb(kind: NbKind, cbp_luma: u8, cbp_chroma: u8, chroma_pred_mode: u8) -> N
     }
 }
 
+/// `n` as the context entry the slice coder keeps: no level in any block, no motion
+/// (every reference index 0 and difference 0 in the list an inter one uses).
+fn entry(n: Option<NbMb>) -> CtxEntry {
+    let Some(n) = n else {
+        return CtxEntry::SENTINEL;
+    };
+    let kind = match n.kind {
+        NbKind::Skip => EntryKind::PSkip,
+        NbKind::Direct => EntryKind::BDirect,
+        NbKind::Inter => EntryKind::P16x16,
+        NbKind::I4x4 if n.transform_8x8 => EntryKind::I8x8,
+        NbKind::I4x4 => EntryKind::I4x4,
+        NbKind::I16x16 => EntryKind::I16x16,
+    };
+    let bits = [
+        (n.transform_8x8, flag::TRANSFORM_8X8),
+        (n.luma_dc_coded, flag::LUMA_DC),
+        (n.chroma_dc_coded[0], flag::CB_DC),
+        (n.chroma_dc_coded[1], flag::CR_DC),
+    ];
+    CtxEntry {
+        kind,
+        flags: bits.iter().filter(|b| b.0).fold(0, |f, b| f | b.1),
+        cbp: n.cbp_luma | n.cbp_chroma << 4,
+        chroma_mode: n.chroma_pred_mode,
+        luma: [0; 4],
+        chroma: [[0; 2]; 2],
+        modes: [ModeNb::NOT_INTRA4X4.0; 4],
+        ref_idx: [[if kind == EntryKind::P16x16 { 0 } else { -1 }; 2], [-1; 2]],
+        ..CtxEntry::SENTINEL
+    }
+}
+
 /// Neighbour context of an intra macroblock of an I slice with macroblocks A and B as given
 /// and every block count zero (counts of unavailable macroblocks are `None`).
-pub fn syntax_ctx(a: Option<NbMb>, b: Option<NbMb>) -> SyntaxCtx {
-    let modes = |n: Option<NbMb>| {
-        [if n.is_some() {
-            ModeNb::NOT_INTRA4X4
-        } else {
-            ModeNb::UNAVAILABLE
-        }; 4]
+pub fn syntax_ctx(a: Option<NbMb>, b: Option<NbMb>) -> SyntaxCtx<'static> {
+    syntax_ctx_with(entry(a), entry(b), &Counts::default())
+}
+
+/// TotalCoeff of the current macroblock's blocks and of the four luma blocks above it.
+#[derive(Default)]
+pub struct Counts {
+    pub cur_luma: [u8; 16],
+    pub cur_chroma: [[u8; 4]; 2],
+    pub luma_top: [u8; 4],
+}
+
+/// `syntax_ctx` with counts other than zero, B being available.
+pub fn syntax_ctx_counting(a: NbMb, b: NbMb, counts: &Counts) -> SyntaxCtx<'static> {
+    let mut above = entry(Some(b));
+    above.luma = counts.luma_top;
+    syntax_ctx_with(entry(Some(a)), above, counts)
+}
+
+fn syntax_ctx_with(a: CtxEntry, b: CtxEntry, counts: &Counts) -> SyntaxCtx<'static> {
+    let head: &'static MbHead = Box::leak(Box::new(MbHead::new(LumaMode::I4x4 { modes: [2; 16] }, 0, 26)));
+    let [a, b]: &'static [CtxEntry; 2] = Box::leak(Box::new([a, b]));
+    let sum = MbSummary {
+        luma: counts.cur_luma,
+        chroma: counts.cur_chroma,
+        ..MbSummary::of(head)
     };
-    let part = |n: Option<NbMb>| {
-        [match n.map(|n| n.kind) {
-            None => PartNb::Unavailable,
-            Some(NbKind::Skip) => PartNb::Skip,
-            Some(NbKind::Direct) => PartNb::OtherList,
-            Some(NbKind::Inter) => PartNb::Inter {
-                ref_idx: 0,
-                mvd: [0; 2],
-            },
-            Some(NbKind::I4x4 | NbKind::I16x16) => PartNb::Intra,
-        }; 4]
-    };
-    SyntaxCtx {
-        slice: SliceKind::I,
-        inter: false,
-        left_modes: modes(a),
-        top_modes: modes(b),
-        luma_left: a.map(|_| [0; 4]),
-        luma_top: b.map(|_| [0; 4]),
-        chroma_left: [a.map(|_| [0; 2]); 2],
-        chroma_top: [b.map(|_| [0; 2]); 2],
-        cur_luma: [0; 16],
-        cur_chroma: [[0; 4]; 2],
-        mb_a: a,
-        mb_b: b,
-        part_left: part(a),
-        part_top: part(b),
-        cur_part: [PartNb::Intra; 16],
-        part_left1: [PartNb::Unavailable; 4],
-        part_top1: [PartNb::Unavailable; 4],
-        cur_part1: [PartNb::Unavailable; 16],
-    }
+    let win = Window { a, b, c: b, d: a };
+    SyntaxCtx::from_window(SliceKind::I, &win, head, &sum)
 }

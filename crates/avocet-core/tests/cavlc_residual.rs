@@ -8,6 +8,7 @@ use avocet_core::bitstream::{BitWriter, Code};
 use avocet_core::entropy::cavlc::writer::residual_block;
 use avocet_core::entropy::cavlc::{MAX_LEVEL, coeff_token, runs, zeros};
 use common::BitReader;
+use common::state::with_block;
 use proptest::prelude::*;
 
 /// Reads one codeword of `table` (entries are (code, value)) bit by bit.
@@ -128,7 +129,7 @@ fn block(max: usize) -> impl Strategy<Value = Vec<i32>> {
 
 fn roundtrip(nc: i32, coeffs: &[i32]) -> Vec<i32> {
     let mut w = BitWriter::new();
-    residual_block(&mut w, nc, coeffs);
+    with_block(coeffs, |b| residual_block(&mut w, nc, b));
     w.trailing_bits();
     let bytes = w.into_bytes();
     let mut r = BitReader::new(&bytes);
@@ -165,6 +166,20 @@ fn extreme_levels_roundtrip() {
             core::array::from_fn(|k| if k % 2 == 0 { MAX_LEVEL } else { -1 }),
         ] {
             assert_eq!(roundtrip(nc, &coeffs), coeffs, "nC {nc}");
+        }
+    }
+}
+
+/// 9.2.1 step 7: the rounded mean of both counts, the available one, or 0.
+#[test]
+fn nc_follows_the_neighbours_that_are_available() {
+    let absent = avocet_core::analysis::window::COUNT_UNAVAILABLE;
+    assert_eq!(avocet_core::entropy::ctx::combine((absent, absent)), 0);
+    for a in 0..=16 {
+        assert_eq!(avocet_core::entropy::ctx::combine((a, absent)), a);
+        assert_eq!(avocet_core::entropy::ctx::combine((absent, a)), a);
+        for b in 0..=16 {
+            assert_eq!(avocet_core::entropy::ctx::combine((a, b)), (a + b).div_ceil(2));
         }
     }
 }

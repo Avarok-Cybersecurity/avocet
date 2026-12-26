@@ -3,11 +3,13 @@
 
 pub mod cabac;
 pub mod cavlc;
+pub mod ctx;
 pub mod mb_layer;
 pub mod nb;
 pub mod summary;
 pub mod writer;
 
+pub use ctx::SyntaxCtx;
 pub use nb::{NbKind, NbMb, PartNb};
 pub use summary::MbSummary;
-pub use writer::{BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind, SyntaxCtx};
+pub use writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};

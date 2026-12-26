@@ -1,9 +1,8 @@
-//! The decision record of one macroblock: everything the macroblock syntax (7.3.5) needs.
-//! The coefficient counts are carried with the levels, and the coded-block patterns derived
-//! from them; nothing scans the levels again.
+//! What the analysis decides about one macroblock: type, modes and motion (`LumaMode`), and
+//! `MbHead`, everything the macroblock syntax (7.3.5) needs but the level values.
 
-use super::counts::LevelCounts;
-use crate::inter::{BiMotion, BlockMotion, Mv, Partition};
+use super::state::LevelMap;
+use crate::inter::{BiMotion, Mv, Partition};
 
 /// The list-0 prediction of an inter macroblock: per partition (mbPartIdx) the reference
 /// index, the vector and the coded vector difference mvd_l0 (vector minus prediction).
@@ -62,29 +61,25 @@ pub enum LumaMode {
     BInter(BPred),
 }
 
-/// Transform coefficient levels in coding order. `luma` is indexed by luma4x4BlkIdx and
-/// holds each block's 16 levels in zig-zag order; for Intra_16x16 entry 0 of each block is
-/// zero (the DC travels in `luma_dc`). Chroma AC lists likewise keep entry 0 zero. With the
-/// 8x8 transform, `luma[4 * b8 + k][i]` is entry `4 * i + k` of 8x8 block b8's 64 levels: the
-/// four interleaved 4x4 lists of 7.3.5.3.1 that CAVLC codes (see `luma8x8`). `counts` is
-/// always `LevelCounts::of` the levels; whoever changes a level recounts (`recounted`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MbDecision {
+/// Everything the macroblock syntax (7.3.5) needs of a macroblock but its level values:
+/// type, modes, motion, QP, and which levels are not zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MbHead {
     pub luma_mode: LumaMode,
     pub chroma_mode: u8,
     pub qp: u8,
-    pub luma_dc: [i32; 16],
-    pub luma: [[i32; 16]; 16],
-    pub chroma_dc: [[i32; 4]; 2],
-    pub chroma_ac: [[[i32; 16]; 4]; 2],
-    pub counts: LevelCounts,
+    pub map: LevelMap,
 }
 
-impl MbDecision {
-    /// The decision with `counts` taken from its levels.
-    pub fn recounted(mut self) -> MbDecision {
-        self.counts = LevelCounts::of(&self.luma_dc, &self.luma, &self.chroma_dc, &self.chroma_ac);
-        self
+impl MbHead {
+    /// A macroblock without levels.
+    pub fn new(luma_mode: LumaMode, chroma_mode: u8, qp: u8) -> MbHead {
+        MbHead {
+            luma_mode,
+            chroma_mode,
+            qp,
+            map: LevelMap::default(),
+        }
     }
 
     pub fn is_i16x16(&self) -> bool {
@@ -96,34 +91,6 @@ impl MbDecision {
             self.luma_mode,
             LumaMode::I16x16 { .. } | LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. }
         )
-    }
-
-    /// The list-0 motion of 4x4 block (bx, by) (block units, raster).
-    pub fn block_motion(&self, bx: usize, by: usize) -> BlockMotion {
-        match &self.luma_mode {
-            LumaMode::I16x16 { .. } | LumaMode::I4x4 { .. } | LumaMode::I8x8 { .. } => BlockMotion::INTRA,
-            LumaMode::PSkip { mv } => BlockMotion { ref_idx: 0, mv: *mv },
-            LumaMode::Inter(p) => {
-                let k = p.part.part_of(bx, by);
-                BlockMotion {
-                    ref_idx: p.ref_idx[k] as i8,
-                    mv: p.mv[k],
-                }
-            }
-            LumaMode::BDirect { .. } | LumaMode::BInter(_) => self.bi_motion(bx, by).l0,
-        }
-    }
-
-    /// The motion of 4x4 block (bx, by) in both lists (list 1 unused outside B pictures).
-    pub fn bi_motion(&self, bx: usize, by: usize) -> BiMotion {
-        match &self.luma_mode {
-            LumaMode::BDirect { motion, .. } => motion[2 * (by / 2) + bx / 2],
-            LumaMode::BInter(p) => p.motion,
-            _ => BiMotion {
-                l0: self.block_motion(bx, by),
-                l1: BlockMotion::INTRA,
-            },
-        }
     }
 
     /// P_Skip or B_Skip: nothing but the skip signal is coded.
@@ -139,33 +106,14 @@ impl MbDecision {
         matches!(self.luma_mode, LumaMode::I8x8 { .. })
     }
 
-    /// The 64 levels of 8x8 block `b8` in 8x8 zig-zag order (level8x8 of 7.3.5.3.1).
-    pub fn luma8x8(&self, b8: usize) -> [i32; 64] {
-        core::array::from_fn(|n| self.luma[4 * b8 + n % 4][n / 4])
-    }
-
-    /// TotalCoeff of luma block `blk` (AC only for Intra_16x16; 0 when not coded).
-    pub fn luma_total_coeff(&self, blk: usize) -> u8 {
-        self.counts.luma[blk]
-    }
-
-    /// TotalCoeff of the AC levels of chroma block `blk` (0..4) of component `c` (0 Cb, 1 Cr).
-    pub fn chroma_total_coeff(&self, c: usize, blk: usize) -> u8 {
-        self.counts.chroma[c][blk]
-    }
-
-    /// CodedBlockPatternLuma: bit b8 set when an 8x8 quadrant has a non-zero level. An
-    /// Intra_16x16 macroblock codes all AC blocks or none, so its value is 0 or 15.
+    /// CodedBlockPatternLuma (`LevelMap::cbp_luma`).
     pub fn cbp_luma(&self) -> u8 {
-        Self::cbp_luma_of(self.is_i16x16(), &self.counts.luma)
+        self.map.cbp_luma(self.is_i16x16())
     }
 
-    /// `cbp_luma` from the blocks' TotalCoeff (by luma4x4BlkIdx: quadrant b8 is blocks
-    /// 4 * b8 .. 4 * b8 + 4).
-    pub fn cbp_luma_of(i16x16: bool, luma_counts: &[u8; 16]) -> u8 {
-        let quad = |b8: usize| luma_counts[4 * b8..4 * b8 + 4].iter().any(|&n| n > 0);
-        let bits = (0..4).filter(|&b8| quad(b8)).fold(0u8, |acc, b8| acc | 1 << b8);
-        if i16x16 && bits != 0 { 15 } else { bits }
+    /// CodedBlockPatternChroma (`LevelMap::cbp_chroma`).
+    pub fn cbp_chroma(&self) -> u8 {
+        self.map.cbp_chroma()
     }
 
     /// Whether macroblock_layer() codes mb_qp_delta (7.3.5): Intra_16x16 always, otherwise
@@ -179,31 +127,13 @@ impl MbDecision {
         i16x16 || cbp_luma > 0 || cbp_chroma > 0
     }
 
-    /// CodedBlockPatternChroma: 2 with AC levels, 1 with DC levels only, else 0.
-    pub fn cbp_chroma(&self) -> u8 {
-        Self::cbp_chroma_of(&self.counts.chroma, self.counts.chroma_dc)
+    /// The QP the macroblock has after one whose QPY is `pred` (the slice QP for a slice's
+    /// first): one without mb_qp_delta (P_Skip, or no residual and not Intra_16x16) has
+    /// QPY = QPY,PRED (7.4.5). It has no level, so its samples do not depend on the QP;
+    /// only deblocking and the next macroblock's QPY,PRED read it.
+    pub fn settle(&mut self, pred: u8) {
+        if !self.codes_qp_delta() {
+            self.qp = pred;
+        }
     }
-
-    /// `cbp_chroma` from the AC blocks' TotalCoeff and whether each DC block has a level.
-    pub fn cbp_chroma_of(ac_counts: &[[u8; 4]; 2], dc_coded: [bool; 2]) -> u8 {
-        let ac = ac_counts.iter().flatten().any(|&n| n > 0);
-        if ac { 2 } else { u8::from(dc_coded[0] || dc_coded[1]) }
-    }
-}
-
-/// Constructed samples of one macroblock, prior to deblocking.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MbPixels {
-    pub y: [u8; 256],
-    pub cb: [u8; 64],
-    pub cr: [u8; 64],
-}
-
-/// Source samples of one macroblock.
-pub type SourceMb = MbPixels;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MbOutcome {
-    pub decision: MbDecision,
-    pub recon: MbPixels,
 }

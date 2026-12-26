@@ -2,12 +2,14 @@
 //! (Tables 8-16, 8-17) against hand-copied entries, and the sample filters (8.7.2.3,
 //! 8.7.2.4) against the equations evaluated directly.
 
-use avocet_core::analysis::LevelCounts;
-use avocet_core::analysis::decision::{InterPred, LumaMode, MbDecision};
+mod common;
+
+use avocet_core::analysis::{InterPred, LumaMode, MbRecord};
 use avocet_core::deblock::filter::{Thresholds, filter_lanes};
 use avocet_core::deblock::strength::{self, EdgeMb, Side};
 use avocet_core::deblock::tables::{ALPHA_BETA, TC0};
 use avocet_core::inter::{Mv, Partition};
+use common::state::{Lists, head, state};
 use proptest::prelude::*;
 
 #[test]
@@ -17,29 +19,24 @@ fn bs_rules() {
     assert_eq!(strength::intra(false), 3);
 }
 
-fn mb(luma_mode: LumaMode) -> MbDecision {
-    MbDecision {
-        luma_mode,
-        chroma_mode: 0,
-        qp: 26,
-        luma_dc: [0; 16],
-        luma: [[0; 16]; 16],
-        chroma_dc: [[0; 4]; 2],
-        chroma_ac: [[[0; 16]; 4]; 2],
-        counts: LevelCounts::default(),
-    }
+fn mb(luma_mode: LumaMode) -> MbRecord {
+    MbRecord::of(&head(luma_mode))
 }
 
-fn inter(ref_idx: u8, mv: Mv) -> MbDecision {
-    mb(LumaMode::Inter(InterPred {
+fn whole(ref_idx: u8, mv: Mv) -> LumaMode {
+    LumaMode::Inter(InterPred {
         part: Partition::P16x16,
         ref_idx: [ref_idx; 4],
         mv: [mv; 4],
         mvd: [Mv::ZERO; 4],
-    }))
+    })
 }
 
-fn bs(p: &MbDecision, q: &MbDecision, refs: &[u32], mb_edge: bool) -> u8 {
+fn inter(ref_idx: u8, mv: Mv) -> MbRecord {
+    mb(whole(ref_idx, mv))
+}
+
+fn bs(p: &MbRecord, q: &MbRecord, refs: &[u32], mb_edge: bool) -> u8 {
     let (p, q) = (EdgeMb::of(p), EdgeMb::of(q));
     strength::bs(
         &Side {
@@ -65,16 +62,17 @@ fn bs_inter_rules() {
     let intra = mb(LumaMode::I16x16 { mode: 2 });
     assert_eq!(bs(&a, &intra, &refs, true), 4, "intra on a macroblock edge");
     assert_eq!(bs(&intra, &a, &refs, false), 3, "intra inside");
-    let mut coded = inter(0, Mv::new(4, -2));
-    coded.luma[5][3] = -1; // luma4x4BlkIdx 5 is block (3, 0): not on the edge
-    coded = coded.recounted();
+    let mut lists = Lists::default();
+    let with = |l: &Lists| MbRecord::of(&state(whole(0, Mv::new(4, -2)), 0, 26, l).head);
+    lists.luma[5][3] = -1; // luma4x4BlkIdx 5 is block (3, 0): not on the edge
+    let coded = with(&lists);
     assert_eq!(
         bs(&a, &coded, &refs, true),
         0,
         "coefficients away from the edge do not count"
     );
-    coded.luma[2][0] = 1; // block (0, 1): q0's block
-    coded = coded.recounted();
+    lists.luma[2][0] = 1; // block (0, 1): q0's block
+    let coded = with(&lists);
     assert_eq!(bs(&a, &coded, &refs, true), 2, "q0's block has coefficients");
     assert_eq!(
         bs(&a, &inter(1, Mv::new(4, -2)), &refs, true),

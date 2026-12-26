@@ -4,6 +4,7 @@
 pub mod context;
 pub mod core;
 mod drive;
+pub mod handover;
 pub mod job;
 mod mbs;
 pub mod recon;
@@ -15,8 +16,8 @@ pub mod task;
 
 pub use self::core::{CoreEncoder, EncodedFrame, FrameKind};
 pub use context::Context;
+pub use handover::{RowCoder, RowSyntax};
 pub use job::{PictureJob, split_slices};
-pub use mbs::{blank_decision, corner_motion};
 pub use recon::Recon;
 pub use reorder::Output;
 pub use schedule::{Schedule, Sequential};

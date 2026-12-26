@@ -1,6 +1,7 @@
 //! Level coding (9.2.2): the inverse of the decoder's levelCode derivation.
 
 use crate::bitstream::BitWriter;
+use crate::entropy::writer::Block;
 
 /// The largest |level| that CAVLC can code with level_prefix <= 15, the limit of the
 /// Baseline, Constrained Baseline, Main and Extended profiles (9.2.2.1, NOTE). The tightest
@@ -43,14 +44,16 @@ pub fn prefix_suffix(level_code: u32, suffix_length: u32) -> (u32, u32, u32) {
     }
 }
 
-/// Writes the non-trailing-one levels `levels[t1..]` (highest frequency first) of a block
-/// with `total_coeff` levels and `t1` trailing ones (9.2.2 steps 1-11).
+/// Writes the levels of `b` that `left` names, from its highest bit down: those of a block
+/// with `total` levels after its `t1` trailing ones (9.2.2 steps 1-11).
 #[inline(always)]
-pub fn write(w: &mut BitWriter, levels: &[i32], t1: usize) {
-    let total = levels.len();
+pub fn write(w: &mut BitWriter, b: &Block, mut left: u32, total: usize, t1: usize) {
     let mut suffix_length = u32::from(total > 10 && t1 < 3);
     let mut first = t1 < 3;
-    for &level in &levels[t1..] {
+    while left != 0 {
+        let k = left.ilog2();
+        left ^= 1 << k;
+        let level = b.level(k as usize);
         let abs = level.unsigned_abs();
         let mut code = 2 * abs - 2 + u32::from(level < 0);
         if first {

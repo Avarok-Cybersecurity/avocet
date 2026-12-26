@@ -5,7 +5,8 @@
 use super::binarize::{BinCtx, BinSink, fixed_length, table_bins, truncated_unary, unary};
 use super::ctxinc;
 use super::tables::MB_TYPE_I;
-use crate::entropy::writer::{IntraPredSyntax, MbType, SyntaxCtx};
+use crate::entropy::ctx::SyntaxCtx;
+use crate::entropy::writer::{IntraPredSyntax, MbType};
 
 pub const MB_TYPE_I_SLICE: u16 = 3;
 pub const MB_TYPE_P_SUFFIX: u16 = 17;

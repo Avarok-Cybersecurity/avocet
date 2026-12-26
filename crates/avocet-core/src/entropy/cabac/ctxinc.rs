@@ -2,8 +2,10 @@
 //! and from the position in a residual block (9.3.3.1.3). The derivations only P slices
 //! use (skip, motion) live in `inter.rs`.
 
+use crate::analysis::window::COUNT_UNAVAILABLE;
+use crate::entropy::ctx::SyntaxCtx;
 use crate::entropy::nb::{NbKind, NbMb};
-use crate::entropy::writer::{BlockCat, SyntaxCtx};
+use crate::entropy::writer::BlockCat;
 use crate::intra::modes::block_origin;
 
 fn cond(n: Option<NbMb>, f: impl Fn(&NbMb) -> bool) -> u16 {
@@ -13,19 +15,19 @@ fn cond(n: Option<NbMb>, f: impl Fn(&NbMb) -> bool) -> u16 {
 /// mb_type in I slices, ctxIdxOffset 3, binIdx 0 (9.3.3.1.1.3): neighbours not I_NxN.
 pub fn mb_type_i(ctx: &SyntaxCtx) -> u16 {
     let f = |n: &NbMb| n.kind != NbKind::I4x4;
-    cond(ctx.mb_a, f) + cond(ctx.mb_b, f)
+    cond(ctx.mb_a(), f) + cond(ctx.mb_b(), f)
 }
 
 /// transform_size_8x8_flag (9.3.3.1.1.10): neighbours with the 8x8 transform.
 pub fn transform_size_8x8_flag(ctx: &SyntaxCtx) -> u16 {
     let f = |n: &NbMb| n.transform_8x8;
-    cond(ctx.mb_a, f) + cond(ctx.mb_b, f)
+    cond(ctx.mb_a(), f) + cond(ctx.mb_b(), f)
 }
 
 /// intra_chroma_pred_mode, binIdx 0 (9.3.3.1.1.8): intra neighbours with a non-zero mode.
 pub fn intra_chroma_pred_mode(ctx: &SyntaxCtx) -> u16 {
     let f = |n: &NbMb| n.kind.is_intra() && n.chroma_pred_mode != 0;
-    cond(ctx.mb_a, f) + cond(ctx.mb_b, f)
+    cond(ctx.mb_a(), f) + cond(ctx.mb_b(), f)
 }
 
 /// coded_block_pattern prefix bin `b8` (9.3.3.1.1.4, ctxIdxOffset 73). `cbp_luma` is the
@@ -35,12 +37,12 @@ pub fn cbp_luma(ctx: &SyntaxCtx, cbp_luma: u8, b8: usize) -> u16 {
     let a = if b8 % 2 == 1 {
         u16::from(uncoded(cbp_luma, b8 - 1))
     } else {
-        cond(ctx.mb_a, |n| uncoded(n.cbp_luma, b8 + 1))
+        cond(ctx.mb_a(), |n| uncoded(n.cbp_luma, b8 + 1))
     };
     let b = if b8 >= 2 {
         u16::from(uncoded(cbp_luma, b8 - 2))
     } else {
-        cond(ctx.mb_b, |n| uncoded(n.cbp_luma, b8 + 2))
+        cond(ctx.mb_b(), |n| uncoded(n.cbp_luma, b8 + 2))
     };
     a + 2 * b
 }
@@ -48,7 +50,7 @@ pub fn cbp_luma(ctx: &SyntaxCtx, cbp_luma: u8, b8: usize) -> u16 {
 /// coded_block_pattern suffix bin `bin` (0 or 1) (9.3.3.1.1.4, ctxIdxOffset 77).
 pub fn cbp_chroma(ctx: &SyntaxCtx, bin: usize) -> u16 {
     let f = |n: &NbMb| if bin == 0 { n.cbp_chroma != 0 } else { n.cbp_chroma == 2 };
-    cond(ctx.mb_a, f) + 2 * cond(ctx.mb_b, f) + if bin == 1 { 4 } else { 0 }
+    cond(ctx.mb_a(), f) + 2 * cond(ctx.mb_b(), f) + if bin == 1 { 4 } else { 0 }
 }
 
 /// coded_block_flag (9.3.3.1.1.9): an unavailable neighbour counts 1 for an intra current
@@ -58,11 +60,14 @@ pub fn cbp_chroma(ctx: &SyntaxCtx, bin: usize) -> u16 {
 /// uncoded, so a count above zero is the flag.
 pub fn coded_block_flag(ctx: &SyntaxCtx, cat: BlockCat, blk: u8) -> u16 {
     let unavailable = u16::from(!ctx.inter);
-    let count = |n: Option<u8>| n.map_or(unavailable, |c| u16::from(c > 0));
+    let count = |n: u8| match n {
+        COUNT_UNAVAILABLE => unavailable,
+        n => u16::from(n > 0),
+    };
     let (a, b) = match cat {
         BlockCat::LumaDc => {
             let f = |n: Option<NbMb>| n.map_or(unavailable, |n| u16::from(n.kind == NbKind::I16x16 && n.luma_dc_coded));
-            (f(ctx.mb_a), f(ctx.mb_b))
+            (f(ctx.mb_a()), f(ctx.mb_b()))
         }
         BlockCat::LumaAc | BlockCat::Luma4x4 => {
             let (a, b) = ctx.luma_neighbours(usize::from(blk));
@@ -74,16 +79,16 @@ pub fn coded_block_flag(ctx: &SyntaxCtx, cat: BlockCat, blk: u8) -> u16 {
                     .map(|n| u16::from((n.cbp_luma >> b8) & 1 != 0))
             };
             let a8 = if xo == 0 {
-                eight(ctx.mb_a, 2 * (yo / 8) + 1)
+                eight(ctx.mb_a(), 2 * (yo / 8) + 1)
             } else {
                 None
             };
-            let b8 = if yo == 0 { eight(ctx.mb_b, 2 + xo / 8) } else { None };
+            let b8 = if yo == 0 { eight(ctx.mb_b(), 2 + xo / 8) } else { None };
             (a8.unwrap_or(count(a)), b8.unwrap_or(count(b)))
         }
         BlockCat::ChromaDc { comp } => {
             let f = |n: Option<NbMb>| n.map_or(unavailable, |n| u16::from(n.chroma_dc_coded[usize::from(comp)]));
-            (f(ctx.mb_a), f(ctx.mb_b))
+            (f(ctx.mb_a()), f(ctx.mb_b()))
         }
         BlockCat::ChromaAc { comp } => {
             let (a, b) = ctx.chroma_neighbours(usize::from(comp), usize::from(blk));

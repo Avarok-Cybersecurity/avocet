@@ -8,6 +8,7 @@
 use super::core::{CoreEncoder, EncodedFrame};
 use super::schedule::{Schedule, Sequential};
 use super::task::FrameTask;
+use crate::analysis::MbRecord;
 use crate::frame::{RefMeta, RefPicture};
 use crate::input::SourceFrame;
 use crate::ratecontrol::{FrameCost, LowRes, Verdict};
@@ -110,7 +111,7 @@ impl CoreEncoder {
                 (&l0, &l1),
                 sched,
                 &mut self.recon,
-                &mut self.decisions,
+                &mut self.records,
                 &mut self.weighted,
             );
             match self
@@ -144,7 +145,7 @@ impl CoreEncoder {
         pic.poc = meta.poc;
         if self.ctx.params.bframes > 0 {
             pic.col.clear();
-            pic.col.extend(self.decisions.iter().map(super::mbs::corner_motion));
+            pic.col.extend(self.records.iter().map(MbRecord::corners));
         }
         self.store.push(pic);
     }

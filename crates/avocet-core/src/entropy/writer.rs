@@ -1,9 +1,8 @@
-//! The entropy-coder seam: the syntax elements of I, P and B macroblocks, and the neighbour
-//! values both coders derive their contexts from (CAVLC nC, 9.2.1; CABAC ctxIdxInc, 9.3.3.1.1).
+//! The entropy-coder seam: the syntax elements of I, P and B macroblocks, which CAVLC and
+//! CABAC code in the context of ctx.rs.
 
-use crate::entropy::nb::{NbMb, PartNb};
+use super::ctx::SyntaxCtx;
 use crate::inter::{Mv, Partition};
-use crate::intra::modes::{ModeNb, block_at, block_origin};
 use alloc::vec::Vec;
 
 /// The slice a macroblock is coded in, as far as the macroblock syntax depends on it.
@@ -123,93 +122,21 @@ impl BlockCat {
     }
 }
 
-/// Neighbour syntax values of the current macroblock. Counts are TotalCoeff(coeff_token):
-/// `None` when the neighbouring macroblock is not available.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SyntaxCtx {
-    pub slice: SliceKind,
-    /// Whether the current macroblock is inter predicted (selects the me(v) column of
-    /// coded_block_pattern, Table 9-4).
-    pub inter: bool,
-    pub left_modes: [ModeNb; 4],
-    pub top_modes: [ModeNb; 4],
-    /// Luma blocks left of block column 0 (by row) and above block row 0 (by column).
-    pub luma_left: Option<[u8; 4]>,
-    pub luma_top: Option<[u8; 4]>,
-    /// Per component: chroma blocks left (by row) and above (by column).
-    pub chroma_left: [Option<[u8; 2]>; 2],
-    pub chroma_top: [Option<[u8; 2]>; 2],
-    /// The current macroblock's own counts, by luma4x4BlkIdx and chroma4x4BlkIdx.
-    pub cur_luma: [u8; 16],
-    pub cur_chroma: [[u8; 4]; 2],
-    /// Macroblocks A and B, when available.
-    pub mb_a: Option<NbMb>,
-    pub mb_b: Option<NbMb>,
-    /// Partitions (6.4.11.7) of the 4x4 blocks left of block column 0 (by row) and above
-    /// block row 0 (by column), and of the current macroblock's blocks (raster, 4 * by + bx).
-    pub part_left: [PartNb; 4],
-    pub part_top: [PartNb; 4],
-    pub cur_part: [PartNb; 16],
-    /// The same for list 1 (B slices; `Unavailable` elsewhere).
-    pub part_left1: [PartNb; 4],
-    pub part_top1: [PartNb; 4],
-    pub cur_part1: [PartNb; 16],
+/// The levels of one residual block: `levels[order[k]]` is level `k` of its coding order
+/// where bit `k` of `sig` is set, and every other level is zero.
+#[derive(Clone, Copy, Debug)]
+pub struct Block<'a> {
+    pub levels: &'a [i16],
+    /// Its length is the block's maxNumCoeff.
+    pub order: &'static [u8],
+    pub sig: u64,
 }
 
-impl SyntaxCtx {
-    /// The partitions A and B of the partition whose top-left 4x4 block is (bx, by)
-    /// (6.4.11.7): inside the current macroblock or in macroblock A or B. Inside, they are
-    /// always partitions coded earlier.
-    pub fn part_neighbours(&self, bx: usize, by: usize) -> (PartNb, PartNb) {
-        self.part_neighbours_list(0, bx, by)
-    }
-
-    /// `part_neighbours` as list `list` (0 or 1) sees them.
-    pub fn part_neighbours_list(&self, list: u8, bx: usize, by: usize) -> (PartNb, PartNb) {
-        let (left, top, cur) = if list == 0 {
-            (&self.part_left, &self.part_top, &self.cur_part)
-        } else {
-            (&self.part_left1, &self.part_top1, &self.cur_part1)
-        };
-        let a = if bx > 0 { cur[4 * by + bx - 1] } else { left[by] };
-        let b = if by > 0 { cur[4 * (by - 1) + bx] } else { top[bx] };
-        (a, b)
-    }
-
-    /// The counts of the luma blocks A and B of block `blk` (6.4.11.4): inside the current
-    /// macroblock or in macroblock A or B; `None` when that macroblock is not available.
-    pub fn luma_neighbours(&self, blk: usize) -> (Option<u8>, Option<u8>) {
-        let (xo, yo) = block_origin(blk);
-        let (bx, by) = (xo / 4, yo / 4);
-        let a = if bx > 0 {
-            Some(self.cur_luma[block_at(bx - 1, by)])
-        } else {
-            self.luma_left.map(|l| l[by])
-        };
-        let b = if by > 0 {
-            Some(self.cur_luma[block_at(bx, by - 1)])
-        } else {
-            self.luma_top.map(|t| t[bx])
-        };
-        (a, b)
-    }
-
-    /// The counts of the chroma blocks A and B of block `blk` (raster in the 8x8 block) of
-    /// component `comp` (6.4.11.5).
-    pub fn chroma_neighbours(&self, comp: usize, blk: usize) -> (Option<u8>, Option<u8>) {
-        let (bx, by) = (blk % 2, blk / 2);
-        let cur = &self.cur_chroma[comp];
-        let a = if bx > 0 {
-            Some(cur[blk - 1])
-        } else {
-            self.chroma_left[comp].map(|l| l[by])
-        };
-        let b = if by > 0 {
-            Some(cur[blk - 2])
-        } else {
-            self.chroma_top[comp].map(|t| t[bx])
-        };
-        (a, b)
+impl Block<'_> {
+    /// Level `k` of the coding order, one that `sig` names.
+    #[inline(always)]
+    pub fn level(&self, k: usize) -> i32 {
+        i32::from(self.levels[usize::from(self.order[k])])
     }
 }
 
@@ -232,9 +159,9 @@ pub trait EntropyWriter {
     fn intra_pred(&mut self, ctx: &SyntaxCtx, modes: &IntraPredSyntax);
     fn cbp(&mut self, ctx: &SyntaxCtx, luma: u8, chroma: u8);
     fn qp_delta(&mut self, ctx: &SyntaxCtx, delta: i8);
-    /// `coeffs` has `cat.max_num_coeff()` levels in coding order. An 8x8 block comes as one
+    /// `block` has `cat.max_num_coeff()` levels. An 8x8 block comes as one
     /// `BlockCat::Luma8x8` of 64 levels, which CAVLC codes as its four interleaved lists.
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, coeffs: &[i32]);
+    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block);
     fn end_mb(&mut self, last_in_slice: bool);
     /// The slice RBSP: slice header and data, with trailing bits.
     fn finish(self) -> Vec<u8>;

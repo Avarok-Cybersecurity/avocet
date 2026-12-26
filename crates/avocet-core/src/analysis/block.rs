@@ -3,7 +3,7 @@
 //! 8.5.14).
 
 use crate::intra::clip1;
-use crate::transform::{dct4, quant, scale, scan};
+use crate::transform::{dct4, quant, scale};
 
 /// Gathers the 4x4 block at (x, y) of a row-major plane of width `n`.
 pub fn take4(src: &[u8], n: usize, x: usize, y: usize) -> [u8; 16] {
@@ -121,9 +121,4 @@ pub fn reconstruct_dc(dst: &mut [u8], pred: &[u8], n: usize, dc: i32) {
         let (d, p) = (d.first_chunk_mut::<4>(), p.first_chunk::<4>());
         *d.expect("4 samples") = p.expect("4 samples").map(|p| clip1(i32::from(p) + r));
     }
-}
-
-/// Raster levels to the coded zig-zag list.
-pub fn to_scan(levels: &[i32; 16]) -> [i32; 16] {
-    scan::scan(levels)
 }

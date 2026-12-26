@@ -3,8 +3,7 @@
 //! bi-predicted blocks (8.7.2.1), the B mb_type bin strings and contexts (Table 9-37,
 //! 9.3.3.1.1.3), the B frame QP offset (spec 05 §1) and pic_order_cnt_lsb's range.
 
-use avocet_core::analysis::LevelCounts;
-use avocet_core::analysis::decision::{BPred, LumaMode, MbDecision};
+use avocet_core::analysis::{BPred, LumaMode, MbRecord};
 use avocet_core::deblock::strength::{self, EdgeMb, Side};
 use avocet_core::entropy::cabac::inter;
 use avocet_core::frame::{Dpb, Picture, RefPicture};
@@ -16,6 +15,7 @@ use avocet_core::syntax::sps::log2_max_poc_lsb;
 
 mod common;
 use common::bins::{ctx_bins, record};
+use common::state::head;
 
 fn pic(frame_num: u32, poc: i32) -> RefPicture {
     let p = Picture::new(&Geometry::new(16, 16).expect("geometry"));
@@ -135,18 +135,9 @@ fn spatial_direct_8_4_1_2_2() {
     assert_eq!(m[0].l0, bm(1, 4, 4), "only A has index 1: its vector (8.4.1.3.1)");
 }
 
-fn b_mb(motion: BiMotion) -> MbDecision {
+fn b_mb(motion: BiMotion) -> MbRecord {
     let mvd = [Mv::ZERO; 2];
-    MbDecision {
-        luma_mode: LumaMode::BInter(BPred { motion, mvd }),
-        chroma_mode: 0,
-        qp: 26,
-        luma_dc: [0; 16],
-        luma: [[0; 16]; 16],
-        chroma_dc: [[0; 4]; 2],
-        chroma_ac: [[[0; 16]; 4]; 2],
-        counts: LevelCounts::default(),
-    }
+    MbRecord::of(&head(LumaMode::BInter(BPred { motion, mvd })))
 }
 
 fn bs_b(p: BiMotion, q: BiMotion) -> u8 {

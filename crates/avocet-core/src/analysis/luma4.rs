@@ -1,19 +1,22 @@
 //! Intra_4x4: per-block mode search, then coding and reconstruction of each block before the
 //! next one is predicted from it (8.3.1, 8.5.1).
 
-use super::block::{reconstruct_into, residual, take4, to_scan, transform_quant};
+use super::block::{reconstruct_into, residual, take4, transform_quant};
 use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
+use super::state::level16;
 use crate::intra::modes::{block_neighbour_modes, block_origin, predicted_mode};
 use crate::intra::pred4x4::{self, Edge4};
 use crate::kernels::Kernels;
+use crate::transform::scan::significant;
 
 #[derive(Clone, Debug)]
 pub struct Intra4x4 {
     pub cost: u32,
     pub modes: [u8; 16],
-    /// Levels per luma4x4BlkIdx, zig-zag order.
-    pub levels: [[i32; 16]; 16],
+    /// Levels per luma4x4BlkIdx, raster order, and which are not zero (`LevelMap::luma`).
+    pub levels: [[i16; 16]; 16],
+    pub map: [u16; 16],
     pub recon: [u8; 256],
 }
 
@@ -83,6 +86,7 @@ pub fn encode(
         cost: 0,
         modes: [0; 16],
         levels: [[0; 16]; 16],
+        map: [0; 16],
         recon: [0; 256],
     };
     for blk in 0..16 {
@@ -104,7 +108,8 @@ pub fn encode(
         let (levels, _) = transform_quant(&residual(&s, &pred), qp, max_level, false);
         reconstruct_into(k, &mut out.recon[16 * yo + xo..], 16, &pred, 4, &levels, qp, false);
         out.modes[blk] = best;
-        out.levels[blk] = to_scan(&levels);
+        out.levels[blk] = levels.map(level16);
+        out.map[blk] = significant(&out.levels[blk]);
         out.cost += best_cost;
         if out.cost >= limit {
             return None;

@@ -6,8 +6,9 @@ use super::contexts::{Contexts, InitSet};
 use super::engine::Engine;
 use super::{ctxinc, elements, inter, residual};
 use crate::bitstream::BitWriter;
+use crate::entropy::ctx::SyntaxCtx;
 use crate::entropy::nb::{NbKind, NbMb, PartNb};
-use crate::entropy::writer::{BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind, SyntaxCtx};
+use crate::entropy::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
 use crate::inter::{Mv, Partition};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -69,7 +70,7 @@ impl Cabac {
     fn part_neighbours(&self, ctx: &SyntaxCtx, list: u8, part: u8) -> (PartNb, PartNb) {
         let p = self.partition.expect("ref_idx_lX and mvd_lX follow an inter mb_type");
         let r = p.rect(usize::from(part));
-        ctx.part_neighbours_list(list, r.x, r.y)
+        ctx.part_neighbours(list, r.x, r.y)
     }
 }
 
@@ -77,7 +78,7 @@ impl Cabac {
 /// neither B_Skip nor B_Direct_16x16.
 fn b_inc0(ctx: &SyntaxCtx) -> u16 {
     let f = |n: Option<NbMb>| u16::from(n.is_some_and(|n| !matches!(n.kind, NbKind::Skip | NbKind::Direct)));
-    f(ctx.mb_a) + f(ctx.mb_b)
+    f(ctx.mb_a()) + f(ctx.mb_b())
 }
 
 /// Macroblock A or B as mb_skip_flag's ctxIdxInc reads it: available, and skipped or not.
@@ -97,7 +98,7 @@ impl EntropyWriter for Cabac {
             SliceKind::B { .. } => inter::MB_SKIP_B,
             SliceKind::I | SliceKind::P { .. } => inter::MB_SKIP_P,
         };
-        inter::mb_skip_flag(&mut self.coder, offset, skipped, mb_nb(ctx.mb_a), mb_nb(ctx.mb_b));
+        inter::mb_skip_flag(&mut self.coder, offset, skipped, mb_nb(ctx.mb_a()), mb_nb(ctx.mb_b()));
     }
 
     fn mb_type(&mut self, ctx: &SyntaxCtx, t: MbType) {
@@ -147,12 +148,12 @@ impl EntropyWriter for Cabac {
         self.qp_delta_nonzero = delta != 0;
     }
 
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, coeffs: &[i32]) {
+    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block) {
         let inc = match cat {
             BlockCat::Luma8x8 => 0,
             _ => ctxinc::coded_block_flag(ctx, cat, blk),
         };
-        residual::residual_block(&mut self.coder, cat, inc, coeffs);
+        residual::residual_block(&mut self.coder, cat, inc, block);
     }
 
     fn end_mb(&mut self, last_in_slice: bool) {

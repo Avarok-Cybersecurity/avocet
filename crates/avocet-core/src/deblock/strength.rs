@@ -4,9 +4,8 @@
 //! pictures, a different number of vectors, or vectors 4 or more quarter samples apart (for
 //! bi-predicted blocks, compared per reference picture); otherwise 0.
 
-use crate::analysis::decision::MbDecision;
+use crate::analysis::MbRecord;
 use crate::inter::{BlockMotion, Mv};
-use crate::intra::modes::block_at;
 
 /// bS for an edge with an intra macroblock on at least one side.
 pub const fn intra(mb_edge: bool) -> u8 {
@@ -25,31 +24,26 @@ pub struct EdgeMb {
 }
 
 impl EdgeMb {
-    pub fn of(d: &MbDecision) -> EdgeMb {
-        let coded = (0..16).fold(0u16, |m, i| {
-            m | (u16::from(d.luma_total_coeff(block_at(i % 4, i / 4)) > 0) << i)
-        });
+    pub fn of(r: &MbRecord) -> EdgeMb {
         EdgeMb {
-            intra: d.is_intra(),
-            coded,
-            motion: core::array::from_fn(|i| d.block_motion(i % 4, i / 4)),
+            intra: r.is_intra(),
+            coded: r.coded,
+            motion: core::array::from_fn(|i| r.motion[QUADRANT[i]].l0),
             motion1: None,
         }
     }
 
     /// `of`, with both lists for a macroblock of a B picture (`bi`).
-    pub fn of_kind(d: &MbDecision, bi: bool) -> EdgeMb {
-        let e = EdgeMb::of(d);
-        if !bi {
-            return e;
-        }
+    pub fn of_kind(r: &MbRecord, bi: bool) -> EdgeMb {
         EdgeMb {
-            motion: core::array::from_fn(|i| d.bi_motion(i % 4, i / 4).l0),
-            motion1: Some(core::array::from_fn(|i| d.bi_motion(i % 4, i / 4).l1)),
-            ..e
+            motion1: bi.then(|| core::array::from_fn(|i| r.motion[QUADRANT[i]].l1)),
+            ..EdgeMb::of(r)
         }
     }
 }
+
+/// The 8x8 quadrant of each 4x4 block, both in raster order.
+const QUADRANT: [usize; 16] = [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3];
 
 /// One side of an edge: the macroblock, the 4x4 block (column, row) holding p0 or q0, and the
 /// slice's RefPicList0 and RefPicList1 as reference picture identities (indexed by refIdxLX).

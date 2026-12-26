@@ -2,14 +2,14 @@
 //! each macroblock row's analysis and entropy coding, and of each picture's deblocking,
 //! half-sample planes and lookahead costs, on the one-thread driver. It is a schedule
 //! (`Schedule`) of this crate, so the core is unchanged: it runs the core's own steps in
-//! `Sequential`'s order (analyse and store each macroblock of a slice, settle the slice,
-//! code it, then deblock the picture), splitting only where the clock is read. The stream
-//! is therefore `Sequential`'s, which `tests/row_trace.rs` checks.
+//! `Sequential`'s order (analyse, store and code each macroblock, then deblock the picture),
+//! reading the clock between a macroblock's analysis and its coding and summing each over
+//! the row. The stream is therefore `Sequential`'s, which `tests/row_trace.rs` checks.
 //!
 //! The clock is `CLOCK_THREAD_CPUTIME_ID` (Unix only). Traces are measurements of this
 //! machine: they belong on the hosted runners' bench (23a.2), never in a gate.
 
-use avocet_core::analysis::{MbDecision, MbEntries, NbRow};
+use avocet_core::analysis::{MbRecord, MbState, NbRow};
 use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, Sequential, split_slices};
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::kernels::Kernels;
@@ -20,7 +20,7 @@ use avocet_core::ratecontrol::{FrameCost, LowRes};
 pub enum Stage {
     /// Analysis and reconstruction of one macroblock row.
     Analysis,
-    /// Entropy coding of one macroblock row (its slice's QPs settled).
+    /// Entropy coding of one macroblock row.
     Entropy,
     /// The loop filter over the whole picture.
     Deblock,
@@ -89,37 +89,44 @@ impl Traced {
 }
 
 impl Schedule for Traced {
-    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, decisions: &mut [MbDecision]) -> Vec<CodedSlice> {
-        let (geo, spans) = (*job.geometry(), job.slices().to_vec());
-        let w = geo.mb_width();
-        let (pic, mut coded) = (self.pictures, Vec::with_capacity(spans.len()));
-        for (si, part) in split_slices(&spans, decisions).into_iter().enumerate() {
-            let first = spans[si].first_mb;
+    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice> {
+        let (w, spans) = (job.geometry().mb_width(), job.slices());
+        let (index, mut coded) = (self.pictures, Vec::with_capacity(spans.len()));
+        let mut mb = MbState::new();
+        for (si, part) in split_slices(spans, records).into_iter().enumerate() {
+            let (mut nb, mut coder) = (NbRow::new(w), job.slice_coder(si));
             // Slices are whole macroblock rows (design 2.5).
-            let row_ends: Vec<usize> = (1..=part.len() / w).map(|k| k * w).collect();
-            let (mut start, mut nb) = (0, NbRow::new(w));
-            for &end in &row_ends {
-                let row = u32::try_from((first + start) / w).expect("rows fit u32");
-                self.timed(pic, Some(row), Stage::Analysis, || {
-                    for i in start..end {
-                        let ctx = job.mb_ctx(si, first + i);
-                        let out = job.analyse(&ctx, recon, &nb.window(&ctx));
-                        job.store(recon, &ctx, &out.recon);
-                        nb.store(ctx.mb_x, &MbEntries::of(&out.decision));
-                        part[i] = out.decision;
-                    }
-                });
-                start = end;
-            }
-            job.settle(part);
-            let mut coder = job.slice_coder(si);
-            for &end in &row_ends {
-                let row = u32::try_from((first + end - w) / w).expect("rows fit u32");
-                self.timed(pic, Some(row), Stage::Entropy, || coder.code(&geo, &part[..end]));
+            for (r, row) in part.chunks_exact_mut(w).enumerate() {
+                let first = spans[si].first_mb + r * w;
+                let (mut analysis, mut entropy, mut last) = (0, 0, thread_cpu_ns());
+                let mut lap = |sum: &mut u64| {
+                    let now = thread_cpu_ns();
+                    *sum += now - std::mem::replace(&mut last, now);
+                };
+                for (x, record) in row.iter_mut().enumerate() {
+                    let ctx = job.mb_ctx(si, first + x);
+                    let win = nb.window(&ctx);
+                    job.analyse(&ctx, recon, &win, &mut mb);
+                    job.store(recon, &ctx, &mb.recon);
+                    lap(&mut analysis);
+                    let entries = coder.code(&ctx, &win, &mut mb);
+                    nb.store(ctx.mb_x, &entries);
+                    *record = MbRecord::of(&mb.head);
+                    lap(&mut entropy);
+                }
+                let row = Some(u32::try_from(first / w).expect("rows fit u32"));
+                for (stage, cpu_ns) in [(Stage::Analysis, analysis), (Stage::Entropy, entropy)] {
+                    self.samples.push(RowSample {
+                        index,
+                        row,
+                        stage,
+                        cpu_ns,
+                    });
+                }
             }
             coded.push(coder.finish());
         }
-        self.timed(pic, None, Stage::Deblock, || job.deblock_picture(recon, decisions));
+        self.timed(index, None, Stage::Deblock, || job.deblock_picture(recon, records));
         self.pictures += 1;
         coded
     }
