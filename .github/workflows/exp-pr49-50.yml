@@ -1,0 +1,99 @@
+name: exp-pr49-50
+
+# One-off view on a throwaway branch (never merged): changes to avocet that must leave their
+# streams unchanged, each on its exact commit against the same base: stream equality, time and
+# instructions per macroblock (bench/ci/same_ab.py).
+
+on:
+  push:
+    branches: ["exp/pr49-50"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+  BEFORE: 24661659bdc230f2cd28888e82f5b5cfd43916f9
+  AFTERS: pr49 pr50
+  AFTER_PR49: b286c1af2438188db90efd51dd67da107f80fe3f
+  AFTER_PR50: 0c72c2d37803b4eee3fd9f090936d2ff54f32673
+
+jobs:
+  time:
+    name: time ${{ matrix.include_clip }} ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aq, psnr]
+        include_clip: [pedestrian_area_1080p25_300f, sintel_trailer_1080p24_f480_300f, fourpeople_720p60_300f, johnny_720p60]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BENCH_RUNNER: ubuntu-24.04
+      BENCH_MODE: ${{ matrix.mode }}
+      CLIPS: ${{ matrix.include_clip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Group of the clip
+        run: |
+          group=$(python3 bench/ci/clips.py groups "$CLIPS" | python3 -c 'import json, sys; g = json.load(sys.stdin); assert len(g) == 1, g; print(g[0])')
+          echo "BENCH_GROUP=$group" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+          group: ${{ env.BENCH_GROUP }}
+      - name: valgrind
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends valgrind
+          valgrind --version
+      - name: Build the drivers in unmodified checkouts
+        run: |
+          for t in BEFORE $(for n in $AFTERS; do echo "AFTER_${n^^}"; done); do
+            git fetch -q --depth 1 origin "${!t}"
+            git worktree add -q "$RUNNER_TEMP/$t" "${!t}"
+            git -C "$RUNNER_TEMP/$t" status --short
+            cargo build --release --locked --manifest-path "$RUNNER_TEMP/$t/bench/drivers/avocet/Cargo.toml"
+            echo "${t}_DRIVER=$RUNNER_TEMP/$t/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
+          done
+      - name: Run
+        run: python3 bench/ci/same_ab.py run --rounds 7 --min-wall-s 2 --cg-frames 30 --clip "$CLIPS" --out "ab-time-${CLIPS}-${BENCH_MODE}.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ab-time-${{ matrix.include_clip }}-${{ matrix.mode }}
+          path: ab-*.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: [time]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ab-*
+          path: results
+          merge-multiple: false
+      - name: Tables
+        run: |
+          set -o pipefail
+          python3 bench/ci/same_ab.py report results | tee same-ab.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: same-ab-report
+          path: |
+            same-ab.md
+            results
