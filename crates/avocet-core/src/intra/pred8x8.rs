@@ -182,7 +182,7 @@ pub fn predict(mode: u8, f: &Filtered) -> [u8; 64] {
             if y % 2 == 0 {
                 A2 + C + 1 + y / 2
             } else {
-                A3 + C + 1 + y / 2
+                A3 + C + 2 + y / 2
             }
         }),
         _ => {
