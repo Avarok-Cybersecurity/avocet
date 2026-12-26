@@ -38,7 +38,10 @@ def command(encoder, a, mode, crf, threads, frames):
 
 
 def run(cmd, env, prefix=()):
-    return subprocess.run([*prefix, *cmd], env=env, check=True, capture_output=True, text=True)
+    p = subprocess.run([*prefix, *cmd], env=env, capture_output=True, text=True)
+    if p.returncode:
+        sys.exit(f"exit {p.returncode}: {' '.join([*prefix, *cmd])}\n{p.stderr[-3000:]}")
+    return p
 
 
 def matched_crf(encoder, a, mode):
@@ -70,7 +73,8 @@ def timed(cmd, env, reps, out):
 
 def counters(cmd, env):
     """Hardware instruction and cycle totals, or None where the VM exposes no PMU."""
-    p = run(cmd, env, ["perf", "stat", "-x", ",", "-e", "instructions:u,cycles:u", "--"])
+    p = subprocess.run(["perf", "stat", "-x", ",", "-e", "instructions:u,cycles:u", "--", *cmd], env=env,
+                       capture_output=True, text=True)
     vals = {}
     for line in p.stderr.splitlines():
         f = line.split(",")
