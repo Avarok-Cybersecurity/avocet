@@ -43,7 +43,6 @@ fn in_place_cost_equals_copied_prediction() {
                 },
                 mvp,
                 lambda: 3,
-                metric: Metric::Satd,
                 window: Window {
                     lo: Mv::new(-128, -128),
                     hi: Mv::new(128, 128),
@@ -53,8 +52,10 @@ fn in_place_cost_equals_copied_prediction() {
             for mv in (-9i16..=9).flat_map(|vy| (-9i16..=9).map(move |vx| Mv::new(vx, vy))) {
                 let mut pred = [0u8; 256];
                 predict_luma(&r, area, mv, &mut pred, 16, &k);
-                let want = k.satd(&src[at..], 64, &pred, 16, w, h) + 3 * mvd_bits(mv, mvp);
-                assert_eq!(s.satd_cost(mv), want, "{w}x{h} at ({x}, {y}), mv {mv:?}");
+                for m in [Metric::Satd, Metric::Sad] {
+                    let want = k.distortion(m, &src[at..], 64, &pred, 16, w, h) + 3 * mvd_bits(mv, mvp);
+                    assert_eq!(s.subpel_cost(mv, m), want, "{m:?} {w}x{h} at ({x}, {y}), mv {mv:?}");
+                }
             }
         }
     }

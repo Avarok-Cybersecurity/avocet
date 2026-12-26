@@ -129,8 +129,8 @@ pub struct Params {
     /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
     /// too (with `intra4x4` and `intra8x8`).
     pub intra_nxn_inter: bool,
-    /// How mode decision and sub-sample refinement measure distortion.
-    pub metric: Metric,
+    /// How mode decision measures distortion: intra modes, and inter against intra candidates.
+    pub decision_metric: Metric,
     pub deblock: Deblock,
     /// Slices per picture, laid out as whole macroblock rows.
     pub slices: NonZeroU16,
@@ -173,7 +173,7 @@ impl Params {
             transform8x8: row.transform8x8,
             intra8x8: row.intra8x8,
             intra_nxn_inter: row.intra_nxn_inter,
-            metric: row.metric,
+            decision_metric: row.decision_metric,
             deblock: row.deblock,
             slices: row.slices,
             chroma_qp_offset: row.chroma_qp_offset,

@@ -170,7 +170,7 @@ pub fn resolve(
     p.lossless_intra4x4 = s.partitions.map_or(p.lossless_intra4x4, |parts| parts.i4x4);
     p.intra_nxn_inter = s.partitions.map_or(p.intra_nxn_inter, |parts| parts.i4x4);
     p.intra_nxn_inter = s.intra_nxn_inter.unwrap_or(p.intra_nxn_inter);
-    p.metric = s.metric.unwrap_or(p.metric);
+    p.decision_metric = s.decision_metric.unwrap_or(p.decision_metric);
     p.intra8x8 = s.partitions.map_or(p.intra8x8, |parts| parts.i8x8);
     p.transform8x8 = s.dct8x8.unwrap_or(p.transform8x8);
     if s.profile == Some(ProfileCap::Baseline) {

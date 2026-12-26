@@ -48,6 +48,7 @@ pub fn apply(s: &Settings, p: &mut Params) {
     m.range = s.merange.map_or(m.range, |r| r.clamp(4, 512) as u16);
     m.subpel = s.subme.map_or(m.subpel, |v| subpel_of_subme(v as u8));
     m.subpel_ring = s.subpel_ring.unwrap_or(m.subpel_ring);
+    m.subpel_metric = s.subpel_metric.unwrap_or(m.subpel_metric);
     m.partitions = s.partitions.map_or(m.partitions, |parts| parts.p8x8);
     m.early_skip = s.fast_pskip.unwrap_or(m.early_skip);
 }

@@ -34,7 +34,7 @@ pub struct PresetRow {
     pub intra8x8: bool,
     /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
     pub intra_nxn_inter: bool,
-    pub metric: Metric,
+    pub decision_metric: Metric,
     pub deblock: Deblock,
     pub slices: NonZeroU16,
     pub chroma_qp_offset: i8,
@@ -106,6 +106,7 @@ const fn motion(
         range: SEARCH_RANGE,
         subpel,
         subpel_ring,
+        subpel_metric: Metric::Satd,
         partitions,
         early_skip,
     }
@@ -125,7 +126,7 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
         intra_nxn_inter: true,
-        metric: Metric::Satd,
+        decision_metric: Metric::Satd,
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
             Deblock::Off

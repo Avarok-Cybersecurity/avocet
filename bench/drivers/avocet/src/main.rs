@@ -3,8 +3,8 @@
 //! Options (x264's meanings, applied over the preset row through `Settings`):
 //! `--recon <file.yuv>`, `--subme <n>`, `--merange <n>`, `--partitions <i4x4>,<p8x8>`
 //! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
-//! `--pbratio <x>`; and avocet's own `--subpel-ring <cross|square>`, `--metric <satd|sad>`,
-//! `--intra-nxn-inter <0|1>`.
+//! `--pbratio <x>`; and avocet's own `--subpel-ring <cross|square>`, `--subpel-metric <satd|sad>`,
+//! `--decision-metric <satd|sad>`, `--intra-nxn-inter <0|1>`.
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
 //! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
@@ -41,6 +41,14 @@ fn preset(name: &str) -> Preset {
     }
 }
 
+fn metric(v: Option<&String>) -> Metric {
+    match v.map(String::as_str) {
+        Some("satd") => Metric::Satd,
+        Some("sad") => Metric::Sad,
+        _ => fail("a metric is satd or sad"),
+    }
+}
+
 fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
     let mut recon = None;
     let mut it = rest.iter();
@@ -61,13 +69,8 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
                     _ => fail("--subpel-ring cross|square"),
                 })
             }
-            "--metric" => {
-                s.metric = Some(match it.next().map(String::as_str) {
-                    Some("satd") => Metric::Satd,
-                    Some("sad") => Metric::Sad,
-                    _ => fail("--metric satd|sad"),
-                })
-            }
+            "--subpel-metric" => s.subpel_metric = Some(metric(it.next())),
+            "--decision-metric" => s.decision_metric = Some(metric(it.next())),
             "--intra-nxn-inter" => {
                 s.intra_nxn_inter = Some(match it.next().map(String::as_str) {
                     Some("1") => true,

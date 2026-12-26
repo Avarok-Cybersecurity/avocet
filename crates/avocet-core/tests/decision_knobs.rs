@@ -9,9 +9,10 @@ use avocet_core::params::{Metric, PRESETS, Params, Partitions, Settings, SubpelR
 use common::settings::{buildable, ok};
 
 #[test]
-fn every_row_decides_by_satd_with_inter_nxn() {
+fn every_row_measures_by_satd_with_inter_nxn() {
     for r in &PRESETS {
-        assert_eq!((r.metric, r.intra_nxn_inter), (Metric::Satd, true), "{:?}", r.preset);
+        let knobs = (r.motion.subpel_metric, r.decision_metric, r.intra_nxn_inter);
+        assert_eq!(knobs, (Metric::Satd, Metric::Satd, true), "{:?}", r.preset);
     }
 }
 
@@ -38,19 +39,30 @@ fn partitions_decide_the_inter_picture_intra_search() {
     assert!(!with(&|s| s.partitions = Some(parts(false))).intra_nxn_inter);
 }
 
+/// (ring, refinement metric, decision metric, inter-picture intra search) with `f` applied.
+fn knobs(f: &dyn Fn(&mut Settings)) -> (SubpelRing, Metric, Metric, bool) {
+    let p = with(f);
+    (
+        p.motion.subpel_ring,
+        p.motion.subpel_metric,
+        p.decision_metric,
+        p.intra_nxn_inter,
+    )
+}
+
 #[test]
-fn the_avocet_settings_override_the_row() {
-    let row = with(&|_| {});
-    assert_eq!(row.motion.subpel_ring, SubpelRing::Cross, "ultrafast's row");
-    assert_eq!(row.metric, Metric::Satd);
-    let set = with(&|s| {
-        s.subpel_ring = Some(SubpelRing::Square);
-        s.metric = Some(Metric::Sad);
-        s.intra_nxn_inter = Some(false);
-    });
+fn each_setting_overrides_its_own_knob_only() {
+    use Metric::{Sad, Satd};
+    use SubpelRing::{Cross, Square};
+    assert_eq!(knobs(&|_| {}), (Cross, Satd, Satd, true), "ultrafast's row");
+    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Satd, Satd, true));
+    assert_eq!(knobs(&|s| s.subpel_metric = Some(Sad)), (Cross, Sad, Satd, true));
+    assert_eq!(knobs(&|s| s.decision_metric = Some(Sad)), (Cross, Satd, Sad, true));
+    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Satd, Satd, false));
     assert_eq!(
-        (set.motion.subpel_ring, set.metric, set.intra_nxn_inter),
-        (SubpelRing::Square, Metric::Sad, false)
+        knobs(&|s| s.subme = Some(9)),
+        (Cross, Satd, Satd, true),
+        "subme sets the level"
     );
     let both = with(&|s| {
         s.partitions = Some(parts(false));
@@ -58,12 +70,7 @@ fn the_avocet_settings_override_the_row() {
     });
     assert!(
         both.intra_nxn_inter && !both.intra4x4,
-        "the explicit setting wins over partitions"
-    );
-    assert_eq!(
-        with(&|s| s.subme = Some(9)).motion.subpel_ring,
-        row.motion.subpel_ring,
-        "subme sets the level only"
+        "the setting wins over partitions"
     );
 }
 
