@@ -118,7 +118,7 @@ fn intra4x4_satd_body(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32;
         ];
         let lanes = pair(d);
         out[m0] = u32::from(vaddv_u16(vget_low_u16(lanes)));
-        out[m1] = u32::from(vaddv_u16(vget_low_u16(lanes)));
+        out[m1] = u32::from(vaddv_u16(vget_high_u16(lanes)));
     }
     out
 }
