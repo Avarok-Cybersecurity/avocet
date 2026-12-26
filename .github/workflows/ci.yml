@@ -134,6 +134,7 @@ jobs:
           for f in avx512f avx512bw avx512cd avx512dq avx512vl; do
             case " $flags " in *" $f "*) ;; *) native=0 ;; esac
           done
+          native=0 # scratch: force the emulator
           if [ "$native" = 1 ]; then
             echo "AVX-512 (x86-64-v4) present: tests run natively"
             echo "AVX512_SCOPE=--workspace" >> "$GITHUB_ENV"
