@@ -1,6 +1,6 @@
-//! The row chain of an I or P picture, one task on one thread (design 23.3 mode c, 23b step
-//! 12). Before macroblock row r it waits until each reference has `ref_rows_needed(r)` rows
-//! final; then it codes the row in one pass, each macroblock analysed, constructed into the
+//! The row chain of a picture, one task on one thread (design 23.3 mode c, 23b steps 12 and
+//! 14). Before macroblock row r it waits until each reference, of both lists, has
+//! `ref_rows_needed(r)` rows final (a B picture reads the co-located motion of those rows too); then it codes the row in one pass, each macroblock analysed, constructed into the
 //! output picture and its syntax written while it is in cache; then it deblocks the row
 //! above in place and publishes the rows now final to the pictures that predict from this
 //! one. Nothing is handed to another thread and no second picture is kept.
@@ -12,19 +12,19 @@
 //! `PictureJob::code_slice` takes them; deblocking row r - 1 reads only the records of the
 //! rows coded before it. A slice starts with a new neighbour row, as `code_slice` does.
 
-use super::shared::{Publisher, SharedRef};
+use super::code::Lists;
+use super::shared::Publisher;
 use avocet_core::analysis::{MbCtx, MbRecord, MbState, NbRow, Window};
 use avocet_core::encoder::{CodedSlice, PictureJob, SliceCoder};
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::inter::ref_rows_needed;
 use std::ops::Range;
-use std::sync::Arc;
 
 /// Codes, deblocks and publishes every row of `job` into `recon` and `records` (one per
 /// macroblock); returns the coded slices in address order.
 pub(crate) fn code(
     job: &PictureJob<'_>,
-    l0: &[Arc<SharedRef>],
+    lists: &Lists,
     recon: &mut Picture,
     records: &mut [MbRecord],
     mut publisher: Option<&mut Publisher>,
@@ -33,10 +33,10 @@ pub(crate) fn code(
     let filters = job.filters();
     let (mut chain, mut published) = (Chain::new(job), 0);
     for r in 0..rows {
-        for reference in l0 {
+        for reference in lists.0.iter().chain(&lists.1) {
             reference.wait_rows(ref_rows_needed(r, rows));
         }
-        chain.code(job, r * w..(r + 1) * w, l0, recon, records);
+        chain.code(job, r * w..(r + 1) * w, lists, recon, records);
         if job.deblocks() && r > 0 {
             deblock_row(job, recon, &filters, records, r - 1);
         }
@@ -47,7 +47,7 @@ pub(crate) fn code(
         if let Some(p) = publisher.as_deref_mut()
             && k > published
         {
-            p.publish(recon, k);
+            p.publish(recon, records, k);
             published = k;
         }
     }
@@ -84,7 +84,7 @@ impl Chain {
         &mut self,
         job: &PictureJob<'_>,
         addrs: Range<usize>,
-        l0: &[Arc<SharedRef>],
+        lists: &Lists,
         recon: &mut Picture,
         records: &mut [MbRecord],
     ) {
@@ -97,7 +97,7 @@ impl Chain {
         for (addr, record) in addrs.clone().zip(&mut records[addrs]) {
             let ctx = job.mb_ctx(self.si, addr);
             let win = self.nb.window(&ctx);
-            analyse_mb(job, &ctx, recon, &win, l0, &mut self.mb);
+            analyse_mb(job, &ctx, recon, &win, lists, &mut self.mb);
             job.store(recon, &ctx, &self.mb.recon);
             let entries = self.coder.code(&ctx, &win, &mut self.mb);
             self.nb.store(ctx.mb_x, &entries);
@@ -126,24 +126,25 @@ fn deblock_row(
 
 /// Analyses one macroblock with its references lent for the macroblock only, so a
 /// producer publishing rows waits for one macroblock at most.
-fn analyse_mb(
-    job: &PictureJob<'_>,
-    ctx: &MbCtx,
-    recon: &Picture,
-    win: &Window,
-    l0: &[Arc<SharedRef>],
-    out: &mut MbState,
-) {
-    match l0 {
-        [] => job.analyse_with(ctx, recon, win, (&[], &[]), out),
-        [one] => {
+fn analyse_mb(job: &PictureJob<'_>, ctx: &MbCtx, recon: &Picture, win: &Window, lists: &Lists, out: &mut MbState) {
+    match (&lists.0[..], &lists.1[..]) {
+        ([], []) => job.analyse_with(ctx, recon, win, (&[], &[]), out),
+        ([one], []) => {
             let g = one.read();
             job.analyse_with(ctx, recon, win, (&[&*g], &[]), out)
         }
-        many => {
-            let guards: Vec<_> = many.iter().map(|r| r.read()).collect();
-            let pics: Vec<&RefPicture> = guards.iter().map(|g| &**g).collect();
-            job.analyse_with(ctx, recon, win, (&pics, &[]), out)
+        ([a], [b]) => {
+            let (ga, gb) = (a.read(), b.read());
+            job.analyse_with(ctx, recon, win, (&[&*ga], &[&*gb]), out)
+        }
+        (l0, l1) => {
+            let (g0, g1): (Vec<_>, Vec<_>) = (
+                l0.iter().map(|r| r.read()).collect(),
+                l1.iter().map(|r| r.read()).collect(),
+            );
+            let p0: Vec<&RefPicture> = g0.iter().map(|g| &**g).collect();
+            let p1: Vec<&RefPicture> = g1.iter().map(|g| &**g).collect();
+            job.analyse_with(ctx, recon, win, (&p0, &p1), out)
         }
     }
 }
