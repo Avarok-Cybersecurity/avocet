@@ -29,24 +29,32 @@ struct Stats {
     rr: u64,
 }
 
-fn stats(src: &Plane, r: &Plane) -> Stats {
-    let mut st = Stats::default();
-    for y in 0..src.height() {
-        let (a, b) = (src.row(y), r.row(y));
-        let (mut s, mut rs, mut ss, mut rr) = (0u64, 0u64, 0u64, 0u64);
-        for (&x, &p) in a.iter().zip(b) {
-            let (x, p) = (u64::from(x), u64::from(p));
-            (s, rs, ss, rr) = (s + x, rs + p, ss + x * x, rr + p * p);
+/// Samples summed in 32 bits before widening: 4096 · 255² stays below 2^32.
+const RUN: usize = 4096;
+
+/// Sum and sum of squares of a plane's samples.
+fn sums(p: &Plane) -> (u64, u64) {
+    let (mut s, mut ss) = (0u64, 0u64);
+    for run in p.data().chunks(RUN) {
+        let (mut rs, mut rss) = (0u32, 0u32);
+        for &v in run {
+            let v = u32::from(v);
+            (rs, rss) = (rs + v, rss + v * v);
         }
-        st = Stats {
-            n: st.n + a.len() as u64,
-            s: st.s + s,
-            r: st.r + rs,
-            ss: st.ss + ss,
-            rr: st.rr + rr,
-        };
+        (s, ss) = (s + u64::from(rs), ss + u64::from(rss));
     }
-    st
+    (s, ss)
+}
+
+fn stats(src: &Plane, r: &Plane) -> Stats {
+    let ((s, ss), (rs, rr)) = (sums(src), sums(r));
+    Stats {
+        n: src.data().len() as u64,
+        s,
+        r: rs,
+        ss,
+        rr,
+    }
 }
 
 /// The weight (in 1/64) and offset that map the reference's mean and spread onto the
@@ -71,18 +79,18 @@ fn fit(st: Stats) -> Option<Weight> {
 
 /// Co-located absolute differences over every `ROW_STEP`-th row: unweighted, then weighted.
 fn differences(src: &Plane, r: &Plane, wt: Weight) -> (u64, u64) {
+    // Every sample value weighted once (`weigh`, 8-274), then looked up.
+    let mut table: [u8; 256] = core::array::from_fn(|v| v as u8);
+    weigh(&mut table, 256, 256, 1, DENOM, wt);
     let (mut plain, mut weighted) = (0u64, 0u64);
-    let mut row = [0u8; 4096];
     for y in (0..src.height()).step_by(ROW_STEP) {
-        let (a, b) = (src.row(y), r.row(y));
-        for (chunk_a, chunk_b) in a.chunks(row.len()).zip(b.chunks(row.len())) {
-            let wrow = &mut row[..chunk_b.len()];
-            wrow.copy_from_slice(chunk_b);
-            weigh(wrow, chunk_b.len(), chunk_b.len(), 1, DENOM, wt);
-            for ((&x, &p), &q) in chunk_a.iter().zip(chunk_b).zip(wrow.iter()) {
-                plain += u64::from(x.abs_diff(p));
-                weighted += u64::from(x.abs_diff(q));
+        for (a, b) in src.row(y).chunks(RUN).zip(r.row(y).chunks(RUN)) {
+            let (mut p, mut w) = (0u32, 0u32);
+            for (&x, &q) in a.iter().zip(b) {
+                p += u32::from(x.abs_diff(q));
+                w += u32::from(x.abs_diff(table[usize::from(q)]));
             }
+            (plain, weighted) = (plain + u64::from(p), weighted + u64::from(w));
         }
     }
     (plain, weighted)
