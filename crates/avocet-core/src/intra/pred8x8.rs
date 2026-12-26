@@ -147,7 +147,7 @@ const MAPS: [[u8; 64]; 3] = [map(VERTICAL_RIGHT), map(HORIZONTAL_DOWN), map(HORI
 /// Eight rows, row `y` the eight samples of `u` from `start(y)`.
 fn rows(u: &[u8; U], start: impl Fn(usize) -> usize) -> [u8; 64] {
     let mut out = [0u8; 64];
-    for (y, row) in out.chunks_exact_mut(8).enumerate() {
+    for (y, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
         row.copy_from_slice(&u[start(y)..start(y) + 8]);
     }
     out
@@ -161,7 +161,7 @@ pub fn predict(mode: u8, f: &Filtered) -> [u8; 64] {
         VERTICAL => rows(u, |_| RAW + C + 1),
         HORIZONTAL => {
             let mut out = [0u8; 64];
-            for (y, row) in out.chunks_exact_mut(8).enumerate() {
+            for (y, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                 row.fill(u[RAW + C - 1 - y]);
             }
             out
@@ -170,7 +170,7 @@ pub fn predict(mode: u8, f: &Filtered) -> [u8; 64] {
         DIAG_DOWN_LEFT => {
             // a3 ends one short of the line; the last sample is 8-83's other weighting.
             let mut out = [0u8; 64];
-            for (y, row) in out.chunks_exact_mut(8).enumerate() {
+            for (y, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                 let w = if y == 7 { 7 } else { 8 };
                 row[..w].copy_from_slice(&u[A3 + C + 2 + y..A3 + C + 2 + y + w]);
             }
