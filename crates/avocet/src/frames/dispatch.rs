@@ -33,29 +33,13 @@ impl Frames {
         let recon = storage.is_none().then(|| core.picture());
         let (tx, rx) = sync_channel(1);
         let ctx = Arc::clone(&self.ctx);
-        if task.l1.is_empty() {
-            let job_task = task.clone();
-            self.workers.spawn(move || {
-                let _s = crate::waits::enter(crate::waits::State::Analyse);
-                let publisher = publisher.map(Publisher::new);
-                let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
-                let _ = tx.send(code::code_ip(&ctx, &job_task, qp, &lists.0, publisher, storage));
-            });
-        } else {
-            assert!(publisher.is_none(), "B pictures are not references");
-            // Queued once its later reference is complete, so that it does not hold a
-            // thread while it waits (it still waits for every reference, the earlier one
-            // included; nothing waits for it but this thread).
-            let (job_task, spawner) = (task.clone(), self.workers.spawner());
-            let later = Arc::clone(lists.1.first().expect("a B picture has RefPicList1"));
-            later.when_complete(move || {
-                spawner.spawn(move || {
-                    let _s = crate::waits::enter(crate::waits::State::CodeB);
-                    let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
-                    let _ = tx.send(code::code_b(&ctx, &job_task, qp, &lists, storage));
-                });
-            });
-        }
+        let (job_task, col) = (task.clone(), self.ctx.params().bframes > 0);
+        self.workers.spawn(move || {
+            let _s = crate::waits::enter(crate::waits::State::Analyse);
+            let publisher = publisher.map(|shared| Publisher::new(shared, col));
+            let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
+            let _ = tx.send(code::code(&ctx, &job_task, qp, &lists, publisher, storage));
+        });
         self.flying.push_back(Flying { task, qp, done: rx });
         self.retire(core);
     }

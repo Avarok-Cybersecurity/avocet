@@ -15,21 +15,17 @@
 //! one row's build at most, and the producer for one macroblock.
 
 use crate::pool::progress::{Aborted, Progress};
+use avocet_core::analysis::MbRecord;
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
-use avocet_core::inter::BlockMotion;
 use avocet_core::inter::interp::half_planes_band_with;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, RwLock};
-
-type Then = Box<dyn FnOnce() + Send + 'static>;
+use std::sync::{Arc, RwLock};
 
 pub(crate) struct SharedRef {
     pub meta: RefMeta,
     pic: RwLock<RefPicture>,
     progress: Progress,
     rows: u32,
-    /// What runs once the picture is complete (or its producer has failed); `None` after.
-    then: Mutex<Option<Vec<Then>>>,
 }
 
 impl std::fmt::Debug for SharedRef {
@@ -48,27 +44,7 @@ impl SharedRef {
             pic: RwLock::new(storage),
             progress: Progress::new(),
             rows: u32::try_from(mb_rows).expect("macroblock rows fit u32"),
-            then: Mutex::new(Some(Vec::new())),
         })
-    }
-
-    /// Runs `f` once the picture is complete or its producer has failed: now, if it is
-    /// already, otherwise on the producer's thread when it is.
-    pub(crate) fn when_complete(&self, f: impl FnOnce() + Send + 'static) {
-        let mut then = self.then.lock().expect("completion list");
-        match then.as_mut() {
-            Some(list) => list.push(Box::new(f)),
-            None => {
-                drop(then);
-                f();
-            }
-        }
-    }
-
-    /// Runs what waits for completion (the producer, once complete or failing).
-    fn completed(&self) {
-        let list = self.then.lock().expect("completion list").take();
-        list.into_iter().flatten().for_each(|f| f());
     }
 
     /// Waits until `rows` macroblock rows are final (`progress`).
@@ -116,14 +92,17 @@ pub(crate) struct Publisher {
     luma: usize,
     chroma: usize,
     half: usize,
+    /// Whether the picture keeps co-located motion (B pictures read it, by rows).
+    col: bool,
     done: bool,
     /// The half-sample bands' intermediate rows, kept from band to band.
     scratch: Vec<i16>,
 }
 
 impl Publisher {
-    pub(crate) fn new(shared: Arc<SharedRef>) -> Publisher {
-        let mut pic = lock_for_publish(&shared.pic);
+    /// `col`: whether B pictures will read the picture's co-located motion.
+    pub(crate) fn new(shared: Arc<SharedRef>, col: bool) -> Publisher {
+        let mut pic = shared.pic.write().expect("reference lock");
         (pic.frame_num, pic.id, pic.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
         pic.col.clear();
         drop(pic);
@@ -132,14 +111,16 @@ impl Publisher {
             luma: 0,
             chroma: 0,
             half: 0,
+            col,
             done: false,
             scratch: Vec::new(),
         }
     }
 
     /// Publishes macroblock rows below `k` of `recon` (final up to luma row 16k + 3 and
-    /// chroma row 8k).
-    pub(crate) fn publish(&mut self, recon: &Picture, k: usize) {
+    /// chroma row 8k) and their co-located motion from `records` (one per macroblock, those of
+    /// the rows below `k` coded).
+    pub(crate) fn publish(&mut self, recon: &Picture, records: &[MbRecord], k: usize) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
         let mut pic = lock_for_publish(&shared.pic);
@@ -148,22 +129,30 @@ impl Publisher {
         let chroma = self.chroma..(8 * k).min(ch);
         let half = self.half..pad + (16 * k).min(h);
         self.build(&mut pic, recon, luma, chroma, half);
+        self.motion(&mut pic, records, k * records.len() / self.shared.rows as usize);
         drop(pic);
         self.shared.progress.publish(k as u32);
     }
 
-    /// Publishes the whole picture, borders and co-located motion `col` included.
-    pub(crate) fn finish(mut self, recon: &Picture, col: impl Iterator<Item = [BlockMotion; 4]>) {
+    /// Publishes the whole picture, borders and co-located motion included.
+    pub(crate) fn finish(mut self, recon: &Picture, records: &[MbRecord]) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
         let mut pic = lock_for_publish(&shared.pic);
         let padded = pic.luma.data().len() / pic.luma.stride();
         self.build(&mut pic, recon, self.luma..h, self.chroma..ch, self.half..padded);
-        pic.col.extend(col);
+        self.motion(&mut pic, records, records.len());
         drop(pic);
         self.done = true;
         self.shared.progress.publish(self.shared.rows);
-        self.shared.completed();
+    }
+
+    /// The co-located motion of the macroblocks below `end` into `l`.
+    fn motion(&self, l: &mut RefPicture, records: &[MbRecord], end: usize) {
+        if self.col {
+            let from = l.col.len();
+            l.col.extend(records[from..end].iter().map(MbRecord::corners));
+        }
     }
 
     /// Builds the rows in the shared picture `l`, under its write lock: luma and chroma from
@@ -211,7 +200,6 @@ impl Drop for Publisher {
     fn drop(&mut self) {
         if !self.done {
             self.shared.progress.abort();
-            self.shared.completed();
         }
     }
 }
