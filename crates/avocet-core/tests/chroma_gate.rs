@@ -38,9 +38,11 @@ fn coded(offset: u8, qp: u8) -> (bool, [u8; 64], [u8; 64]) {
     };
     // The state still holds a macroblock whose every block is coded: none of it may show.
     let mut c = MbState::new();
-    inter_code::code(&busy(), &pred, 10, chroma_qp(10, 0), &ap, &mut c);
+    c.recon = pred.clone();
+    inter_code::code(&busy(), 10, chroma_qp(10, 0), &ap, &mut c);
     assert_eq!(c.head.map.cbp_chroma(), 2, "the macroblock before has AC levels");
-    inter_code::code(&src, &pred, qp, chroma_qp(qp, 0), &ap, &mut c);
+    c.recon = pred.clone();
+    inter_code::code(&src, qp, chroma_qp(qp, 0), &ap, &mut c);
     let map = c.head.map;
     let named = c.levels.named(&map, false);
     let levels = named.chroma_dc.iter().flatten().any(|&l| l != 0) || named.chroma.iter().flatten().any(|&l| l != 0);
@@ -106,8 +108,12 @@ fn each_component_is_held_to_the_limit_by_itself() {
         };
         let src = if low == 0 { [&near, &busy] } else { [&busy, &near] };
         let (mut free, mut held) = (MbState::new(), MbState::new());
-        chroma::encode_pred(src, [&pred; 2], &q(0), &mut free);
-        chroma::encode_pred(src, [&pred; 2], &q(32 * 64 + 1), &mut held);
+        let code = |limit, mb: &mut MbState| {
+            (mb.recon.cb, mb.recon.cr) = (pred, pred);
+            chroma::encode_pred(src, &q(limit), mb);
+        };
+        code(0, &mut free);
+        code(32 * 64 + 1, &mut held);
         let blocks = |m: &MbState, c: usize| m.head.map.chroma[4 * c..4 * c + 4].to_vec();
         assert!(blocks(&free, low).iter().all(|&b| b != 0), "coded without the limit");
         assert_eq!((blocks(&held, low), held.head.map.chroma_dc[low]), (vec![0; 4], 0));
@@ -119,7 +125,7 @@ fn each_component_is_held_to_the_limit_by_itself() {
         );
         assert_eq!(blocks(&held, 1 - low), blocks(&free, 1 - low), "the other is untouched");
         assert_eq!(held.head.map.chroma_dc[1 - low], free.head.map.chroma_dc[1 - low]);
-        chroma::encode_pred(src, [&pred; 2], &q(32 * 64), &mut held);
+        code(32 * 64, &mut held);
         assert_eq!(held.head.map, free.head.map, "energy at the limit is not below it");
     }
 }

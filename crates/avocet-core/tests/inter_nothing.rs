@@ -52,7 +52,8 @@ proptest! {
             let ap = params(Kernels::new(isa));
             let mut mb = MbState::new();
             let nothing = inter_code::codes_nothing(&src, &pred, qp, qpc, &ap, &mut mb.levels);
-            inter_code::code(&src, &pred, qp, qpc, &ap, &mut mb);
+            mb.recon = pred.clone();
+            inter_code::code(&src, qp, qpc, &ap, &mut mb);
             prop_assert_eq!(
                 nothing,
                 mb.head.map.is_empty(),

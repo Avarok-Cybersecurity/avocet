@@ -139,8 +139,8 @@ pub fn analyse_b_mb(
         Some(m) if m == only1 => luma1,
         Some(_) => bi_luma,
     };
-    let pred = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
-    inter_code::code(src, &pred, qp, qpc, ap, out);
+    out.recon = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
+    inter_code::code(src, qp, qpc, ap, out);
     let map = out.head.map;
     let mode = match best.0 {
         None if map.is_empty() => skip,

@@ -175,8 +175,8 @@ pub fn weighted_copy_rows(r: &RefPicture, w: &PredWeights, store: &mut Option<Re
 
 /// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
 /// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
-/// search reads it; predictions are weighted exactly (`analysis::pmb::predict_mb`). The copy
-/// lives in `store`, reused from picture to picture: every macroblock row in one band.
+/// search reads it; predictions are weighted exactly (`analysis::pmb`). The copy lives in
+/// `store`, reused from picture to picture: every macroblock row in one band.
 pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
     weighted_copy_rows(r, w, store, 0..r.luma.height() / 16);
     store.as_ref().expect("filled by the band")
