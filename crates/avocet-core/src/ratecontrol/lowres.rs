@@ -131,12 +131,31 @@ fn inter_cost(
     let mut from = None;
     for _ in 0..STEPS {
         let centre = best.1;
-        for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let mv = (centre.0 + d.0, centre.1 + d.1);
-            if mv.0.abs() > RANGE || mv.1.abs() > RANGE || Some(mv) == from {
+        let mvs = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (centre.0 + d.0, centre.1 + d.1));
+        let inside = mvs.map(|mv| {
+            (mv.0.abs() <= RANGE && mv.1.abs() <= RANGE)
+                .then(|| prev.shifted(x0, y0, mv.0, mv.1))
+                .flatten()
+        });
+        // All four in the picture: one call for the four SADs (the step's order of
+        // comparison below is unchanged, so the same position wins).
+        let sads: [Option<u32>; 4] = match inside {
+            [Some(a), Some(b), Some(c), Some(d)] => k
+                .sad8_x4(
+                    src,
+                    B,
+                    [&prev.px[a..], &prev.px[b..], &prev.px[c..], &prev.px[d..]],
+                    prev.w,
+                    B,
+                )
+                .map(Some),
+            _ => inside.map(|at| at.map(|at| k.sad8(src, B, &prev.px[at..], prev.w, B))),
+        };
+        for (mv, sad) in mvs.into_iter().zip(sads) {
+            if Some(mv) == from {
                 continue;
             }
-            if let Some(s) = probe(mv).filter(|&s| s < best.0) {
+            if let Some(s) = sad.filter(|&s| s < best.0) {
                 best = (s, mv);
             }
         }
