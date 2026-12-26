@@ -1,7 +1,7 @@
 //! Chroma: one mode for both components chosen by SATD, then per component four 4x4 AC
 //! blocks plus the 2x2 DC transform (8.3.4, 8.5.4, 8.5.11).
 
-use super::block::{reconstruct_dc, reconstruct16};
+use super::block::{add_dc, add16};
 use super::cost::chroma_mode_bits;
 use super::decide::AnalysisParams;
 use super::inter_code::chroma_ac_kept;
@@ -105,8 +105,9 @@ fn energy(src: &[u8; 64], pred: &[u8; 64]) -> u32 {
 
 /// Codes both components predicted with intra_chroma_pred_mode `mode` (`encode_pred`).
 pub fn encode(nb: &Neighbours, src: [&[u8; 64]; 2], mode: u8, q: &ChromaQuant, out: &mut MbState) {
-    let pred = [0, 1].map(|c| chroma::predict(mode, &edges(nb, c)));
-    encode_pred(src, [&pred[0], &pred[1]], q, out);
+    out.recon.cb = chroma::predict(mode, &edges(nb, 0));
+    out.recon.cr = chroma::predict(mode, &edges(nb, 1));
+    encode_pred(src, q, out);
 }
 
 /// Whether both components code no level at all against the given predictions (the
@@ -115,11 +116,11 @@ pub fn codes_nothing(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], q: &ChromaQuant
     q.levels(src, preds, levels) == 0 && levels.chroma_dc == [[0; 4]; 2]
 }
 
-/// Codes both components against the given predictions into `out`: levels, the map's chroma
-/// fields and the constructed samples.
-pub fn encode_pred(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], q: &ChromaQuant, out: &mut MbState) {
+/// Codes both components against the predictions that `out`'s constructed samples hold, into
+/// `out`: levels, the map's chroma fields and, in the predictions' place, the samples.
+pub fn encode_pred(src: [&[u8; 64]; 2], q: &ChromaQuant, out: &mut MbState) {
     let MbState { head, levels, recon } = out;
-    let kept = q.levels(src, preds, levels);
+    let kept = q.levels(src, [&recon.cb, &recon.cr], levels);
     let map = &mut head.map;
     map.chroma = [0; 8];
     for blk in bits(kept) {
@@ -127,7 +128,6 @@ pub fn encode_pred(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], q: &ChromaQuant, 
         map.chroma[blk] = significant(&levels.chroma[blk]) & !1;
     }
     for (c, recon) in [&mut recon.cb, &mut recon.cr].into_iter().enumerate() {
-        *recon = *preds[c];
         let dc = levels.chroma_dc[c];
         map.chroma_dc[c] = (0..4).fold(0, |m, k| m | u8::from(dc[k] != 0) << k);
         let kept = kept >> (4 * c) & 0xF;
@@ -137,11 +137,17 @@ pub fn encode_pred(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], q: &ChromaQuant, 
         let dc = scale::chroma_dc(&hadamard::chroma_dc(&dc.map(i32::from)), q.qpc);
         for (blk, &dc) in dc.iter().enumerate() {
             let at = 8 * 4 * (blk / 2) + 4 * (blk % 2);
-            let (dst, pred) = (&mut recon[at..], &preds[c][at..]);
             if kept >> blk & 1 != 0 {
-                reconstruct16(q.kernels, dst, pred, 8, &levels.chroma[4 * c + blk], q.qpc, Some(dc));
+                add16(
+                    q.kernels,
+                    &mut recon[at..],
+                    8,
+                    &levels.chroma[4 * c + blk],
+                    q.qpc,
+                    Some(dc),
+                );
             } else {
-                reconstruct_dc(dst, pred, 8, dc);
+                add_dc(&mut recon[at..], 8, dc);
             }
         }
     }

@@ -1,13 +1,16 @@
-//! A persistent pool of threads for the frame threads (design 20): jobs run in the order
-//! they are queued, each on whichever thread is free. Threads start with the pool and stop
-//! when it is dropped, so no picture pays for spawning them.
+//! A persistent pool of threads for the frame threads (design 20, 23.3 mode c): plain jobs run
+//! in the order they are queued, and before them; picture tasks run in coding order, the
+//! oldest ready one first. Threads start with the pool and stop when it is dropped, so no
+//! picture pays for spawning them.
 //!
-//! A job may wait for a job queued before it (a picture for the rows of its reference, a
-//! cost for the half-resolution picture before it), never for one queued after it. Since
-//! threads take jobs in queue order, every job queued before a running one has started, so
-//! these waits cannot deadlock however few threads there are.
+//! A plain job may wait for a job queued before it (a cost for the half-resolution picture
+//! before it), never for one queued after it: since threads take plain jobs in queue order,
+//! every one queued before a running one has started. A picture task never waits on its
+//! thread: when the rows it needs are not final it parks (`Progress::when`) and is queued
+//! again once they are. The oldest picture in flight reads only finished pictures, so it is
+//! always ready, and no number of threads can deadlock.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
@@ -16,6 +19,8 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 #[derive(Default)]
 struct Queue {
     jobs: VecDeque<Job>,
+    /// Ready picture tasks by position in coding order.
+    tasks: BTreeMap<u64, Job>,
     closing: bool,
 }
 
@@ -75,6 +80,14 @@ impl Spawner {
         drop(q);
         self.0.ready.notify_one();
     }
+
+    /// Queues the picture task at coding position `seq` (one task per position at a time).
+    pub(crate) fn ready(&self, seq: u64, task: impl FnOnce() + Send + 'static) {
+        let mut q = self.0.queue.lock().expect("job queue");
+        assert!(q.tasks.insert(seq, Box::new(task)).is_none(), "one task per picture");
+        drop(q);
+        self.0.ready.notify_one();
+    }
 }
 
 /// A worker: takes jobs in order until the pool closes. A job that panics has already told
@@ -88,6 +101,9 @@ fn run(shared: &Shared) {
                 if let Some(job) = q.jobs.pop_front() {
                     break job;
                 }
+                if let Some((_, task)) = q.tasks.pop_first() {
+                    break task;
+                }
                 if q.closing {
                     return;
                 }
@@ -98,7 +114,8 @@ fn run(shared: &Shared) {
     }
 }
 
-/// Runs the jobs still queued, then stops and joins every thread.
+/// Runs the jobs and tasks still queued (parked tasks are queued again as the tasks they wait
+/// for publish), then stops and joins every thread.
 impl Drop for Workers {
     fn drop(&mut self) {
         self.shared.queue.lock().expect("job queue").closing = true;

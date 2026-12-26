@@ -109,24 +109,33 @@ fn chroma_body(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: us
     assert!(matches!(w, 8 | 4), "chroma block width {w}");
     let s = Block::new(src, ss, w + 1, h + 1);
     let s1 = Block::new(&src[1..], ss, w, h + 1);
-    let mut d = BlockMut::new(dst, ds, w, h);
-    let pairw = |l: u8, r: u8| _mm_set1_epi16(i16::from_le_bytes([l, r]));
-    // Weights <= 64 and samples <= 255: each pmaddubsw pair sum <= 64 x 255 fits i16.
-    let (top, bot) = (pairw((8 - xf) * (8 - yf), xf * (8 - yf)), pairw((8 - xf) * yf, xf * yf));
-    let row = |r: usize| {
-        let (v0, v1) = if w == 8 {
-            (s.x8(r), s1.x8(r))
-        } else {
-            (s.x4(r), s1.x4(r))
-        };
-        _mm_unpacklo_epi8(v0, v1)
+    let d = BlockMut::new(dst, ds, w, h);
+    let pair = |l: u8, r: u8| i16::from_le_bytes([l, r]);
+    let weights = (pair((8 - xf) * (8 - yf), xf * (8 - yf)), pair((8 - xf) * yf, xf * yf));
+    match w {
+        8 => chroma_rows::<8>(s, s1, d, h, weights),
+        _ => chroma_rows::<4>(s, s1, d, h, weights),
+    }
+}
+
+/// The rows of `chroma_body`, `W` wide, whose loads and stores take no branch: each output
+/// row from rows r and r + 1 of `s` (and of `s1`, one sample in), interleaved so that one
+/// `pmaddubsw` weighs a sample and its right neighbour. Weights <= 64 and samples <= 255:
+/// each pair's sum <= 64 x 255 fits i16.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn chroma_rows<const W: usize>(s: Block, s1: Block, mut d: BlockMut, h: usize, (top, bot): (i16, i16)) {
+    let row = |r: usize| match W {
+        8 => _mm_unpacklo_epi8(s.x8(r), s1.x8(r)),
+        _ => _mm_unpacklo_epi8(s.x4(r), s1.x4(r)),
     };
+    let (top, bot, half) = (_mm_set1_epi16(top), _mm_set1_epi16(bot), _mm_set1_epi16(32));
     let mut cur = row(0);
     for r in 0..h {
         let next = row(r + 1);
         let v = _mm_add_epi16(_mm_maddubs_epi16(cur, top), _mm_maddubs_epi16(next, bot));
-        let v = _mm_srli_epi16::<6>(_mm_add_epi16(v, _mm_set1_epi16(32)));
-        d.put(r, w, _mm_packus_epi16(v, v));
+        let v = _mm_srli_epi16::<6>(_mm_add_epi16(v, half));
+        d.put(r, W, _mm_packus_epi16(v, v));
         cur = next;
     }
 }
