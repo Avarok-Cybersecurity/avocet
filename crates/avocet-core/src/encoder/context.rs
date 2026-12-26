@@ -98,7 +98,7 @@ impl Context {
 
     /// The half-resolution picture of `src`, which the lookahead costs are computed from.
     pub fn lowres(&self, src: &SourceFrame) -> LowRes {
-        LowRes::new(&src.picture().y)
+        LowRes::new(&src.picture().y, self.reads_inter_costs)
     }
 
     /// The previous frame's half-resolution picture as the costs read it: none where nothing
