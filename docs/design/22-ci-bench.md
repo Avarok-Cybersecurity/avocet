@@ -30,10 +30,10 @@ The hull is round 3's (16.1 and `bench/wp9r3_report.py`, whose functions the rep
 
 - **Clips.** The 120-frame cuts of the clips in `bench/ci/clips.json` (docs/bench/clips.md:
   sources, licences, targets, the held-out subset): spec 07's four, screen content, talking heads,
-  POV sport and one 4K clip. Each cut is the source's y4m header and the frames used, fetched with
-  HTTP range requests from media.xiph.org (`bench/ci/fetch_clips.py`, spec 07's method), checked
-  against its SHA-256 in the list and cached. Clips run in groups (spec07, wide, 4k), one set of
-  jobs per group, so no job runs long; held-out clips are reported in their own table.
+  POV sport, one 4K clip and a generated screen share (`bench/ci/gen_screen.py`). Each other cut
+  is the source's y4m header and the frames used, fetched with HTTP range requests from media.xiph.org (`bench/ci/fetch_clips.py`, spec 07's method), checked
+  against its SHA-256 in the list and cached. Clips run in groups (spec07, wide, 4k, screen), one
+  set of jobs per group, so no job runs long; held-out clips are reported in their own table.
 - **Sweeps on the runner.** Both encoders are swept on each runner: the runner's x264 is not the
   one earlier chapters used. Per clip and preset, the CRF within 2 % of the clip's target bitrate
   (bisected), then three points (CRF and CRF -/+ 3), each scored by one libvmaf pass (PSNR-Y,

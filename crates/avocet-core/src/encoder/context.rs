@@ -51,6 +51,8 @@ impl Context {
         let analysis = AnalysisParams {
             intra4x4: params.intra4x4 && (params.lossless_intra4x4 || !sps.transform_bypass),
             intra8x8: params.transform8x8 && params.intra8x8,
+            intra_nxn_inter: params.intra_nxn_inter,
+            metric: params.decision_metric,
             chroma_qp_offset: params.chroma_qp_offset,
             max_level: if sps.profile.limits_level_prefix() {
                 MAX_LEVEL

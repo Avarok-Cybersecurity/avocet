@@ -5,6 +5,7 @@
 use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::kernels::{BlockMask, Isa, Kernels};
+use avocet_core::params::Metric;
 use avocet_core::transform::scan::scan;
 use proptest::prelude::*;
 
@@ -12,6 +13,8 @@ fn params(k: Kernels) -> AnalysisParams {
     AnalysisParams {
         intra4x4: true,
         intra8x8: false,
+        intra_nxn_inter: true,
+        metric: Metric::Satd,
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass: false,
