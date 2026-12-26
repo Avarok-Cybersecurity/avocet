@@ -12,6 +12,7 @@
 
 use crate::frame::{PaddedPlane, Picture, Plane, RefPicture};
 use crate::inter::weight::{PredWeights, Weight, weigh};
+use core::ops::Range;
 
 /// luma_log2_weight_denom and chroma_log2_weight_denom of a weighted picture: weights up to
 /// 127/64 (a brightening by almost two).
@@ -122,35 +123,66 @@ pub fn estimate(src: &Picture, r: &Picture) -> PredWeights {
     }
 }
 
-/// `dst` (the same size as `src`) set to `src` weighted by `wt`, or copied with no weight.
-fn weigh_plane(dst: &mut PaddedPlane, src: &PaddedPlane, log_wd: u8, wt: Option<Weight>) {
-    let d = dst.data_mut();
-    d.copy_from_slice(src.data());
+/// Picture rows `rows` of `dst` (the same size as `src`) set to `src`'s weighted by `wt`, or
+/// copied with no weight: each row with its left and right border, the top border with row
+/// 0 and the bottom border with the last row. Reads only those rows of `src`.
+fn weigh_rows(dst: &mut PaddedPlane, src: &PaddedPlane, log_wd: u8, wt: Option<Weight>, rows: Range<usize>) {
+    let (pad, stride, height) = (src.pad(), src.stride(), src.height());
+    let first = if rows.start == 0 { 0 } else { rows.start + pad };
+    let end = if rows.end == height {
+        height + 2 * pad
+    } else {
+        rows.end + pad
+    };
+    let span = first * stride..end * stride;
+    let d = &mut dst.data_mut()[span.clone()];
+    d.copy_from_slice(&src.data()[span]);
     if let Some(wt) = wt {
         let len = d.len();
         weigh(d, len, len, 1, log_wd, wt);
     }
 }
 
-/// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
-/// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
-/// search reads it; predictions are weighted exactly (`analysis::pmb::predict_mb`). The copy
-/// lives in `store`, reused from picture to picture.
-pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
-    let fits = |c: &RefPicture| c.luma.width() == r.luma.width() && c.luma.height() == r.luma.height();
+/// Macroblock rows `mb_rows` of `r`'s weighted copy (`weighted_copy`) into `store`, reading
+/// only those rows of `r`: luma and the half-sample planes rows `16 a..16 b`, chroma
+/// `8 a..8 b`, each with its left and right border, the top border with the first band
+/// (`a == 0`) and the bottom border with the band ending at the last macroblock row. A
+/// picture is copied in contiguous bands covering every macroblock row once, as the rows of
+/// `r` become final. `store` is allocated to `r`'s size only by a first band.
+///
+/// # Panics
+/// If a later band finds `store` not of `r`'s size (the rows already weighted would be lost).
+pub fn weighted_copy_rows(r: &RefPicture, w: &PredWeights, store: &mut Option<RefPicture>, mb_rows: Range<usize>) {
+    let (lw, lh) = (r.luma.width(), r.luma.height());
+    assert!(
+        mb_rows.start < mb_rows.end && mb_rows.end <= lh / 16,
+        "band {mb_rows:?} of {} rows",
+        lh / 16
+    );
+    let fits = |c: &RefPicture| c.luma.width() == lw && c.luma.height() == lh;
     if !store.as_ref().is_some_and(fits) {
-        *store = Some(r.clone());
+        assert_eq!(mb_rows.start, 0, "a later band found the copy of another size");
+        *store = Some(RefPicture::blank(lw, lh));
     }
     let c = store.as_mut().expect("filled above");
+    let (luma, chroma) = (16 * mb_rows.start..16 * mb_rows.end, 8 * mb_rows.start..8 * mb_rows.end);
     let (lw, cw) = (w.luma, w.chroma);
-    weigh_plane(&mut c.luma, &r.luma, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_h, &r.half_h, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_v, &r.half_v, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.half_c, &r.half_c, w.luma_log2_denom, lw);
-    weigh_plane(&mut c.cb, &r.cb, w.chroma_log2_denom, cw.map(|c| c[0]));
-    weigh_plane(&mut c.cr, &r.cr, w.chroma_log2_denom, cw.map(|c| c[1]));
+    weigh_rows(&mut c.luma, &r.luma, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_h, &r.half_h, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_v, &r.half_v, w.luma_log2_denom, lw, luma.clone());
+    weigh_rows(&mut c.half_c, &r.half_c, w.luma_log2_denom, lw, luma);
+    weigh_rows(&mut c.cb, &r.cb, w.chroma_log2_denom, cw.map(|c| c[0]), chroma.clone());
+    weigh_rows(&mut c.cr, &r.cr, w.chroma_log2_denom, cw.map(|c| c[1]), chroma);
     (c.frame_num, c.id, c.poc) = (r.frame_num, r.id, r.poc);
-    c
+}
+
+/// `r` with every sample weighted as `w` weights predictions from it (the half-sample planes
+/// too: weighting after interpolation, as 8.4.2.3 does, differs only by rounding). The motion
+/// search reads it; predictions are weighted exactly (`analysis::pmb`). The copy lives in
+/// `store`, reused from picture to picture: every macroblock row in one band.
+pub fn weighted_copy<'s>(r: &RefPicture, w: &PredWeights, store: &'s mut Option<RefPicture>) -> &'s RefPicture {
+    weighted_copy_rows(r, w, store, 0..r.luma.height() / 16);
+    store.as_ref().expect("filled by the band")
 }
 
 /// The weighted copy of `l0[0]` (RefPicList0[0]) a slice weighted by `w` searches, in
