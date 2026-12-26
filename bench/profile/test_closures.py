@@ -22,6 +22,9 @@ class Closures(unittest.TestCase):
                            ("avocet_core::transform::quant::{closure#0}", 13)])
         self.assertEqual(got, {ROW: 5, "avocet_simd::x86::k::{{closure}}": 7})
 
+    def test_a_crate_hash_does_not_split_a_symbol(self):
+        self.assertEqual(closures.of([(ROW, 2), (ROW.replace("avocet_simd", "avocet_simd[114f56a60d143422]"), 3)]), {ROW: 5})
+
     def test_table_is_per_macroblock_averaged_over_one_thread_cells(self):
         text = closures.table([cell(1, 4, 60), cell(1, 0, 0), cell(4, 50, 900)])
         self.assertIn(f"| ultrafast | `{ROW}` | 20.0 | 30.0 |", text)

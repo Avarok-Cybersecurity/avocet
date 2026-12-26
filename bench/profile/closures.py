@@ -11,6 +11,7 @@ sys.path.insert(0, __import__("os").path.join(__import__("os").path.dirname(__im
 from clips import CLIPS  # noqa: E402
 
 _CLOSURE = re.compile(r"\{\{?closure")
+_CRATE_HASH = re.compile(r"\[[0-9a-f]{16}\]")  # in perf's symbols, not in callgrind's
 
 
 def of(costs):
@@ -18,7 +19,7 @@ def of(costs):
     out = collections.Counter()
     for symbol, cost in costs:
         if "avocet_simd" in symbol and _CLOSURE.search(symbol):
-            out[symbol] += cost
+            out[_CRATE_HASH.sub("", symbol)] += cost
     return dict(out)
 
 
