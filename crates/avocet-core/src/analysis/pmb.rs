@@ -102,6 +102,7 @@ pub fn analyse_p_mb(
     ap: &AnalysisParams,
     out: &mut MbState,
 ) {
+    crate::exp::mb();
     let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
@@ -116,6 +117,7 @@ pub fn analyse_p_mb(
         if ap.kernels.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound
             && inter_code::codes_nothing(src, pred, qp, qpc, ap, &mut out.levels)
         {
+            crate::exp::skip(src, &out.recon, qp, qpc);
             return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
         }
     }
@@ -158,6 +160,7 @@ pub fn analyse_p_mb(
     inter_code::code(src, &pred, qp, qpc, ap, out);
     let map = out.head.map;
     if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && map.is_empty() {
+        crate::exp::skip(src, &pred, qp, qpc);
         return head(LumaMode::PSkip { mv: skip }, qp, map, out);
     }
     head(LumaMode::Inter(p), qp, map, out);

@@ -52,6 +52,7 @@ pub fn analyse_b_mb(
     ap: &AnalysisParams,
     out: &mut MbState,
 ) {
+    crate::exp::mb();
     let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
@@ -67,6 +68,9 @@ pub fn analyse_b_mb(
     if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
         out.recon = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
         if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
+            if matches!(skip, LumaMode::BDirect { skip: true, .. }) {
+                crate::exp::skip(src, &out.recon, qp, qpc);
+            }
             return head(skip, qp, LevelMap::default(), out);
         }
     }
@@ -149,5 +153,8 @@ pub fn analyse_b_mb(
             })
         }
     };
+    if matches!(mode, LumaMode::BDirect { skip: true, .. }) {
+        crate::exp::skip(src, &pred, qp, qpc);
+    }
     head(mode, qp, map, out);
 }

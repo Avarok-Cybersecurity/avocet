@@ -194,6 +194,11 @@ fn main() {
     }
     drop(put);
     out.flush().unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
+    let n = avocet::exp::counts();
+    eprintln!(
+        "skipproof {} {} {} {} bound4_qp28 {} chroma_dc_qp28 {}",
+        n[0], n[1], n[2], n[3], avocet::exp::bound4(28, false), avocet::exp::bound_chroma_dc(28)
+    );
     println!(
         "{{\"frames\":{frames},\"width\":{w},\"height\":{h},\"encode_s\":{encode_s:.6},\"fps\":{:.3},\"bytes\":{},\"clip_fps\":{:.6}}}",
         frames as f64 / encode_s,

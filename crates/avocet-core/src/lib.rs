@@ -13,6 +13,7 @@ pub mod bitstream;
 pub mod deblock;
 pub mod encoder;
 pub mod entropy;
+pub mod exp;
 pub mod frame;
 pub mod input;
 pub mod inter;
