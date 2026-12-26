@@ -99,9 +99,13 @@ pub fn encode(
         let s = take4(src, 16, xo, yo);
         let line = pred4x4::Line::new(&e);
         let (mut best, mut best_cost) = (pred4x4::DC, u32::MAX);
+        let satd = (m == Metric::Satd).then(|| line.satd_all(&s, k));
         for mode in (0..9).filter(|&m| pred4x4::allowed(m, &e)) {
-            let pred = line.predict(mode);
-            let cost = k.distortion4x4(m, &s, &pred) + lambda * i4x4_mode_bits(mode == predicted);
+            let distortion = match satd {
+                Some(d) => d[usize::from(mode)],
+                None => k.distortion4x4(m, &s, &line.predict(mode)),
+            };
+            let cost = distortion + lambda * i4x4_mode_bits(mode == predicted);
             if cost < best_cost {
                 (best, best_cost) = (mode, cost);
             }

@@ -9,6 +9,7 @@ mod avx2_half;
 mod avx2_quant;
 mod dbk;
 mod dbk_io;
+mod halve;
 mod load;
 mod sse41;
 mod sse41_px;
@@ -26,12 +27,14 @@ pub fn sse41_table() -> Table {
         satd: Some(sse41::satd),
         satd4x4: Some(sse41::satd4x4),
         mb_sums: Some(sums::mb_sums),
+        intra4x4_satd: Some(sse41::intra4x4_satd),
         sub_quant8x8: Some(sse41_px::sub_quant8x8),
         quant_luma: Some(sse41_quant::quant_luma),
         quant_chroma: Some(sse41_quant::quant_chroma),
         avg2: Some(sse41_px::avg2),
         chroma_mc: Some(sse41_px::chroma_mc),
         half_row: None,
+        halve: Some(halve::halve_sse41),
         idct4x4_add: Some(sse41_px::idct4x4_add),
         deblock_luma_h: Some(dbk_io::luma_h),
         deblock_luma_v: Some(dbk_io::luma_v),
@@ -47,6 +50,7 @@ pub fn avx2_table() -> Table {
         sad16_x4: Some(avx2::sad16_x4),
         satd: Some(avx2::satd),
         half_row: Some(avx2_half::half_row),
+        halve: Some(halve::halve_avx2),
         quant_luma: Some(avx2_quant::quant_luma),
         quant_chroma: Some(avx2_quant::quant_chroma),
         ..sse41_table()

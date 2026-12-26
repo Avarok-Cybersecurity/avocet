@@ -4,7 +4,7 @@
 //! same residual is coded.
 
 use avocet_core::analysis::chroma::{self, ChromaQuant};
-use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, inter_code};
+use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, TransformSize, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::kernels::{Isa, Kernels};
 use avocet_core::params::Metric;
@@ -28,6 +28,7 @@ fn coded(offset: u8, qp: u8) -> (bool, [u8; 64], [u8; 64]) {
     };
     let ap = AnalysisParams {
         intra4x4: true,
+        transform_8x8_mode: false,
         intra8x8: false,
         intra_nxn_inter: true,
         metric: Metric::Satd,
@@ -39,10 +40,10 @@ fn coded(offset: u8, qp: u8) -> (bool, [u8; 64], [u8; 64]) {
     // The state still holds a macroblock whose every block is coded: none of it may show.
     let mut c = MbState::new();
     c.recon = pred.clone();
-    inter_code::code(&busy(), 10, chroma_qp(10, 0), &ap, &mut c);
+    inter_code::code(&busy(), 10, chroma_qp(10, 0), &ap, TransformSize::T4x4, &mut c);
     assert_eq!(c.head.map.cbp_chroma(), 2, "the macroblock before has AC levels");
     c.recon = pred.clone();
-    inter_code::code(&src, qp, chroma_qp(qp, 0), &ap, &mut c);
+    inter_code::code(&src, qp, chroma_qp(qp, 0), &ap, TransformSize::T4x4, &mut c);
     let map = c.head.map;
     let named = c.levels.named(&map, false);
     let levels = named.chroma_dc.iter().flatten().any(|&l| l != 0) || named.chroma.iter().flatten().any(|&l| l != 0);

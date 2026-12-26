@@ -17,7 +17,11 @@ fn frame(t: usize) -> LowRes {
             *v = ((u * 7 + w * 3) % 160 + h % 64) as u8;
         }
     }
-    LowRes::new(&p, true)
+    LowRes::new(
+        &p,
+        true,
+        &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+    )
 }
 
 #[test]
