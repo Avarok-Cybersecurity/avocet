@@ -147,4 +147,25 @@ proptest! {
             }
         }
     }
+
+    #[test]
+    fn intra_costs_hold_on_full_range_noise(seed in any::<u64>()) {
+        let geo = avocet_core::params::Geometry::new(48, 48).expect("size");
+        let mut p = avocet_core::frame::Picture::new(&geo).y;
+        let mut s = seed;
+        for v in p.data_mut() {
+            s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            // Mostly the extremes, so that edges and blocks differ by up to 255.
+            *v = match (s >> 61) as u8 { 0..=2 => 0, 3..=5 => 255, k => (s >> 32) as u8 ^ k };
+        }
+        let cur = LowRes::new(&p);
+        let hc = half(&p);
+        let k = Kernels::portable();
+        let (bw, bh) = cur.blocks();
+        for by in 0..bh {
+            for bx in 0..bw {
+                prop_assert_eq!(block_cost(&cur, None, bx, by, (0, 0), (0, 0), &k), reference(&hc, None, bx, by, (0, 0), (0, 0), &k));
+            }
+        }
+    }
 }
