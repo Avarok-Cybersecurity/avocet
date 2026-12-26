@@ -14,7 +14,7 @@
 //! been coded). Readers hold the read lock for one macroblock at a time, so they wait for
 //! one row's build at most, and the producer for one macroblock.
 
-use crate::pool::progress::{Aborted, Progress};
+use crate::pool::progress::{Aborted, Progress, Then};
 use avocet_core::analysis::MbRecord;
 use avocet_core::frame::{Picture, RefMeta, RefPicture};
 use avocet_core::inter::interp::half_planes_band_with;
@@ -47,20 +47,27 @@ impl SharedRef {
         })
     }
 
-    /// Waits until `rows` macroblock rows are final (`progress`).
+    /// Whether `rows` macroblock rows are final.
     ///
     /// # Panics
     /// If the producer failed.
-    pub(crate) fn wait_rows(&self, rows: usize) {
+    pub(crate) fn has_rows(&self, rows: usize) -> bool {
         let need = u32::try_from(rows).expect("macroblock rows fit u32");
         self.progress
-            .wait(need)
-            .unwrap_or_else(|Aborted| panic!("the frame thread of a reference failed"));
+            .reached(need)
+            .unwrap_or_else(|Aborted| panic!("the frame thread of a reference failed"))
     }
 
-    /// Waits until the whole picture is final.
-    pub(crate) fn wait_complete(&self) {
-        self.wait_rows(self.rows as usize);
+    /// Runs `then` once `rows` macroblock rows are final or the producer has failed (`then`
+    /// finds out with `has_rows`).
+    pub(crate) fn when_rows(&self, rows: usize, then: Then) {
+        self.progress
+            .when(u32::try_from(rows).expect("macroblock rows fit u32"), then);
+    }
+
+    /// The picture's macroblock rows.
+    pub(crate) fn rows(&self) -> usize {
+        self.rows as usize
     }
 
     /// The picture, for reading the final rows.

@@ -1,7 +1,8 @@
 //! Putting a planned picture on the threads (design 20, 23.3 mode c).
 
-use super::code::{self, Lists, Storage};
+use super::code::{Lists, Storage};
 use super::shared::{Publisher, SharedRef};
+use super::task::PictureTask;
 use super::{Flying, Frames};
 use avocet_core::encoder::{CoreEncoder, FrameTask};
 use avocet_core::frame::RefPicture;
@@ -33,11 +34,12 @@ impl Frames {
         let recon = storage.is_none().then(|| core.picture());
         let (tx, rx) = sync_channel(1);
         let ctx = Arc::clone(&self.ctx);
-        let (job_task, col) = (task.clone(), self.ctx.params().bframes > 0);
+        let (job_task, col, spawner) = (task.clone(), self.ctx.params().bframes > 0, self.workers.spawner());
+        // The first run builds what the spares could not give, on a worker.
         self.workers.spawn(move || {
             let publisher = publisher.map(|shared| Publisher::new(shared, col));
             let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
-            let _ = tx.send(code::code(&ctx, &job_task, qp, &lists, publisher, storage));
+            PictureTask::new(ctx, job_task, qp, lists, publisher, storage, tx, spawner).queue();
         });
         self.flying.push_back(Flying { task, qp, done: rx });
         self.retire(core);
