@@ -8,6 +8,7 @@ cost per frame chain and then to areas (bench/profile/areas.py).
 import bisect, collections, gzip, re, subprocess, sys
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+import closures  # noqa: E402
 from areas import AREAS, classify  # noqa: E402
 
 TOP = 60
@@ -111,7 +112,9 @@ def callgrind_areas(path, binaries=()):
         area = classify([(fn, cur), (fn, fl)], ob)
         areas[area] += ir
         top[(area, fn[:140], short(cur))] += ir
-    return summary(areas, top, total, "Ir")
+    s = summary(areas, top, total, "Ir")
+    s["simd_closures"] = closures.of((fn, ir) for (_, _, _, fn), ir in cost.items())
+    return s
 
 
 # --- perf ---------------------------------------------------------------------------------------
@@ -192,6 +195,7 @@ def perf_areas(path, binaries, period_ns):
         inner = next((fr for fr in chain if fr[1] and "/library/core/" not in fr[1]), chain[0])
         top[(area, inner[0][:140], short(inner[1]))] += n
     s = summary(areas, top, total, "samples")
+    s["simd_closures"] = closures.of((demangle(k[1]), n) for k, n in samples.items())
     s["period_ns"] = period_ns
     s["cpu_s"] = total * period_ns / 1e9
     return s
