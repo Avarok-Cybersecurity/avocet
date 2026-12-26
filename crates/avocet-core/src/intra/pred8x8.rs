@@ -1,7 +1,7 @@
 //! Intra_8x8 luma prediction (8.3.2.2): the reference sample filtering of 8.3.2.2.1, then
 //! the nine modes of 8.3.2.2.2-8.3.2.2.10 on the filtered samples p′.
 
-use super::{Edges, Line, avg2, avg3, grid, w13};
+use super::{Edges, avg2, avg3, w13};
 
 /// Edges of an 8x8 block: `top` holds p[0..15, -1] after the substitution of p[7, -1] for an
 /// unavailable top-right (8.3.2.2), so `has_top` covers all sixteen samples.
@@ -12,9 +12,27 @@ pub use super::pred4x4::{
     VERTICAL_RIGHT,
 };
 
-/// The filtered reference samples p′, with the availability of the unfiltered p.
+/// The filtered reference samples p′, with the availability of the unfiltered p, and p′ as
+/// one line (p′[-1, 7..0], p′[-1, -1], p′[0..15, -1]; `pred4x4::Line` does the same for 4x4) with the two- and
+/// three-tap averages along it, computed once for all nine modes. Every directional sample is
+/// one of those averages, so a mode's rows are slices of them or, for the three modes that
+/// step two samples per column, a fixed gather (`MAPS`).
 #[derive(Clone, Copy, Debug)]
-pub struct Filtered(Edge8);
+pub struct Filtered {
+    e: Edge8,
+    /// `[avg2 | avg3 | p′ | HU's last sample]`: a2[i] = avg2(line[i], line[i + 1]) and
+    /// a3[i] = avg3(line[i - 1], line[i], line[i + 1]).
+    u: [u8; U],
+}
+
+/// Samples on the line, and the line's index of p′[-1, -1].
+const N: usize = 25;
+const C: usize = 8;
+const A2: usize = 0;
+const A3: usize = N;
+const RAW: usize = 2 * N;
+const HU_LAST: usize = 3 * N;
+const U: usize = 3 * N + 1;
 
 /// Whether `mode` may be used with these edges (the "shall be used only when" conditions).
 pub fn allowed(mode: u8, e: &Edge8) -> bool {
@@ -61,46 +79,124 @@ pub fn filter(e: &Edge8) -> Filtered {
         }
         f.left[7] = w3(e.left[7], e.left[6]);
     }
-    Filtered(f)
+    Filtered { e: f, u: averages(&f) }
+}
+
+fn averages(f: &Edge8) -> [u8; U] {
+    let mut u = [0u8; U];
+    let line = &mut u[RAW..RAW + N];
+    for (y, &v) in f.left.iter().enumerate() {
+        line[C - 1 - y] = v;
+    }
+    line[C] = f.corner;
+    line[C + 1..].copy_from_slice(&f.top);
+    let mut a2 = [0u8; N];
+    let mut a3 = [0u8; N];
+    for i in 0..N - 1 {
+        a2[i] = avg2(u[RAW + i], u[RAW + i + 1]);
+    }
+    for i in 1..N - 1 {
+        a3[i] = avg3(u[RAW + i - 1], u[RAW + i], u[RAW + i + 1]);
+    }
+    u[A2..A2 + N].copy_from_slice(&a2);
+    u[A3..A3 + N].copy_from_slice(&a3);
+    u[HU_LAST] = w13(u[RAW + 1], u[RAW]);
+    u
+}
+
+/// The index into `Filtered::u` of sample (x, y) of vertical-right, horizontal-down and
+/// horizontal-up (8-85..8-90 of 8.3.2.2.7, .8 and .10 on the line: p′[x, -1] is line[C + 1 + x],
+/// p′[-1, y] is line[C - 1 - y]).
+const fn gather(mode: u8, x: i32, y: i32) -> usize {
+    let c = C as i32;
+    let i = match mode {
+        VERTICAL_RIGHT => match 2 * x - y {
+            z if z >= 0 && z % 2 == 0 => A2 as i32 + c + x - (y >> 1),
+            z if z >= 0 => A3 as i32 + c + x - (y >> 1),
+            z => A3 as i32 + c + 1 + z,
+        },
+        HORIZONTAL_DOWN => match 2 * y - x {
+            z if z >= 0 && z % 2 == 0 => A2 as i32 + c - 1 - y + (x >> 1),
+            z if z >= 0 => A3 as i32 + c - y + (x >> 1),
+            z => A3 as i32 + c - 1 - z,
+        },
+        _ => match x + 2 * y {
+            z if z <= 12 && z % 2 == 0 => A2 as i32 + c - 2 - y - (x >> 1),
+            z if z <= 11 => A3 as i32 + c - 2 - y - (x >> 1),
+            13 => HU_LAST as i32,
+            _ => RAW as i32,
+        },
+    };
+    assert!(i >= 0 && i < U as i32, "every sample is on the line");
+    i as usize
+}
+
+const fn map(mode: u8) -> [u8; 64] {
+    let mut m = [0u8; 64];
+    let mut n = 0;
+    while n < 64 {
+        m[n] = gather(mode, (n % 8) as i32, (n / 8) as i32) as u8;
+        n += 1;
+    }
+    m
+}
+
+/// `gather` for vertical-right, horizontal-down and horizontal-up, in that order.
+const MAPS: [[u8; 64]; 3] = [map(VERTICAL_RIGHT), map(HORIZONTAL_DOWN), map(HORIZONTAL_UP)];
+
+/// Eight rows, row `y` the eight samples of `u` from `start(y)`.
+fn rows(u: &[u8; U], start: impl Fn(usize) -> usize) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    for (y, row) in out.chunks_exact_mut(8).enumerate() {
+        row.copy_from_slice(&u[start(y)..start(y) + 8]);
+    }
+    out
 }
 
 /// The 64 prediction samples, row-major (`8 * y + x`). The mode must be `allowed`.
 pub fn predict(mode: u8, f: &Filtered) -> [u8; 64] {
-    let e = &f.0;
-    assert!(allowed(mode, e), "Intra_8x8 mode {mode} used without its neighbours");
-    let p = Line::of(e);
-    let (t, s) = (|k| p.t(k), |k| p.s(k));
+    assert!(allowed(mode, &f.e), "Intra_8x8 mode {mode} used without its neighbours");
+    let u = &f.u;
     match mode {
-        VERTICAL => grid(8, |x, _| t(x)),
-        HORIZONTAL => grid(8, |_, y| s(y)),
-        DC => [dc(e); 64],
-        DIAG_DOWN_LEFT => grid(8, |x, y| match (x, y) {
-            (7, 7) => w13(t(14), t(15)),
-            _ => avg3(t(x + y), t(x + y + 1), t(x + y + 2)),
+        VERTICAL => rows(u, |_| RAW + C + 1),
+        HORIZONTAL => {
+            let mut out = [0u8; 64];
+            for (y, row) in out.chunks_exact_mut(8).enumerate() {
+                row.fill(u[RAW + C - 1 - y]);
+            }
+            out
+        }
+        DC => [dc(&f.e); 64],
+        DIAG_DOWN_LEFT => {
+            // a3 ends one short of the line; the last sample is 8-83's other weighting.
+            let mut out = [0u8; 64];
+            for (y, row) in out.chunks_exact_mut(8).enumerate() {
+                let w = if y == 7 { 7 } else { 8 };
+                row[..w].copy_from_slice(&u[A3 + C + 2 + y..A3 + C + 2 + y + w]);
+            }
+            out[63] = w13(u[RAW + C + 15], u[RAW + C + 16]);
+            out
+        }
+        DIAG_DOWN_RIGHT => rows(u, |y| A3 + C - y),
+        VERTICAL_LEFT => rows(u, |y| {
+            if y % 2 == 0 {
+                A2 + C + 1 + y / 2
+            } else {
+                A3 + C + 2 + y / 2
+            }
         }),
-        DIAG_DOWN_RIGHT => grid(8, |x, y| avg3(t(x - y - 2), t(x - y - 1), t(x - y))),
-        VERTICAL_RIGHT => grid(8, |x, y| match 2 * x - y {
-            z if z >= 0 && z % 2 == 0 => avg2(t(x - (y >> 1) - 1), t(x - (y >> 1))),
-            z if z >= 0 => avg3(t(x - (y >> 1) - 2), t(x - (y >> 1) - 1), t(x - (y >> 1))),
-            -1 => avg3(s(0), s(-1), t(0)),
-            _ => avg3(s(y - 2 * x - 1), s(y - 2 * x - 2), s(y - 2 * x - 3)),
-        }),
-        HORIZONTAL_DOWN => grid(8, |x, y| match 2 * y - x {
-            z if z >= 0 && z % 2 == 0 => avg2(s(y - (x >> 1) - 1), s(y - (x >> 1))),
-            z if z >= 0 => avg3(s(y - (x >> 1) - 2), s(y - (x >> 1) - 1), s(y - (x >> 1))),
-            -1 => avg3(s(0), s(-1), t(0)),
-            _ => avg3(t(x - 2 * y - 1), t(x - 2 * y - 2), t(x - 2 * y - 3)),
-        }),
-        VERTICAL_LEFT => grid(8, |x, y| match y % 2 {
-            0 => avg2(t(x + (y >> 1)), t(x + (y >> 1) + 1)),
-            _ => avg3(t(x + (y >> 1)), t(x + (y >> 1) + 1), t(x + (y >> 1) + 2)),
-        }),
-        _ => grid(8, |x, y| match x + 2 * y {
-            z if z <= 12 && z % 2 == 0 => avg2(s(y + (x >> 1)), s(y + (x >> 1) + 1)),
-            z if z <= 11 => avg3(s(y + (x >> 1)), s(y + (x >> 1) + 1), s(y + (x >> 1) + 2)),
-            13 => w13(s(6), s(7)),
-            _ => s(7),
-        }),
+        _ => {
+            let m = &MAPS[match mode {
+                VERTICAL_RIGHT => 0,
+                HORIZONTAL_DOWN => 1,
+                _ => 2,
+            }];
+            let mut out = [0u8; 64];
+            for (o, &i) in out.iter_mut().zip(m) {
+                *o = u[usize::from(i)];
+            }
+            out
+        }
     }
 }
 
