@@ -137,7 +137,12 @@ impl PictureTask {
                 let to = first.final_rows();
                 while s.weighted_rows < to {
                     let end = (s.weighted_rows + WEIGHTED_BAND_ROWS).min(to);
-                    weighted_copy_rows(&first.read(), &task.weights, &mut s.weighted, s.weighted_rows..end);
+                    weighted_copy_rows(
+                        &first.read(),
+                        &task.weights,
+                        &mut s.weighted,
+                        s.weighted_rows..s.weighted_rows + 1,
+                    );
                     s.weighted_rows = end;
                 }
             }
