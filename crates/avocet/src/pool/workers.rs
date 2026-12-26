@@ -91,6 +91,7 @@ fn run(shared: &Shared) {
                 if q.closing {
                     return;
                 }
+                let _idle = crate::waits::enter(crate::waits::State::Idle);
                 q = shared.ready.wait(q).expect("job queue");
             }
         };

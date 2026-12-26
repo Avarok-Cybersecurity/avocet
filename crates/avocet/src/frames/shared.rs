@@ -76,6 +76,11 @@ impl SharedRef {
     /// # Panics
     /// If the producer failed.
     pub(crate) fn wait_rows(&self, rows: usize) {
+        let _w = crate::waits::enter(if rows as u32 >= self.rows {
+            crate::waits::State::RefWhole
+        } else {
+            crate::waits::State::RefRows
+        });
         let need = u32::try_from(rows).expect("macroblock rows fit u32");
         self.progress
             .wait(need)
@@ -89,6 +94,11 @@ impl SharedRef {
 
     /// The picture, for reading the final rows.
     pub(crate) fn read(&self) -> std::sync::RwLockReadGuard<'_, RefPicture> {
+        if let Ok(g) = self.pic.try_read() {
+            return g;
+        }
+        let _w = crate::waits::enter(crate::waits::State::RefLock);
+        crate::waits::slept(crate::waits::State::RefLock);
         self.pic.read().expect("reference lock")
     }
 
@@ -113,7 +123,7 @@ pub(crate) struct Publisher {
 
 impl Publisher {
     pub(crate) fn new(shared: Arc<SharedRef>) -> Publisher {
-        let mut pic = shared.pic.write().expect("reference lock");
+        let mut pic = lock_for_publish(&shared.pic);
         (pic.frame_num, pic.id, pic.poc) = (shared.meta.frame_num, shared.meta.id, shared.meta.poc);
         pic.col.clear();
         drop(pic);
@@ -132,7 +142,7 @@ impl Publisher {
     pub(crate) fn publish(&mut self, recon: &Picture, k: usize) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
-        let mut pic = shared.pic.write().expect("reference lock");
+        let mut pic = lock_for_publish(&shared.pic);
         let pad = pic.luma.pad();
         let luma = self.luma..(16 * k + 3).min(h);
         let chroma = self.chroma..(8 * k).min(ch);
@@ -146,7 +156,7 @@ impl Publisher {
     pub(crate) fn finish(mut self, recon: &Picture, col: impl Iterator<Item = [BlockMotion; 4]>) {
         let (h, ch) = (recon.y.height(), recon.cb.height());
         let shared = Arc::clone(&self.shared);
-        let mut pic = shared.pic.write().expect("reference lock");
+        let mut pic = lock_for_publish(&shared.pic);
         let padded = pic.luma.data().len() / pic.luma.stride();
         self.build(&mut pic, recon, self.luma..h, self.chroma..ch, self.half..padded);
         pic.col.extend(col);
@@ -184,6 +194,15 @@ impl Publisher {
         );
         (self.luma, self.chroma, self.half) = (luma.end, chroma.end, half.end);
     }
+}
+
+fn lock_for_publish(pic: &RwLock<RefPicture>) -> std::sync::RwLockWriteGuard<'_, RefPicture> {
+    if let Ok(g) = pic.try_write() {
+        return g;
+    }
+    let _w = crate::waits::enter(crate::waits::State::PublishLock);
+    crate::waits::slept(crate::waits::State::PublishLock);
+    pic.write().expect("reference lock")
 }
 
 /// A producer that unwinds before `finish` marks its picture failed, so readers stop

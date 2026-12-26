@@ -36,6 +36,7 @@ impl Frames {
         if task.l1.is_empty() {
             let job_task = task.clone();
             self.workers.spawn(move || {
+                let _s = crate::waits::enter(crate::waits::State::Analyse);
                 let publisher = publisher.map(Publisher::new);
                 let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
                 let _ = tx.send(code::code_ip(&ctx, &job_task, qp, &lists.0, publisher, storage));
@@ -49,6 +50,7 @@ impl Frames {
             let later = Arc::clone(lists.1.first().expect("a B picture has RefPicList1"));
             later.when_complete(move || {
                 spawner.spawn(move || {
+                    let _s = crate::waits::enter(crate::waits::State::CodeB);
                     let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
                     let _ = tx.send(code::code_b(&ctx, &job_task, qp, &lists, storage));
                 });

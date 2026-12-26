@@ -30,10 +30,14 @@ impl Chain {
         let prev = self.prev.replace(next_rx);
         let (ctx, src) = (Arc::clone(ctx), Arc::clone(src));
         workers.spawn(move || {
+            let _s = crate::waits::enter(crate::waits::State::Look);
             let lowres = Arc::new(ctx.lowres(&src));
             // The next job may not exist yet, or ever (the last frame): nothing waits then.
             let _ = next_tx.send(Arc::clone(&lowres));
-            let prev = prev.map(|rx| rx.recv().expect("the previous frame's lookahead"));
+            let prev = prev.map(|rx| {
+                let _w = crate::waits::enter(crate::waits::State::LookPrev);
+                rx.recv().expect("the previous frame's lookahead")
+            });
             let cost = ctx.cost(&lowres, ctx.cost_prev(prev.as_deref()));
             let _ = cost_tx.send(cost);
         });

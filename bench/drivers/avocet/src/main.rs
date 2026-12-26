@@ -188,6 +188,8 @@ fn main() {
     }
     encode_s += t.elapsed().as_secs_f64();
     trace_out::write_trace(&flush);
+    #[cfg(feature = "waits")]
+    eprint!("{}", avocet::waits::report());
     if let Some(r) = recon.as_mut() {
         tail.into_iter().for_each(|(pts, pic)| r.add(pts, pic.expect("kept")));
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");

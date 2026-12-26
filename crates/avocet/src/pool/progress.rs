@@ -70,6 +70,7 @@ impl Progress {
             }
             pause(spins);
         }
+        crate::waits::slept(crate::waits::State::RefRows);
         let mut sleepers = self.sleepers.lock().expect("progress lock");
         *sleepers += 1;
         let reached = loop {
