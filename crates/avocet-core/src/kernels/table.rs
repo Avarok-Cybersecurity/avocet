@@ -3,12 +3,13 @@
 //! ISA's kernel where it has one, else the portable code of this module, which is also the
 //! reference every SIMD kernel is tested against.
 
-use super::{mc, sad, satd};
+use super::{halve, mc, sad, satd};
 use crate::deblock::edge;
 use crate::params::Metric;
 use avocet_simd::{
-    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, IdctAddFn, Intra4x4SatdFn,
-    Isa, Quant4, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, SubQuant8x8Fn,
+    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, HalveFn, IdctAddFn,
+    Intra4x4SatdFn, Isa, Quant4, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn,
+    SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -67,6 +68,9 @@ slots! {
         fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize, xf: u8, yf: u8);
     half_row: HalfRowFn = mc::half_row,
         fn(h: &mut [u8], v: &mut [u8], c: &mut [u8], mid: &mut [i16], rows: [&[u8]; 6]);
+    /// Widths of `HALVE_MIN_WIDTH` and up (`halve::halve` takes any, and is called for
+    /// narrower directly).
+    halve: HalveFn = halve::halve, fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize);
     idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
         fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);
     deblock_luma_h: DeblockLumaFn = edge::luma_h, fn(pix: &mut [u8], stride: usize, f: &EdgeFilter);

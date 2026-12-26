@@ -8,6 +8,7 @@ mod simd_kernels {
     pub mod common;
     mod deblock;
     mod exact;
+    mod halve;
     mod idct;
     mod mc;
     mod quant;

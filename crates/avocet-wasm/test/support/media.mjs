@@ -89,6 +89,22 @@ export function syntheticI420(width, height, index) {
   return out;
 }
 
+/**
+ * An I420 frame whose half-resolution luma is a dither of 100 and 101 only when each 2x2
+ * block, summing to 400 or 402, is averaged as (s + 2) >> 2: with any smaller rounding term
+ * it is flat, its intra cost 0, and the CRF model gives the picture another QP.
+ */
+export function roundingI420(width, height) {
+  const out = new Uint8Array((width * height * 3) / 2).fill(128);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const raised = ((x >> 1) & 3) === 3 !== (((y >> 1) & 3) === 3);
+      out[y * width + x] = raised && (x & 1) === 0 ? 101 : 100;
+    }
+  }
+  return out;
+}
+
 /** The same picture as NV12 (interleaved Cb, Cr). */
 export function i420ToNv12(frame, width, height) {
   const out = new Uint8Array(frame.length);
