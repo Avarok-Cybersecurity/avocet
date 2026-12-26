@@ -78,6 +78,7 @@ pub fn analyse_b_mb(
             nb: mnb[list],
             ip,
             lambda: lam,
+            metric: ap.metric,
             k: &ap.kernels,
         };
         s.best_16x16(direct[0].list(list).mv)
@@ -100,16 +101,22 @@ pub fn analyse_b_mb(
         },
         BiMotion { l0: m0, l1: m1 },
     );
-    // The searches' costs are SATD plus the vector's bits already; Bi averages their luma.
+    // The searches' costs are the distortion plus the vector's bits already; Bi averages their luma.
     let luma0 = bpred::luma_of(lists, 0, x0, y0, &[only0; 4], &ap.kernels);
     let luma1 = bpred::luma_of(lists, 1, x0, y0, &[only1; 4], &ap.kernels);
     let bi_luma = bpred::average(&luma0, &luma1, &ap.kernels);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
-        (None, ap.kernels.satd_n(&src.y, &direct_luma, 16) + lam * DIRECT_BITS),
+        (
+            None,
+            ap.kernels.distortion_n(ap.metric, &src.y, &direct_luma, 16) + lam * DIRECT_BITS,
+        ),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
-        (Some(both), ap.kernels.satd_n(&src.y, &bi_luma, 16) + lam * bi_bits),
+        (
+            Some(both),
+            ap.kernels.distortion_n(ap.metric, &src.y, &bi_luma, 16) + lam * bi_bits,
+        ),
     ];
     let best = cands.into_iter().min_by_key(|c| c.1).expect("four candidates");
     // Intra is tried only next to intra: left or above intra in both lists' motion, or an
@@ -121,9 +128,9 @@ pub fn analyse_b_mb(
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
     if near_intra && best.1 > skip_bound {
-        let i16 = luma16::choose(nb, &src.y, &ap.kernels);
+        let i16 = luma16::choose(nb, &src.y, ap.metric, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
-            return analyse_mb_with(nb, src, ap, i16, out);
+            return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
     let luma = match best.0 {

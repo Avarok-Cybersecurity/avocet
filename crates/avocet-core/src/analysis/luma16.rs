@@ -7,6 +7,7 @@ use super::state::{MbState, level16};
 use crate::intra::modes::block_at;
 use crate::intra::pred16x16::{self, Edge16};
 use crate::kernels::Kernels;
+use crate::params::Metric;
 use crate::transform::quant16::quant16;
 use crate::transform::scan::{bits, significant};
 use crate::transform::{hadamard, quant, scale};
@@ -25,13 +26,13 @@ pub fn edges(nb: &Neighbours) -> Edge16 {
     }
 }
 
-/// The cheapest allowed mode and its SATD cost (mode bits are the same ue(v) length
-/// class for all four, so they are left out).
-pub fn choose(nb: &Neighbours, src: &[u8; 256], k: &Kernels) -> (u8, u32) {
+/// The cheapest allowed mode and its distortion by `metric` (mode bits are the same ue(v)
+/// length class for all four, so they are left out).
+pub fn choose(nb: &Neighbours, src: &[u8; 256], metric: Metric, k: &Kernels) -> (u8, u32) {
     let e = edges(nb);
     (0..4)
         .filter(|&m| pred16x16::allowed(m, &e))
-        .map(|m| (m, k.satd_n(src, &pred16x16::predict(m, &e), 16)))
+        .map(|m| (m, k.distortion_n(metric, src, &pred16x16::predict(m, &e), 16)))
         .min_by_key(|&(_, cost)| cost)
         .expect("Intra_16x16 DC is always allowed")
 }

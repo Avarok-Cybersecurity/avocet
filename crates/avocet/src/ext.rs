@@ -9,7 +9,8 @@ pub use avocet_core::bitstream::NalUnitType as NalType;
 pub use avocet_core::params::Level as LevelLimits;
 pub use avocet_core::params::ProfileCap as Profile;
 pub use avocet_core::params::{
-    DeblockSetting, KeyintSetting, MeMethod, Partitions, Settings, Tune as CoreTune, TuneSet, Warning,
+    DeblockSetting, KeyintSetting, MeMethod, Metric, Partitions, Settings, SubpelRing, Tune as CoreTune, TuneSet,
+    Warning,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
