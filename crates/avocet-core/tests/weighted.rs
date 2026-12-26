@@ -8,6 +8,7 @@ mod common;
 use avocet_core::analysis::weights::{estimate, weighted_copy};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::frame::{Picture, RefPicture};
+use avocet_core::input::SourceFrame;
 use avocet_core::inter::weight::{PredWeights, Weight, weigh};
 use avocet_core::params::Geometry;
 use common::BitReader;
@@ -97,6 +98,10 @@ fn faded(pic: &Picture, num: i32) -> Picture {
     out
 }
 
+fn source(pic: Picture) -> SourceFrame {
+    SourceFrame::from_picture(pic)
+}
+
 fn reference(pic: &Picture) -> RefPicture {
     RefPicture::new(pic, 0, 0)
 }
@@ -105,7 +110,7 @@ fn reference(pic: &Picture) -> RefPicture {
 fn a_fade_gets_its_weights() {
     let r = textured(7);
     for num in [6, 10, 13] {
-        let w = estimate(&faded(&r, num), &r);
+        let w = estimate(&source(faded(&r, num)), &source(r.clone()));
         let luma = w.luma.expect("a fade weights luma");
         let want = (num << w.luma_log2_denom) / 16;
         assert!(
@@ -124,8 +129,16 @@ fn a_fade_gets_its_weights() {
 #[test]
 fn unchanged_or_unrelated_pictures_get_none() {
     let r = textured(7);
-    assert_eq!(estimate(&r, &r), PredWeights::NONE, "the same picture");
-    assert_eq!(estimate(&textured(99), &r), PredWeights::NONE, "another picture");
+    assert_eq!(
+        estimate(&source(r.clone()), &source(r.clone())),
+        PredWeights::NONE,
+        "the same picture"
+    );
+    assert_eq!(
+        estimate(&source(textured(99)), &source(r)),
+        PredWeights::NONE,
+        "another picture"
+    );
 }
 
 #[test]

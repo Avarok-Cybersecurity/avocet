@@ -11,7 +11,7 @@ use super::neighbours::Neighbours;
 use super::state::{LevelMap, MbPixels, MbState, SourceMb};
 use crate::frame::RefPicture;
 use crate::inter::chroma_mc::predict_chroma;
-use crate::inter::interp::predict_luma;
+use crate::inter::interp::{luma_source, predict_luma, tap_rows};
 use crate::inter::mvpred::MotionNb;
 use crate::inter::skip::skip_mv;
 use crate::inter::weight::{PredWeights, weigh};
@@ -30,22 +30,6 @@ const PART_BITS: [(Partition, u32); 4] = [
 /// An intra macroblock in a P slice adds the mb_type offset of 5 (ue(v) grows by about 4).
 const INTRA_IN_P_BITS: u32 = I16X16_MB_BITS + 4;
 
-/// The prediction of a whole macroblock at luma (x0, y0), partition by partition, with the
-/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274),
-/// into `out`.
-pub fn predict_mb(
-    refs: &[&RefPicture],
-    wp: &PredWeights,
-    x0: isize,
-    y0: isize,
-    p: &InterPred,
-    k: &Kernels,
-    out: &mut MbPixels,
-) {
-    predict_mb_luma(refs, wp, x0, y0, p, k, out);
-    predict_mb_chroma(refs, wp, x0, y0, p, k, out);
-}
-
 /// Partition `idx` of `p` at luma (x0, y0): its luma area and its offset (px, py) in the
 /// macroblock.
 fn part_area(p: &InterPred, idx: usize, x0: isize, y0: isize) -> (Area, usize, usize) {
@@ -60,7 +44,9 @@ fn part_area(p: &InterPred, idx: usize, x0: isize, y0: isize) -> (Area, usize, u
     (area, px, py)
 }
 
-/// The luma samples of [`predict_mb`] alone.
+/// The luma prediction of a macroblock at luma (x0, y0), partition by partition, with the
+/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274),
+/// into `out`.
 fn predict_mb_luma(
     refs: &[&RefPicture],
     wp: &PredWeights,
@@ -80,7 +66,32 @@ fn predict_mb_luma(
     }
 }
 
-/// The chroma samples of [`predict_mb`] alone.
+/// The luma prediction of a whole macroblock at (x0, y0) from RefPicList0[0] where it lies in
+/// the reference, with its stride: `None` where it has to be computed, that is where it is
+/// weighted or the average of two planes.
+fn luma_in_place<'a>(
+    refs: &[&'a RefPicture],
+    wp: &PredWeights,
+    (x, y): (isize, isize),
+    mv: Mv,
+) -> Option<(&'a [u8], usize)> {
+    let area = Area { x, y, w: 16, h: 16 };
+    let (xi, yi, taps) = luma_source(refs[0], area, mv);
+    match (wp.luma, taps) {
+        (None, (tap, None)) => Some((tap_rows(refs[0], xi, yi, tap), refs[0].luma.stride())),
+        _ => None,
+    }
+}
+
+/// Which samples of the skip probe's prediction the macroblock's constructed samples hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Held {
+    Nothing,
+    Luma,
+    All,
+}
+
+/// The same of the chroma.
 fn predict_mb_chroma(
     refs: &[&RefPicture],
     wp: &PredWeights,
@@ -151,22 +162,29 @@ pub fn analyse_p_mb(
     // A 16x16 residual with a smaller SAD may quantise to nothing; with a larger one some
     // block's DC survives.
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
-    // The skip probe's prediction, kept for the final one when the decision lands on it;
-    // its chroma is predicted only once the luma could permit a skip.
+    // The skip probe reads its luma where it lies in the reference if it can, and predicts
+    // into `out.recon` only what a skip needs: the final prediction keeps it when the
+    // decision lands on it.
     let (sp, k) = (skip_pred(skip), &ap.kernels);
-    let mut probe: Option<(MbPixels, bool)> = None;
+    let mut held = Held::Nothing;
     if ip.motion.early_skip {
-        let mut pred = MbPixels::ZERO;
-        predict_mb_luma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut pred);
-        let luma_permits = k.sad16(&src.y, 16, &pred.y, 16, 16) < skip_bound;
-        if luma_permits {
-            predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut pred);
-            if inter_code::codes_nothing(src, &pred, qp, qpc, ap, &mut out.levels) {
-                out.recon = pred;
+        let sad = if let Some((pred, stride)) = luma_in_place(ip.refs, &ip.weights, (x0, y0), skip) {
+            k.sad16(&src.y, 16, pred, stride, 16)
+        } else {
+            predict_mb_luma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut out.recon);
+            held = Held::Luma;
+            k.sad16(&src.y, 16, &out.recon.y, 16, 16)
+        };
+        if sad < skip_bound {
+            if held == Held::Nothing {
+                predict_mb_luma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut out.recon);
+            }
+            predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut out.recon);
+            held = Held::All;
+            if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
                 return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), out);
             }
         }
-        probe = Some((pred, luma_permits));
     }
     let search = MbSearch {
         src: &src.y,
@@ -204,19 +222,16 @@ pub fn analyse_p_mb(
         }
     }
     let p = best.pred;
-    let pred = match probe {
-        Some((pred, true)) if same_prediction(&p, &sp) => pred,
-        Some((mut pred, false)) if same_prediction(&p, &sp) => {
-            predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &p, k, &mut pred);
-            pred
-        }
-        _ => {
-            let mut pred = MbPixels::ZERO;
-            predict_mb(ip.refs, &ip.weights, x0, y0, &p, k, &mut pred);
-            pred
-        }
-    };
-    inter_code::code(src, &pred, qp, qpc, ap, out);
+    if !same_prediction(&p, &sp) {
+        held = Held::Nothing;
+    }
+    if held == Held::Nothing {
+        predict_mb_luma(ip.refs, &ip.weights, x0, y0, &p, k, &mut out.recon);
+    }
+    if held != Held::All {
+        predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &p, k, &mut out.recon);
+    }
+    inter_code::code(src, qp, qpc, ap, out);
     let map = out.head.map;
     if p.part == Partition::P16x16 && p.ref_idx[0] == 0 && p.mv[0] == skip && map.is_empty() {
         return head(LumaMode::PSkip { mv: skip }, qp, map, out);

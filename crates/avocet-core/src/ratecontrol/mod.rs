@@ -21,3 +21,12 @@ pub use keyframe::{KeyframePlanner, is_scene_cut};
 pub use lag::ABR_LAG;
 pub use lowres::{BlockCost, LowRes, block_cost, frame_cost};
 pub use types::{FrameCost, FrameType, Verdict};
+
+use crate::params::Params;
+
+/// Whether anything reads a frame's inter cost: the bit predictors
+/// (`RateController::predicts_bits`) or the scene-cut test (`KeyframePlanner::detects_cuts`).
+/// Without, the lookahead computes the intra cost alone.
+pub fn reads_inter_costs(params: &Params) -> bool {
+    RateController::new(params).predicts_bits() || KeyframePlanner::new(params).detects_cuts()
+}

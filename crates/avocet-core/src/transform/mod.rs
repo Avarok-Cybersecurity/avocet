@@ -8,6 +8,7 @@ pub mod bypass;
 pub mod dct4;
 pub mod dct8;
 pub mod hadamard;
+mod lanes;
 pub mod quant;
 pub mod quant16;
 pub mod scale;

@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   cuts; automatic profile and level selection.
 - Inputs: 4:2:0 8-bit (I420, YV12, NV12, NV21) natively; packed RGB, BGR and BGRA converted to
   4:2:0 BT.709.
+- `Settings::weighted_pred`: explicit weighted prediction of P slices on or off over the preset
+  row (still off under the Baseline profile and `--tune fastdecode`); the bench driver's
+  `--weightp <n>`.
 - `avocet`: a drop-in replacement for the `x264` crate 0.5.0 API (`x264 = { package = "avocet",
   version = "0.1" }`), plus additive `avocet::ext` items.
 - `avocet-cli`: an `avocet` binary accepting the commonly used subset of the x264 0.165 command
