@@ -44,8 +44,10 @@ while IFS= read -r f; do
     fail=1
     continue
   fi
+  # A squash merge leaves the measured commit off the base branch; fetch it by SHA.
+  git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q --depth 1 origin "$sha" 2>/dev/null || true
   if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
-    echo "::error::$f: the measured commit $sha is not in this change's history" >&2
+    echo "::error::$f: the measured commit $sha cannot be fetched" >&2
     fail=1
     continue
   fi
