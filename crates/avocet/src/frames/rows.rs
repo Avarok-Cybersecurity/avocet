@@ -119,9 +119,11 @@ fn deblock_row(job: &PictureJob<'_>, recon: &mut Picture, filters: &[SliceFilter
 
 /// Analyses one macroblock with its references lent for the macroblock only, so a
 /// producer publishing rows waits for one macroblock at most. Several references are locked
-/// in the order of their identities, whatever the lists' order: a thread holds no reference
-/// lock while it publishes, so readers that all lock in one order cannot deadlock with the
-/// publishers they wait for (lists of two pictures may order the same references differently).
+/// in one order, by address, whatever the lists' order: two pictures' lists may order the same
+/// references differently ([a, b] and [b, a]), and a reader holding one lock while it waits
+/// behind a publisher's write on the other can close a cycle. A thread holds no reference lock
+/// while it publishes, so readers that all lock in one order cannot. Reference identities are
+/// reused, so they do not give that order.
 fn analyse_mb(job: &PictureJob<'_>, ctx: &MbCtx, recon: &Picture, win: &Window, lists: &Lists, out: &mut MbState) {
     match (&lists.0[..], &lists.1[..]) {
         ([], []) => job.analyse_with(ctx, recon, win, (&[], &[]), out),
@@ -129,10 +131,24 @@ fn analyse_mb(job: &PictureJob<'_>, ctx: &MbCtx, recon: &Picture, win: &Window, 
             let g = one.read();
             job.analyse_with(ctx, recon, win, (&[&*g], &[]), out)
         }
+        ([a], [b]) if std::ptr::eq(&**a, &**b) => {
+            let g = a.read();
+            job.analyse_with(ctx, recon, win, (&[&*g], &[&*g]), out)
+        }
+        ([a], [b]) => {
+            let (ga, gb) = if before(a, b) {
+                let ga = a.read();
+                (ga, b.read())
+            } else {
+                let gb = b.read();
+                (a.read(), gb)
+            };
+            job.analyse_with(ctx, recon, win, (&[&*ga], &[&*gb]), out)
+        }
         (l0, l1) => {
             let all: Vec<&SharedRef> = l0.iter().chain(l1).map(|r| &**r).collect();
             let mut order: Vec<usize> = (0..all.len()).collect();
-            order.sort_by_key(|&i| all[i].meta.id);
+            order.sort_by_key(|&i| lock_key(all[i]));
             let mut guards: Vec<Option<RwLockReadGuard<'_, RefPicture>>> = all.iter().map(|_| None).collect();
             for i in order {
                 // A picture listed twice is locked once, at its first place.
@@ -149,4 +165,16 @@ fn analyse_mb(job: &PictureJob<'_>, ctx: &MbCtx, recon: &Picture, win: &Window, 
             job.analyse_with(ctx, recon, win, (&p0, &p1), out)
         }
     }
+}
+
+/// The order every picture takes reference locks in: the references' addresses. The lists
+/// hold their references' `Arc`s for the whole macroblock, so no reference moves or is freed
+/// (and no address is reused) while its lock is held or awaited, and every taker sorts the same
+/// pictures by the same key.
+fn lock_key(r: &SharedRef) -> usize {
+    std::ptr::from_ref(r).addr()
+}
+
+fn before(a: &SharedRef, b: &SharedRef) -> bool {
+    lock_key(a) < lock_key(b)
 }
