@@ -4,7 +4,6 @@
 //! reference's source). One line-major pass, so every line is loaded once.
 
 use crate::frame::{Picture, Plane};
-use alloc::vec;
 use alloc::vec::Vec;
 
 /// Sample count, sum and sum of squares of one plane.
