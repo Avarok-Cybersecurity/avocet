@@ -37,7 +37,7 @@ impl Frames {
         let (job_task, col, spawner) = (task.clone(), self.ctx.params().bframes > 0, self.workers.spawner());
         // The first run builds what the spares could not give, on a worker.
         self.workers.spawn(move || {
-            let publisher = publisher.map(|shared| Publisher::new(shared, col));
+            let publisher = publisher.map(|shared| Publisher::new(shared, col, *ctx.kernels()));
             let storage = storage.unwrap_or_else(|| Storage::new(&geo, recon.expect("output storage")));
             PictureTask::new(ctx, job_task, qp, lists, publisher, storage, tx, spawner).queue();
         });

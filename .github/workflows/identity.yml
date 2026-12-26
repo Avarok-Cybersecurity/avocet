@@ -18,6 +18,8 @@ on:
       - ".github/workflows/identity.yml"
       - "bench/ci/identity-compare.sh"
       - "bench/ci/declared-changes.sh"
+      - "bench/ci/test-declared-changes.sh"
+      - "bench/ci/declared-changes-runs.json"
       - "stream-changes/**"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -45,6 +47,18 @@ env:
   CLIPS: pedestrian_area_1080p25_300f,fourpeople_720p60_300f
 
 jobs:
+  # The declaration checker against recorded real runs: one it must accept, one rejection per rule.
+  declarations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Controls
+        run: bench/ci/test-declared-changes.sh
+
   identity:
     name: identity (${{ matrix.os }})
     strategy:
