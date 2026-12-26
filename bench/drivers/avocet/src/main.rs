@@ -3,7 +3,7 @@
 //! Options (x264's meanings, applied over the preset row through `Settings`):
 //! `--recon <file.yuv>`, `--subme <n>`, `--merange <n>`, `--partitions <i4x4>,<p8x8>`
 //! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
-//! `--pbratio <x>`.
+//! `--pbratio <x>`, `--weightp <n>` (0 off, else on).
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
 //! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
@@ -53,6 +53,7 @@ fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
             "--aq-mode" => s.aq_mode = Some(num(it.next())),
             "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
             "--bframes" => s.bframes = Some(num(it.next())),
+            "--weightp" => s.weighted_pred = Some(num(it.next()) != 0),
             "--pbratio" => {
                 s.pbratio = Some(
                     it.next()

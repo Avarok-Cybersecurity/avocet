@@ -49,4 +49,5 @@ pub fn apply(s: &Settings, p: &mut Params) {
     m.subpel = s.subme.map_or(m.subpel, |v| subpel_of_subme(v as u8));
     m.partitions = s.partitions.map_or(m.partitions, |parts| parts.p8x8);
     m.early_skip = s.fast_pskip.unwrap_or(m.early_skip);
+    p.weighted_pred = s.weighted_pred.unwrap_or(p.weighted_pred);
 }

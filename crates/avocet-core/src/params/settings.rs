@@ -143,6 +143,9 @@ pub struct Settings {
     pub partitions: Option<Partitions>,
     pub dct8x8: Option<bool>,
     pub fast_pskip: Option<bool>,
+    /// Explicit weighted prediction of P slices on or off over the preset row's value (still
+    /// off under `--profile baseline` and `--tune fastdecode`).
+    pub weighted_pred: Option<bool>,
     pub profile: Option<ProfileCap>,
     pub level: Option<&'static Level>,
     pub signal: VideoSignal,
@@ -198,6 +201,7 @@ impl Settings {
             partitions: None,
             dct8x8: None,
             fast_pskip: None,
+            weighted_pred: None,
             profile: None,
             level: None,
             signal: VideoSignal::ABSENT,
