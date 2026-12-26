@@ -19,7 +19,7 @@ has_filters() {
 case "$(uname -s)" in
   Linux)
     sudo apt-get update -q
-    sudo apt-get install -y -q --no-install-recommends x264
+    sudo apt-get install -y -q --no-install-recommends x264 time  # time: GNU time, peak memory
     dir="$RUNNER_TEMP/ffmpeg-static"
     mkdir -p "$dir"
     curl -sSL --fail --retry 5 -o "$dir/ffmpeg.tar.xz" "$STATIC_URL"

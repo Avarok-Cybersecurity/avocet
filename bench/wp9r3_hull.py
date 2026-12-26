@@ -71,16 +71,29 @@ def encode(encoder, path, frames, preset, crf, stream):
     return (x264_native if encoder == "x264" else avocet_native)(path, frames, preset, crf, stream)
 
 
-def bisect(encoder, path, frames, preset, target, stream, clip_fps):
+def search(rate_of, target):
+    """Bisects CRF for a rate within 2 % of target. rate_of(crf) encodes and returns kbit/s.
+    (that CRF, or None if 24 steps find none; every (CRF, kbit/s) tried)."""
     lo, hi, crf = 0.0, 51.0, 26.0
+    tried = []
     for _ in range(24):
-        encode(encoder, path, frames, preset, crf, stream)
-        k = kbps_of(os.path.getsize(stream), frames, clip_fps)
+        k = rate_of(crf)
+        tried.append((crf, k))
         if abs(k / target - 1) <= 0.02:
-            return crf
+            return crf, tried
         lo, hi = (crf, hi) if k > target else (lo, crf)
         crf = (lo + hi) / 2
-    raise SystemExit(f"{encoder} {preset}: no CRF within 2 % of {target}")
+    return None, tried
+
+
+def bisect(encoder, path, frames, preset, target, stream, clip_fps):
+    def rate_of(crf):
+        encode(encoder, path, frames, preset, crf, stream)
+        return kbps_of(os.path.getsize(stream), frames, clip_fps)
+    crf, _ = search(rate_of, target)
+    if crf is None:
+        raise SystemExit(f"{encoder} {preset}: no CRF within 2 % of {target}")
+    return crf
 
 
 def sweep(a):

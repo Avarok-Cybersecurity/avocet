@@ -1,26 +1,19 @@
 #!/usr/bin/env python3
-"""Fetches the 120-frame cuts of spec 07's four clips from media.xiph.org and checks them.
+"""Fetches the 120-frame cuts of the clips in bench/ci/clips.json (docs/bench/clips.md) and checks them.
 
-  bench/ci/fetch_clips.py <out dir> [--frames 120]
+  bench/ci/fetch_clips.py <out dir> [--group g] [--clips a,b] [--print-sums]
 
 Spec 07 section 1's method: the source's y4m header line, then an HTTP range request for
-exactly the frames used, each frame marker checked. A cut is the header plus the first
-`frames` frames of the spec's 300-frame file, named <clip>_<frames>.y4m as the hull scripts
-expect. Files already present are kept if their SHA-256 matches bench/ci/clips.sha256; every
-file is verified against that list at the end (a mismatch is an error).
+exactly the frames used, each frame marker checked. A cut is the header plus `frames` frames
+from the clip's first_frame, named <clip>_<frames>.y4m as the hull scripts expect. Files already
+present are kept if their SHA-256 matches the list; every file is verified at the end (a mismatch
+is an error).
 """
 
 import argparse, hashlib, os, subprocess, sys
 
-BASE = "https://media.xiph.org/video/derf/y4m"
-# clip id (spec 07 file stem): (source file, width, height, first source frame)
-CLIPS = {
-    "pedestrian_area_1080p25_300f": ("pedestrian_area_1080p25.y4m", 1920, 1080, 0),
-    "sintel_trailer_1080p24_f480_300f": ("sintel_trailer_2k_1080p24.y4m", 1920, 1080, 480),
-    "fourpeople_720p60_300f": ("FourPeople_1280x720_60.y4m", 1280, 720, 0),
-    "parkrun_720p50_300f": ("720p50_parkrun_ter.y4m", 1280, 720, 4),
-}
-SUMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clips.sha256")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clips import CLIPS, FRAMES, cut_name  # noqa: E402
 
 
 def curl(*args):
@@ -58,32 +51,31 @@ def sha256(path):
     return h.hexdigest()
 
 
-def expected():
-    with open(SUMS) as f:
-        return {name: digest for digest, name in (line.split() for line in f if line.strip())}
-
-
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("out")
-    p.add_argument("--frames", type=int, default=120)
+    p.add_argument("--clips", help="comma list of clip ids (default: every clip)")
+    p.add_argument("--group", help="only the clips of this group")
     p.add_argument("--print-sums", action="store_true", help="print the sums instead of checking them")
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    sums = {} if a.print_sums else expected()
+    wanted = [k for k in (a.clips.split(",") if a.clips else CLIPS) if not a.group or CLIPS[k]["group"] == a.group]
+    if not wanted:
+        sys.exit(f"no clip selected (group {a.group}, clips {a.clips})")
     bad = []
-    for clip, (src, w, h, start) in CLIPS.items():
-        name = f"{clip}_{a.frames}.y4m"
-        out = os.path.join(a.out, name)
-        if not (os.path.exists(out) and sums.get(name) == sha256(out)):
-            fetch(f"{BASE}/{src}", w, h, start, a.frames, out)
+    for clip in wanted:
+        c = CLIPS[clip]
+        expect = None if a.print_sums else c["sha256"]
+        out = os.path.join(a.out, cut_name(clip))
+        if not (os.path.exists(out) and expect == sha256(out)):
+            fetch(c["url"], c["width"], c["height"], c["first_frame"], FRAMES, out)
         digest = sha256(out)
         if a.print_sums:
-            print(f"{digest}  {name}")
-        elif sums.get(name) != digest:
-            bad.append(f"{name}: {digest}, expected {sums.get(name)}")
+            print(f"{digest}  {clip}")
+        elif expect != digest:
+            bad.append(f"{clip}: {digest}, expected {expect}")
         else:
-            print(f"ok {name} {digest}")
+            print(f"ok {clip} {digest}")
     if bad:
         sys.exit("SHA-256 mismatch:\n" + "\n".join(bad))
 
