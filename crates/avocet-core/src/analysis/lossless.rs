@@ -5,6 +5,7 @@
 //! the CAVLC bits; no transform, quantiser or reconstruction pass runs.
 
 use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, chroma_mode_bits, i4x4_mode_bits};
+use super::counts::LevelCounts;
 use super::decision::{LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};
 use super::inter_code::InterCoded;
 use super::luma4::block_edges;
@@ -170,12 +171,16 @@ pub fn inter(src: &MbPixels, pred: &MbPixels) -> InterCoded {
     });
     let r = [(&src.cb, &pred.cb), (&src.cr, &pred.cr)].map(|(s, p)| coded(s, p, 8, None).0);
     let (dc_levels, ac_levels) = chroma_lists(&r);
+    let luma = luma.map(|r| list4(&r));
+    let counts = LevelCounts::of(&[0; 16], &luma, &dc_levels, &ac_levels);
     InterCoded {
-        luma: luma.map(|r| list4(&r)),
+        luma,
+        counts,
         chroma: chroma::Chroma {
             mode: 0,
             dc_levels,
             ac_levels,
+            ac_counts: counts.chroma,
             recon: [src.cb, src.cr],
         },
         recon: src.clone(),
@@ -204,7 +209,9 @@ pub fn analyse(nb: &Neighbours, src: &SourceMb, intra4x4: bool, intra8x8: bool) 
         luma: best.levels,
         chroma_dc: chroma.dc,
         chroma_ac: chroma.ac,
-    };
+        counts: LevelCounts::default(),
+    }
+    .recounted();
     MbOutcome {
         decision,
         recon: src.clone(),

@@ -44,6 +44,55 @@ All notable changes to this project are documented here. The format follows
   explicit `--aq-mode` and `--aq-strength` still win. Streams without a psy tune are unchanged.
 - Deblocking: NEON and SSE4.1 edge kernels (luma and chroma, every bS) and the boundary
   strengths of a macroblock computed together; output unchanged.
+- References leave the encoder's store before each picture of a batch, not after the batch:
+  ultrafast keeps two reference pictures' storage instead of three (one fewer full and
+  half-sample set, about 4.7 MB at 720p). Streams unchanged. `CoreEncoder::reference_pictures`
+  reports the storage held.
+- `avocet`: feature `trace` (Unix): `Encoder::row_trace` and `Flush::row_trace` report the
+  thread-CPU time of each macroblock row's analysis and entropy coding, and of each picture's
+  deblocking, half-sample planes and lookahead, on one thread. Streams unchanged.
+- Bench: `bench/instr.py` (instructions per macroblock per cell, the per-step gate) and
+  `bench/memory_gate.py` (peak resident set of the CLI); the bench driver reads only the
+  frames it encodes and writes the row trace with `--features trace`.
+- Pools: source frames are converted into recycled storage (`SourceFrame::convert_into`,
+  `CoreEncoder::source_storage`/`recycle_source`), half-sample planes are computed in 16-row
+  bands with kept intermediate rows instead of a 2.1 MB plane per reference at 720p, and
+  every reference is built in spare or zeroed padded storage (`RefPicture::blank`); the
+  frame-thread driver builds its storage on its workers. Streams unchanged.
+- Neighbours come from a context row (one 48-byte entry per macroblock column, sentinels for
+  absent neighbours) and a left struct instead of the decision records (design 23b.3 step 4):
+  `Neighbours`, `MotionNb` and `SyntaxCtx` read a `Window`; `PictureJob::analyse` takes one
+  and the `gather` functions are gone. `ModeNb` is the entry's mode value and `PartNb::Inter`
+  carries min(|mvd|, 255). Streams unchanged.
+- Record of these three steps (gates, negative controls, instructions per macroblock, peak
+  resident set): `docs/design/25-batch-a-record.md`. One-thread 720p peak RSS 44.4 → 32.2 MB.
+- `NOTICE`, `docs/DESIGN.md` (D11), `CONTRIBUTING.md`, `docs/spec/README.md` and the pull
+  request template state that design notes written from a reading of x264's source informed
+  parts of the implementation (the macroblock pipeline and threading design); no x264 code was
+  copied, and the licence is unchanged.
+- Residual: a macroblock's luma, and its chroma, is transformed and quantised by one 16-bit
+  kernel call (`quant_luma`, `quant_chroma`: portable, NEON, SSE4.1 and AVX2) that returns
+  which blocks have levels (design 23b.3 step 5); the inter residual, Intra_16x16, chroma and
+  the skip test visit only those. `MbDecision::counts` carries the coefficient counts, from
+  which the coded block patterns, the summaries and the deblocking strengths come. Streams
+  unchanged.
+- Motion search: the integer search starts from the best of its candidates (the predicted
+  vector, the skip or direct vector, zero, and the left, top, top-right and top-left
+  neighbours' vectors) wherever it lies within the stream's limits, and descends within the
+  range around that start instead of around the predicted vector; the range is 32 samples in
+  every preset (was 16, 24 at veryslow and placebo). Large motion that the predicted vector
+  lags behind is now found: lower bitrate at equal quality, most on handheld and 2160p
+  footage, at no more instructions per macroblock. Streams change.
+- CRF: from CRF 45 up, frame QPs are lifted towards 51 by a share that grows linearly to all
+  of the distance at CRF 51, so CRF 51 codes P and B frames at QP 51 whatever their
+  complexity, as x264 does (it gave P frames about QP 48 before), and lower bitrates are
+  reachable. Streams at CRF 45 and below are unchanged.
+- Chroma of inter macroblocks: a component whose residual energy is below 12/16 of the luma
+  lambda squared codes nothing, both when deciding a skip and when coding the residual
+  (`inter_code::chroma_limit`). It matters at high QP, where chroma levels cost more bits
+  than they return: slightly lower bitrate at equal quality (luma and chroma) and fewer
+  instructions per macroblock, since chroma under the limit in both components is not
+  transformed. Streams change at high QP.
 
 [Unreleased]: https://github.com/Avarok-Cybersecurity/avocet/commits/main
 

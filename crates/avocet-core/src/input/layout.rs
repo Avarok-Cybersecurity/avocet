@@ -60,6 +60,11 @@ impl SourceFrame {
     pub fn picture(&self) -> &Picture {
         &self.pic
     }
+
+    /// The storage back, for `SourceFrame::convert_into`.
+    pub fn into_picture(self) -> Picture {
+        self.pic
+    }
 }
 
 /// Copies the visible `w` x `h` rows (`line(y)` gives row `y`, exactly `w` bytes) into

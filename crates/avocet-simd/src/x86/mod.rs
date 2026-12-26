@@ -4,11 +4,13 @@
 //! what makes those calls sound.
 
 mod avx2;
+mod avx2_quant;
 mod dbk;
 mod dbk_io;
 mod load;
 mod sse41;
 mod sse41_px;
+mod sse41_quant;
 
 use crate::Table;
 
@@ -21,6 +23,8 @@ pub fn sse41_table() -> Table {
         satd: Some(sse41::satd),
         satd4x4: Some(sse41::satd4x4),
         sub_quant8x8: Some(sse41_px::sub_quant8x8),
+        quant_luma: Some(sse41_quant::quant_luma),
+        quant_chroma: Some(sse41_quant::quant_chroma),
         avg2: Some(sse41_px::avg2),
         chroma_mc: Some(sse41_px::chroma_mc),
         idct4x4_add: Some(sse41_px::idct4x4_add),
@@ -37,6 +41,8 @@ pub fn avx2_table() -> Table {
         sad16: Some(avx2::sad16),
         sad16_x4: Some(avx2::sad16_x4),
         satd: Some(avx2::satd),
+        quant_luma: Some(avx2_quant::quant_luma),
+        quant_chroma: Some(avx2_quant::quant_chroma),
         ..sse41_table()
     }
 }

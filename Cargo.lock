@@ -24,6 +24,7 @@ dependencies = [
  "avocet-core",
  "avocet-simd",
  "loom",
+ "rustix",
 ]
 
 [[package]]

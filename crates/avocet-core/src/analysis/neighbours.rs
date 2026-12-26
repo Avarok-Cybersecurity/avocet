@@ -1,13 +1,13 @@
 //! Neighbour data passed into analysis (seam 2 of chapter 2.2): the constructed samples
-//! around the macroblock and the Intra4x4PredMode of the adjacent blocks. The sequential
-//! driver fills it from the picture and the decisions so far.
+//! around the macroblock and the Intra4x4PredMode of the adjacent blocks, from the picture
+//! and the macroblock's neighbour window (window.rs).
 
 use super::ctx::MbCtx;
-use super::decision::{LumaMode, MbDecision};
+use super::window::{CtxEntry, REF_UNAVAILABLE, Window};
 use crate::frame::{Picture, Plane};
 use crate::inter::BlockMotion;
 use crate::inter::mvpred::MotionNb;
-use crate::intra::modes::{ModeNb, block_at};
+use crate::intra::modes::ModeNb;
 
 #[derive(Clone, Debug)]
 pub struct Neighbours {
@@ -25,17 +25,25 @@ pub struct Neighbours {
     pub top_modes: [ModeNb; 4],
 }
 
+/// Samples x0..x0 + N of line y: one copy.
 fn edge<const N: usize>(p: &Plane, x0: usize, y: usize) -> [u8; N] {
-    core::array::from_fn(|i| p.at(x0 + i, y))
+    p.row(y)[x0..x0 + N].try_into().expect("N samples")
 }
 
+/// Samples y0..y0 + N of column x, stepping through the plane.
 fn column<const N: usize>(p: &Plane, x: usize, y0: usize) -> [u8; N] {
-    core::array::from_fn(|i| p.at(x, y0 + i))
+    assert!(y0 + N <= p.height() && x < p.width(), "a column of N samples");
+    let w = p.width();
+    let mut out = [0u8; N];
+    for (o, &v) in out.iter_mut().zip(p.data()[y0 * w + x..].iter().step_by(w)) {
+        *o = v;
+    }
+    out
 }
 
 impl Neighbours {
-    /// `decisions` holds the macroblocks before `ctx.addr` in decoding order (see `mb_a_b`).
-    pub fn gather(pic: &Picture, decisions: &[MbDecision], ctx: &MbCtx) -> Neighbours {
+    /// The samples around `ctx` from `pic` and the modes of its neighbours from `win`.
+    pub fn from_window(pic: &Picture, win: &Window, ctx: &MbCtx) -> Neighbours {
         let (x, y, av) = (16 * ctx.mb_x, 16 * ctx.mb_y, ctx.avail);
         let (cx, cy) = (x / 2, y / 2);
         let mut top = [0u8; 24];
@@ -46,7 +54,6 @@ impl Neighbours {
             top[16..].copy_from_slice(&edge::<8>(&pic.y, x + 16, y - 1));
         }
         let chroma = [&pic.cb, &pic.cr];
-        let (left_modes, top_modes) = mode_neighbours(decisions, ctx);
         Neighbours {
             ctx: *ctx,
             top,
@@ -55,71 +62,30 @@ impl Neighbours {
             top_c: chroma.map(|p| if av.b { edge(p, cx, cy - 1) } else { [0; 8] }),
             left_c: chroma.map(|p| if av.a { column(p, cx - 1, cy) } else { [0; 8] }),
             corner_c: chroma.map(|p| if av.d { p.at(cx - 1, cy - 1) } else { 0 }),
-            left_modes,
-            top_modes,
+            left_modes: win.a.modes.map(ModeNb),
+            top_modes: win.b.modes.map(ModeNb),
         }
     }
 }
 
-/// The macroblocks A and B of `ctx`, when available. `decisions` holds the macroblocks
-/// before `ctx.addr` in decoding order, ending just before it and starting anywhere up to
-/// the slice's first macroblock: the whole picture's so far, or only the current slice's (as
-/// a slice coded on its own thread has them). Available neighbours are in the slice.
-pub fn mb_a_b<'d>(decisions: &'d [MbDecision], ctx: &MbCtx) -> (Option<&'d MbDecision>, Option<&'d MbDecision>) {
-    let n = decisions.len();
-    let a = ctx.avail.a.then(|| &decisions[n - 1]);
-    let b = ctx.avail.b.then(|| &decisions[n - ctx.mb_width]);
-    (a, b)
-}
-
-/// The ModeNb of the four blocks left of the macroblock and of the four above it.
-pub fn mode_neighbours(decisions: &[MbDecision], ctx: &MbCtx) -> ([ModeNb; 4], [ModeNb; 4]) {
-    let (a, b) = mb_a_b(decisions, ctx);
-    let nb = |d: Option<&MbDecision>, blk: usize| match d {
-        None => ModeNb::Unavailable,
-        Some(d) => match d.luma_mode {
-            LumaMode::I4x4 { modes } => ModeNb::Mode(modes[blk]),
-            LumaMode::I8x8 { modes } => ModeNb::Mode(modes[blk / 4]),
-            LumaMode::I16x16 { .. }
-            | LumaMode::PSkip { .. }
-            | LumaMode::Inter(_)
-            | LumaMode::BDirect { .. }
-            | LumaMode::BInter(_) => ModeNb::NotIntra4x4,
-        },
-    };
-    (
-        core::array::from_fn(|r| nb(a, block_at(3, r))),
-        core::array::from_fn(|c| nb(b, block_at(c, 3))),
-    )
+/// Quadrant `q` of list `list` of a neighbour's entry; `None` when it is not available.
+fn motion(e: &CtxEntry, list: usize, q: usize) -> Option<BlockMotion> {
+    let ref_idx = e.ref_idx[list][q];
+    (ref_idx != REF_UNAVAILABLE).then_some(BlockMotion {
+        ref_idx,
+        mv: e.mv[list][q],
+    })
 }
 
 impl MotionNb {
-    /// The motion around `ctx` from the decisions before it (6.4.11.7 for frame macroblocks:
-    /// A's column 3, B's row 3, C's block (0, 3) and D's block (3, 3)); `decisions` as for
-    /// `mb_a_b`.
-    pub fn gather(decisions: &[MbDecision], ctx: &MbCtx) -> MotionNb {
-        Self::gather_with(decisions, ctx, MbDecision::block_motion)
-    }
-
-    /// `gather` for list `list` of a B picture.
-    pub fn gather_list(decisions: &[MbDecision], ctx: &MbCtx, list: usize) -> MotionNb {
-        Self::gather_with(decisions, ctx, |d, bx, by| d.bi_motion(bx, by).list(list))
-    }
-
-    fn gather_with(
-        decisions: &[MbDecision],
-        ctx: &MbCtx,
-        motion: impl Fn(&MbDecision, usize, usize) -> BlockMotion,
-    ) -> MotionNb {
-        let (a, b) = mb_a_b(decisions, ctx);
-        let (w, n) = (ctx.mb_width, decisions.len());
-        let c = ctx.avail.c.then(|| &decisions[n - w + 1]);
-        let d = ctx.avail.d.then(|| &decisions[n - w - 1]);
+    /// The motion of list `list` around a macroblock (6.4.11.7 for frame macroblocks: A's
+    /// column 3, B's row 3, C's block (0, 3) and D's block (3, 3)) from its window.
+    pub fn from_window(win: &Window, list: usize) -> MotionNb {
         MotionNb {
-            left: core::array::from_fn(|r| a.map(|m| motion(m, 3, r))),
-            top: core::array::from_fn(|k| b.map(|m| motion(m, k, 3))),
-            top_right: c.map(|m| motion(m, 0, 3)),
-            top_left: d.map(|m| motion(m, 3, 3)),
+            left: core::array::from_fn(|r| motion(win.a, list, r / 2)),
+            top: core::array::from_fn(|c| motion(win.b, list, c / 2)),
+            top_right: motion(win.c, list, 0),
+            top_left: motion(win.d, list, 1),
         }
     }
 }

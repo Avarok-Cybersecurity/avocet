@@ -159,25 +159,25 @@ fn allowed_follows_the_shall_conditions() {
 #[test]
 fn mode_prediction_reads_the_right_neighbour_blocks() {
     // Left neighbours by block row, top neighbours by block column (as for Intra_4x4).
-    let left = [ModeNb::Mode(5), ModeNb::Mode(0), ModeNb::Mode(7), ModeNb::Mode(1)];
-    let top = [ModeNb::Mode(8), ModeNb::Mode(3), ModeNb::Mode(6), ModeNb::Mode(4)];
+    let left = [ModeNb::mode(5), ModeNb::mode(0), ModeNb::mode(7), ModeNb::mode(1)];
+    let top = [ModeNb::mode(8), ModeNb::mode(3), ModeNb::mode(6), ModeNb::mode(4)];
     let own = [4u8, 6, 1, 0];
     // 8.3.2.1 with an Intra_4x4 neighbour: n = 1 for A (block row 2 * row8), n = 2 for B
     // (block column 2 * col8).
     assert_eq!(
         block8_neighbour_modes(0, &own, &left, &top),
-        (ModeNb::Mode(5), ModeNb::Mode(8))
+        (ModeNb::mode(5), ModeNb::mode(8))
     );
     assert_eq!(
         block8_neighbour_modes(1, &own, &left, &top),
-        (ModeNb::Mode(4), ModeNb::Mode(6))
+        (ModeNb::mode(4), ModeNb::mode(6))
     );
     assert_eq!(
         block8_neighbour_modes(2, &own, &left, &top),
-        (ModeNb::Mode(7), ModeNb::Mode(4))
+        (ModeNb::mode(7), ModeNb::mode(4))
     );
     assert_eq!(
         block8_neighbour_modes(3, &own, &left, &top),
-        (ModeNb::Mode(1), ModeNb::Mode(6))
+        (ModeNb::mode(1), ModeNb::mode(6))
     );
 }

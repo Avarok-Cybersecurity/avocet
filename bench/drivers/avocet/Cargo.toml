@@ -12,6 +12,10 @@ description = "Times avocet's encode loop over frames preloaded in memory (desig
 [dependencies]
 avocet = { path = "../../../crates/avocet" }
 
+[features]
+# AVOCET_TRACE=<file.tsv> writes the row trace (avocet's `trace` feature, design 23a.2).
+trace = ["avocet/trace"]
+
 [profile.release]
 codegen-units = 1
 lto = "fat"

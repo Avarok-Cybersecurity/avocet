@@ -2,12 +2,12 @@
 //! partitioning_rbsp() (7.3.2.8, 7.3.4): header, macroblocks, trailing bits, coded with
 //! CAVLC or CABAC as the picture parameter set says.
 
-use crate::analysis::{MbCtx, MbDecision};
+use crate::analysis::{MbCtx, MbDecision, MbEntries, NbRow};
 use crate::bitstream::BitWriter;
 use crate::entropy::cabac::{Cabac, InitSet};
 use crate::entropy::cavlc::Cavlc;
 use crate::entropy::mb_layer::{self, MbLayerCfg};
-use crate::entropy::{EntropyWriter, MbSummary, SliceKind, Summaries, SyntaxCtx};
+use crate::entropy::{EntropyWriter, MbSummary, SliceKind, SyntaxCtx};
 use crate::params::{Entropy, Geometry};
 use crate::syntax::{PicParams, SeqParams, SliceHeader, SliceType};
 use alloc::vec::Vec;
@@ -49,9 +49,9 @@ pub struct SliceCoder {
     qp_pred: u8,
     /// Macroblocks written.
     next: usize,
-    /// The summaries of the last row of macroblocks written, by column: the current
-    /// macroblock's A and B are read here instead of derived again.
-    row: Vec<Option<MbSummary>>,
+    /// The context row of the macroblocks written (`None` before the first `code`, which
+    /// knows the picture's width).
+    row: Option<NbRow>,
 }
 
 #[derive(Debug)]
@@ -92,7 +92,7 @@ impl SliceCoder {
             w,
             qp_pred: header.qp,
             next: 0,
-            row: Vec::new(),
+            row: None,
         }
     }
 
@@ -109,8 +109,7 @@ impl SliceCoder {
             "more decisions than macroblocks in the slice"
         );
         let (mbs, from) = (&self.mbs, self.next);
-        self.row.resize(geo.mb_width(), None);
-        let row = &mut self.row;
+        let row = self.row.get_or_insert_with(|| NbRow::new(geo.mb_width()));
         self.qp_pred = match &mut self.w {
             Coder::Cavlc(w) => macroblocks(w, mbs, geo, decisions, from, self.qp_pred, row),
             Coder::Cabac(w) => macroblocks(w, mbs, geo, decisions, from, self.qp_pred, row),
@@ -153,24 +152,18 @@ fn macroblocks<W: EntropyWriter>(
     decisions: &[MbDecision],
     from: usize,
     mut qp_pred: u8,
-    row: &mut [Option<MbSummary>],
+    row: &mut NbRow,
 ) -> u8 {
     let span = mbs.span;
-    let width = geo.mb_width();
     for (i, d) in decisions.iter().enumerate().skip(from) {
         let ctx = MbCtx::new(geo, span.first_mb + i, span.first_mb, mbs.slice, d.qp);
-        let col = (span.first_mb + i) % width;
         let sum = MbSummary::of(d);
-        let coded = |c: usize| row[c].as_ref().expect("a neighbour in the slice was written before");
-        let sums = Summaries {
-            cur: &sum,
-            a: ctx.avail.a.then(|| coded(col - 1)),
-            b: ctx.avail.b.then(|| coded(col)),
-        };
-        let syn = SyntaxCtx::gather_with(mbs.kind, &decisions[..i], d, &ctx, &sums);
+        let syn = SyntaxCtx::from_window(mbs.kind, &row.window(&ctx), d, &sum);
         let delta = i8::try_from(i32::from(d.qp) - i32::from(qp_pred)).expect("QP difference fits mb_qp_delta");
         mb_layer::write(d, &sum, &syn, w, mbs.cfg, delta, i + 1 == span.mb_count);
-        row[col] = Some(sum);
+        let mut entries = MbEntries::of(d);
+        entries.coded(&sum, d.is_i16x16());
+        row.store(ctx.mb_x, &entries);
         qp_pred = d.qp;
     }
     qp_pred

@@ -97,6 +97,7 @@ pub(super) fn outcome(luma_mode: LumaMode, qp: u8, coded: InterCoded) -> MbOutco
             luma: coded.luma,
             chroma_dc: coded.chroma.dc_levels,
             chroma_ac: coded.chroma.ac_levels,
+            counts: coded.counts,
         },
         recon: coded.recon,
     }

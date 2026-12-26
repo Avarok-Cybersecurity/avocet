@@ -50,6 +50,11 @@ pub struct CoreEncoder {
     pub(super) store: Vec<RefPicture>,
     /// Storage of references that left the buffer, reused for the next ones.
     pub(super) spare: Vec<RefPicture>,
+    /// The half-sample planes' intermediate rows (`interp::half_planes`), kept.
+    pub(super) half_scratch: Vec<i16>,
+    /// Source frames' storage no task holds any more, for the caller's next frames
+    /// (`source_storage`).
+    pub(super) sources: Vec<Picture>,
     /// The decision record of every macroblock of the picture being coded (storage reused
     /// from picture to picture, cut into one part per slice).
     pub(super) decisions: Vec<MbDecision>,
@@ -85,6 +90,8 @@ impl CoreEncoder {
             recon: Picture::new(&geo),
             store: Vec::new(),
             spare: Vec::new(),
+            half_scratch: Vec::new(),
+            sources: Vec::new(),
             decisions: alloc::vec![blank_decision(); geo.mb_count()],
             dpb: Dpb::new(ctx.params.dpb_frames(), ctx.sps.log2_max_frame_num),
             idr_pic_id: 0,
@@ -131,6 +138,12 @@ impl CoreEncoder {
     /// `Recon::Every`; unfiltered otherwise.
     pub fn reconstruction(&self) -> &Picture {
         &self.recon
+    }
+
+    /// Reference pictures' storage this encoder holds, in use or spare. Storage is reused,
+    /// never freed, so this is the most ever alive at once.
+    pub fn reference_pictures(&self) -> usize {
+        self.store.len() + self.spare.len()
     }
 
     /// Access units that underflowed the VBV because even QP 51 did not fit (0 unless the

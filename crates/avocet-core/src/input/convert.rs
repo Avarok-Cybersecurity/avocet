@@ -92,12 +92,33 @@ impl SourceFrame {
         flip: bool,
         planes: &[PlaneRef<'_>],
     ) -> Result<SourceFrame, InputError> {
+        SourceFrame::convert_into(Picture::new(geo), geo, layout, flip, planes)
+    }
+
+    /// `convert` into `storage`, a picture of the geometry's size with any samples (every
+    /// sample is written, padding included): e.g. `CoreEncoder::source_storage`.
+    ///
+    /// # Panics
+    /// If `storage` is not of the geometry's size.
+    pub fn convert_into(
+        storage: Picture,
+        geo: &Geometry,
+        layout: Layout,
+        flip: bool,
+        planes: &[PlaneRef<'_>],
+    ) -> Result<SourceFrame, InputError> {
         if !layout.encodable() {
             return Err(InputError::Unsupported(layout));
         }
         let (w, h) = (geo.width(), geo.height());
         check_planes(layout, w, h, false, planes)?;
-        let mut pic = Picture::new(geo);
+        let mut pic = storage;
+        let size = (16 * geo.mb_width(), 16 * geo.mb_height());
+        assert_eq!(
+            (pic.y.width(), pic.y.height()),
+            size,
+            "source storage of the stream's size"
+        );
         let row = |p: &PlaneRef<'_>, rows: usize, y: usize| -> usize {
             let sy = if flip { rows - 1 - y } else { y };
             sy * p.stride

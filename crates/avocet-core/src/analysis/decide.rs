@@ -3,6 +3,7 @@
 //! together. Lossless macroblocks take their own path (`lossless`).
 
 use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
+use super::counts::LevelCounts;
 use super::decision::{LumaMode, MbDecision, MbOutcome, MbPixels, SourceMb};
 use super::neighbours::Neighbours;
 use super::{chroma, lossless, luma4, luma8, luma16};
@@ -63,17 +64,22 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels, limit8))
         .flatten();
     let cost8 = i8.as_ref().map_or(u32::MAX, |i8| i8.cost + lam * I8X8_MB_BITS);
-    let (luma_mode, luma_dc, luma, y) = match (i4, i8) {
+    let (luma_mode, luma_dc, luma, luma_counts, y) = match (i4, i8) {
         (_, Some(i8)) if cost8 < cost16 && cost8 <= cost4 => {
-            (LumaMode::I8x8 { modes: i8.modes }, [0; 16], i8.levels, i8.recon)
+            let counts = LevelCounts::of_luma(&i8.levels);
+            (LumaMode::I8x8 { modes: i8.modes }, [0; 16], i8.levels, counts, i8.recon)
         }
-        (Some(i4), _) if cost4 < cost16 => (LumaMode::I4x4 { modes: i4.modes }, [0; 16], i4.levels, i4.recon),
+        (Some(i4), _) if cost4 < cost16 => {
+            let counts = LevelCounts::of_luma(&i4.levels);
+            (LumaMode::I4x4 { modes: i4.modes }, [0; 16], i4.levels, counts, i4.recon)
+        }
         _ => {
             let i16 = luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels);
             (
                 LumaMode::I16x16 { mode: mode16 },
                 i16.dc_levels,
                 i16.ac_levels,
+                i16.ac_counts,
                 i16.recon,
             )
         }
@@ -88,6 +94,12 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         ap.max_level,
         &ap.kernels,
     );
+    let counts = LevelCounts {
+        luma: luma_counts,
+        chroma: ch.ac_counts,
+        luma_dc: luma_dc != [0; 16],
+        chroma_dc: ch.dc_coded(),
+    };
     let decision = MbDecision {
         luma_mode,
         chroma_mode: cmode,
@@ -96,6 +108,7 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         luma,
         chroma_dc: ch.dc_levels,
         chroma_ac: ch.ac_levels,
+        counts,
     };
     MbOutcome {
         decision,

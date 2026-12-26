@@ -3,6 +3,7 @@
 //! bi-predicted blocks (8.7.2.1), the B mb_type bin strings and contexts (Table 9-37,
 //! 9.3.3.1.1.3), the B frame QP offset (spec 05 §1) and pic_order_cnt_lsb's range.
 
+use avocet_core::analysis::LevelCounts;
 use avocet_core::analysis::decision::{BPred, LumaMode, MbDecision};
 use avocet_core::deblock::strength::{self, EdgeMb, Side};
 use avocet_core::entropy::cabac::inter;
@@ -144,6 +145,7 @@ fn b_mb(motion: BiMotion) -> MbDecision {
         luma: [[0; 16]; 16],
         chroma_dc: [[0; 4]; 2],
         chroma_ac: [[[0; 16]; 4]; 2],
+        counts: LevelCounts::default(),
     }
 }
 
