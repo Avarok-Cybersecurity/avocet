@@ -3,21 +3,22 @@
 benchmark's modes (bench/ci/common.py MODES, CRF searched at one thread as the hull does).
 
   bench/profile/run.py --clip <id> --preset <p> --modes aq,psnr --x264 <x264> --out <dir>
-                       --cg-frames N --reps N --threads 1,4
+                       --cg-frames N --reps N --min-wall-s S --threads 1,4
 
 Per mode and encoder: the CRF search (one thread, all frames of the cut), then per thread count
-wall and CPU time of untraced runs (median of --reps), cpu-clock samples (perf record), callgrind
+wall and CPU time of untraced runs (median of --reps, each at least --min-wall-s: clock.py), cpu-clock samples (perf record), callgrind
 on the first --cg-frames frames, and at more than one thread the time blocked in futex and
 sched_yield (strace -f -c -w). Writes one JSON summary per cell and the raw profiles to --out.
 Needs BENCH_CLIPS (the directory of cuts) in the environment.
 """
 
-import argparse, gzip, json, os, re, shutil, statistics, subprocess, sys
+import argparse, gzip, json, os, re, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ci"))
 sys.path.insert(0, os.path.dirname(HERE))
+import clock  # noqa: E402
 import parse  # noqa: E402
 from clips import FRAMES, cut_name, target  # noqa: E402
 from common import MODES  # noqa: E402
@@ -57,18 +58,6 @@ def matched_crf(encoder, a, mode):
     if crf is None:
         sys.exit(f"{encoder} {a.preset} {mode}: no CRF within 2 % of {target(a.clip)} kbit/s")
     return crf, tried[-1][1], tried
-
-
-def timed(cmd, env, reps, out):
-    walls, cpus = [], []
-    for _ in range(reps):
-        run(cmd, env, ["/usr/bin/time", "-o", out, "-f", "%e %U %S"])
-        with open(out) as f:
-            e, u, s = (float(x) for x in f.read().split()[-3:])
-        walls.append(e)
-        cpus.append(u + s)
-    return {"wall_s_runs": walls, "cpu_s_runs": cpus, "wall_s": statistics.median(walls),
-            "cpu_s": statistics.median(cpus)}
 
 
 def counters(cmd, env):
@@ -125,6 +114,7 @@ def main():
         ap.add_argument(name, required=True)
     ap.add_argument("--cg-frames", type=int, required=True)
     ap.add_argument("--reps", type=int, required=True)
+    ap.add_argument("--min-wall-s", type=float, required=True)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for name, binary in (("avocet-bench-driver", DRIVER), ("x264", a.x264)):
@@ -144,18 +134,17 @@ def main():
                         "encoder": encoder, "threads": threads, "crf": crf, "kbps": kbps,
                         "target_kbps": target(a.clip), "crf_tried": tried, "frames": FRAMES,
                         "cores": os.cpu_count(), "x264_cpu": caps.group(1) if caps else None,
-                        "timing": timed(cmd, env, a.reps, base + ".time"),
+                        "timing": clock.timed(cmd, env, a.reps, a.min_wall_s),
                         "counters": counters(cmd, env) if threads == 1 else None,
                         "perf": perf_profile(cmd, env, binary, base),
                         "blocked": blocked(cmd, env, base) if threads > 1 else None}
-                os.remove(base + ".time")
                 cg_cmd, _ = command(encoder, a, mode, crf, threads, a.cg_frames)
                 cell["callgrind"] = callgrind(cg_cmd, env, binary, base, threads)
                 cell["callgrind"]["frames"] = a.cg_frames
                 with open(base + ".json", "w") as f:
                     json.dump(cell, f, indent=1)
                 t = cell["timing"]
-                print(f"  {threads}t wall {t['wall_s']:.2f}s cpu {t['cpu_s']:.2f}s, "
+                print(f"  {threads}t wall {t['wall_s']:.3f}s cpu {t['cpu_s']:.3f}s, "
                       f"{cell['callgrind']['total'] / 1e9:.2f} G Ir in {a.cg_frames} frames", flush=True)
                 for name, s in (("perf", cell["perf"]), ("callgrind", cell["callgrind"])):
                     print(f"  {name}:")
