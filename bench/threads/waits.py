@@ -16,10 +16,10 @@ from common import MODES  # noqa: E402
 STREAM = "/dev/shm/waits.264"
 
 
-def run(driver, clip, preset, crf, threads, mode, prefix=()):
+def run(driver, clip, preset, crf, threads, mode, prefix=(), extra=None):
     cmd = [*prefix, driver, os.path.join(os.environ["BENCH_CLIPS"], cut_name(clip)), str(FRAMES), preset,
            f"crf{crf}", STREAM, *MODES[mode]["avocet"]]
-    p = subprocess.run(cmd, env=dict(os.environ, AVOCET_THREADS=str(threads)), capture_output=True, text=True)
+    p = subprocess.run(cmd, env=dict(os.environ, AVOCET_THREADS=str(threads), **(extra or {})), capture_output=True, text=True)
     if p.returncode:
         sys.exit(f"exit {p.returncode}: {' '.join(cmd)}\n{p.stderr[-3000:]}")
     return p
@@ -42,6 +42,7 @@ def main():
         ap.add_argument(n, required=True)
     ap.add_argument("--threads", type=int, required=True)
     ap.add_argument("--reps", type=int, required=True)
+    ap.add_argument("--flight", default="")
     a = ap.parse_args()
     for item in a.crf.split(","):
         preset, crf = item.split("=")
@@ -51,6 +52,10 @@ def main():
                                        for _ in range(a.reps))
         print(f"## {a.clip} {preset} {a.mode} crf {crf}")
         print(f"fps 1t {fps[1]:.2f}, {a.threads}t {fps[a.threads]:.2f} (x{fps[a.threads] / fps[1]:.2f})")
+        for f in filter(None, a.flight.split(",")):
+            v = statistics.median(json.loads(run(a.plain, a.clip, preset, crf, a.threads, a.mode,
+                                                 extra={"AVOCET_IN_FLIGHT": f}).stdout)["fps"] for _ in range(a.reps))
+            print(f"in flight {f}: {a.threads}t {v:.2f} fps")
         for name, (s, calls) in futex(a.plain, a.clip, preset, crf, a.threads, a.mode).items():
             print(f"{name}: {s:.2f} s blocked, {calls} calls")
         p = run(a.waits, a.clip, preset, crf, a.threads, a.mode)
