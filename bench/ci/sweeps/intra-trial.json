@@ -1,0 +1,11 @@
+{
+  "preset": "superfast",
+  "clips": ["pedestrian_area_1080p25_300f", "sintel_trailer_1080p24_f480_300f", "fourpeople_720p60_300f", "johnny_720p60"],
+  "configs": [
+    {"name": "x264", "encoder": "x264", "extra": []},
+    {"name": "avocet", "encoder": "avocet", "extra": []},
+    {"name": "avocet-trial", "encoder": "avocet", "against": "avocet", "extra": ["--intra-trial", "1"]}
+  ],
+  "pairs": [["x264", "avocet"], ["x264", "avocet-trial"]],
+  "notes": "Experiment (not for merge): P macroblocks whose best inter cost is above the skip bound search Intra_4x4 and Intra_8x8 against it, instead of only when Intra_16x16 has already beaten it. Evidence: at pedestrian superfast aq x264 codes 37.2 % of P macroblocks as intra NxN, avocet 20.9 % (run 52057583903). Predictions, written before the run, avocet-trial against avocet: pedestrian VMAF -2 to -6 %, PSNR -1 to -3 %; the other clips smaller, within -3 to +0.5 %; raw speed at the same CRFs -2 to -5 %. Refuted if pedestrian VMAF gains less than 1 %. Improvement rule: speed at equal quality may not worsen by more than 1 % on the mean; the raw speed loss may not survive that unless the bit saving pays it back."
+}
