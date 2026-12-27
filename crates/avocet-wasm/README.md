@@ -29,8 +29,9 @@ omitted they keep the preset's values: `tune` (`"psnr"`, `"film,fastdecode"`, ..
 names the missing piece.
 
 The `ultrafast` preset codes CABAC and its streams are Main profile; x264's ultrafast codes
-CAVLC. For decoders that take only Constrained Baseline, `tune: "zerolatency"` gives CAVLC
-without B-frames.
+CAVLC. CABAC saves bits and costs the decoder more: FFmpeg's software decoder took about 1.6
+times the CPU time. `tune: "zerolatency"` gives CAVLC without B-frames, as Constrained
+Baseline.
 
 The stream is byte-identical to the native `avocet` command line for the same parameters.
 

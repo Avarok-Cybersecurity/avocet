@@ -16,7 +16,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | R1 | `Result<T>` | alias of `Result<T, Error>` | same alias | same | `api::r01_result_alias` |
 | R2 | `Error` | unit struct, Clone/Copy/Debug/Eq/Hash/PartialEq | same; also `Display`, `std::error::Error` | same (additive impls) | `api::r02_error_traits` |
 | R3 | `Setup::default` | library defaults (medium, CRF 23, 3 B-frames, ref 3) | avocet's medium row, CRF 23 | differs: tool values are avocet's, no B-frames | `api::r03_default_is_medium_crf23` |
-| R4 | `Setup::preset` | preset + psy tune + fastdecode + zerolatency | avocet rows (ultrafast codes CABAC, where x264's codes CAVLC; its profile is Main either way, as it codes B pictures); fastdecode = CAVLC, no deblock; zerolatency drops B pictures and frame threads (no delay), and at ultrafast codes CAVLC, which gives Constrained Baseline as in x264 | differs: values | `api::r04_preset_rows` |
+| R4 | `Setup::preset` | preset + psy tune + fastdecode + zerolatency | avocet rows (ultrafast codes CABAC, where x264's codes CAVLC; its profile is Main either way, as it codes B pictures; decoding cost: `docs/bench/decode-cost.md`); fastdecode = CAVLC, no deblock; zerolatency drops B pictures and frame threads (no delay), and at ultrafast codes CAVLC, which gives Constrained Baseline as in x264 | differs: values | `api::r04_preset_rows` |
 | R5 | `Setup::fastfirstpass` | first-pass speedups | accepted, no effect | differs: no-op (one pass only) | `api::r05_fastfirstpass_noop` |
 | R6 | `Setup::fps` | rational fps, sets VUI timing | same (Q8) | same | `api::r06_fps_vui_timing` |
 | R7 | `Setup::timebase` | tick for timestamp-driven RC | stored; RC uses fps | differs: no VFR rate control | `api::r07_timebase_passthrough` |
