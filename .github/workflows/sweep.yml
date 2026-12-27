@@ -16,7 +16,7 @@ env:
   CARGO_BUILD_JOBS: "4"
   CARGO_TERM_COLOR: always
   PYTHONDONTWRITEBYTECODE: "1"
-  SWEEP: bench/ci/sweeps/sf-gap.json
+  SWEEP: bench/ci/sweeps/b-run.json
 
 jobs:
   plan:

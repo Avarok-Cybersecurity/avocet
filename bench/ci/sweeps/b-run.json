@@ -1,0 +1,14 @@
+{
+  "preset": "superfast",
+  "clips": ["pedestrian_area_1080p25_300f", "sintel_trailer_1080p24_f480_300f", "fourpeople_720p60_300f", "johnny_720p60"],
+  "configs": [
+    {"name": "x264", "encoder": "x264", "extra": []},
+    {"name": "fixed", "encoder": "x264", "against": "x264", "extra": ["--b-adapt", "0"]},
+    {"name": "no-weightb", "encoder": "x264", "against": "x264", "extra": ["--no-weightb"]},
+    {"name": "fixed-no-weightb", "encoder": "x264", "against": "x264", "extra": ["--b-adapt", "0", "--no-weightb"]},
+    {"name": "fixed-no-weightb-vs-fixed", "encoder": "x264", "against": "fixed", "extra": ["--b-adapt", "0", "--no-weightb"]},
+    {"name": "no-pyramid", "encoder": "x264", "against": "x264", "extra": ["--b-pyramid", "none"]}
+  ],
+  "pairs": [],
+  "notes": "Which of two changes to avocet's B pictures to build (design note b-run-length): A, choosing the run length per scene, or B, implicit weighted biprediction. x264 superfast only, as a binary with documented options. Predictions, written before the run, PSNR BD-rate over CRF 18-34 against stock. fixed (--b-adapt 0): sintel +2 to +6 %, others within 1 %. no-weightb: sintel +1 to +4 %, others within 0.5 %. fixed-no-weightb: sintel +5 to +12 %, others within 1.5 %. no-pyramid: fourpeople and johnny +1 to +3 %, sintel and pedestrian within 1 %. Decision rule, on sintel: if fixed-no-weightb-vs-fixed costs 3 % or more, build B first; under 1 % refutes the fade hypothesis and only A is built; in between, A with B kept as an option. If fixed alone costs under 1 % on sintel, A is not worth building. Speed (wall clock, one thread, same CRFs, recorded for the speed risk): fixed within 3 % of stock on every clip; refuted if fixed is more than 5 % faster or slower on any clip."
+}
