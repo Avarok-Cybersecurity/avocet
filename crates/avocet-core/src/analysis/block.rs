@@ -7,7 +7,11 @@ use crate::transform::{dct4, quant, scale};
 
 /// Gathers the 4x4 block at (x, y) of a row-major plane of width `n`.
 pub fn take4(src: &[u8], n: usize, x: usize, y: usize) -> [u8; 16] {
-    core::array::from_fn(|k| src[(y + k / 4) * n + x + k % 4])
+    let mut out = [0u8; 16];
+    for (r, row) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        row.copy_from_slice(&src[(y + r) * n + x..][..4]);
+    }
+    out
 }
 
 /// Stores a 4x4 block at (x, y) of a row-major plane of width `n`.

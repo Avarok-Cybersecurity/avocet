@@ -29,7 +29,11 @@ pub const fn origin8(b8: usize) -> (usize, usize) {
 
 pub fn take8(src: &[u8; 256], b8: usize) -> [u8; 64] {
     let (xo, yo) = origin8(b8);
-    core::array::from_fn(|k| src[(yo + k / 8) * 16 + xo + k % 8])
+    let mut out = [0u8; 64];
+    for (r, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        row.copy_from_slice(&src[(yo + r) * 16 + xo..][..8]);
+    }
+    out
 }
 
 pub fn put8(dst: &mut [u8; 256], b8: usize, blk: &[u8; 64]) {
@@ -130,4 +134,24 @@ pub fn encode(
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take8;
+    use crate::analysis::block::take4;
+
+    #[test]
+    fn a_block_is_its_samples_in_raster_order() {
+        let src: [u8; 256] = core::array::from_fn(|i| i as u8);
+        for b8 in 0..4 {
+            let (x, y) = (8 * (b8 % 2), 8 * (b8 / 2));
+            let want: [u8; 64] = core::array::from_fn(|k| (16 * (y + k / 8) + x + k % 8) as u8);
+            assert_eq!(take8(&src, b8), want, "8x8 block {b8}");
+        }
+        for (n, x, y) in [(16, 0, 0), (16, 12, 12), (16, 4, 8), (8, 4, 4), (4, 0, 0)] {
+            let want: [u8; 16] = core::array::from_fn(|k| (n * (y + k / 4) + x + k % 4) as u8);
+            assert_eq!(take4(&src, n, x, y), want, "4x4 at ({x}, {y}) of width {n}");
+        }
+    }
 }
