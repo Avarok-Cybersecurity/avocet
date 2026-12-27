@@ -1,0 +1,65 @@
+name: driver-flags
+
+# The bench driver's options against its preset rows, and its streams without options against
+# the merge base's driver (bench/ci/driver_flags.py), except the presets a declaration under
+# stream-changes/ names (bench/ci/declared-changes.sh, as the identity gate reads them). Runs
+# where the driver changes.
+
+on:
+  pull_request:
+    paths: &paths
+      - "bench/drivers/avocet/**"
+      - "bench/ci/driver_flags.py"
+      - "bench/ci/declared-changes.sh"
+      - "stream-changes/**"
+      - ".github/workflows/driver-flags.yml"
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+  actions: read # the quality-gate runs that declarations name
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+jobs:
+  flags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The merge base for a pull request, the previous tip for a push.
+      - name: Base and declared stream changes
+        id: declared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(git merge-base "$BASE" HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          presets=$(bench/ci/declared-changes.sh "$base" "$(git rev-parse HEAD)")
+          echo "base $base, declared: ${presets:-none}"
+          echo "presets=$presets" >> "$GITHUB_OUTPUT"
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bench/drivers/avocet -> target
+          key: driver-flags
+      - name: Build this driver and the base branch's
+        run: |
+          cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+          git worktree add -q "$RUNNER_TEMP/base" "${{ steps.declared.outputs.base }}"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/base/bench/drivers/avocet/Cargo.toml"
+      - name: Options against the preset rows
+        run: >-
+          python3 bench/ci/driver_flags.py
+          "$RUNNER_TEMP/base/bench/drivers/avocet/target/release/avocet-bench-driver"
+          bench/drivers/avocet/target/release/avocet-bench-driver
+          "${{ steps.declared.outputs.presets }}"

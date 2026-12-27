@@ -7,6 +7,10 @@ use crate::bitstream::BitWriter;
 use crate::params::{Geometry, Level, Params, Profile};
 use alloc::vec::Vec;
 
+/// direct_8x8_inference_flag: spatial direct motion is one vector per 8x8 quadrant
+/// (`inter::direct`), as frame_mbs_only_flag 1 permits and larger partitions need.
+pub const DIRECT_8X8_INFERENCE: bool = true;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeqParams {
     pub profile: Profile,
@@ -86,7 +90,7 @@ impl SeqParams {
         w.ue(self.mb_width - 1); // pic_width_in_mbs_minus1
         w.ue(self.mb_height - 1); // pic_height_in_map_units_minus1
         w.flag(true); // frame_mbs_only_flag
-        w.flag(true); // direct_8x8_inference_flag
+        w.flag(DIRECT_8X8_INFERENCE);
         let cropped = self.crop != (0, 0);
         w.flag(cropped); // frame_cropping_flag
         if cropped {

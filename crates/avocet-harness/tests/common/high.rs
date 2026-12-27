@@ -79,6 +79,8 @@ pub fn params(cell: &Cell, fps: Fps, transform8x8: bool) -> Params {
     // The cell names the tool, so lossless macroblocks use it too (ultrafast's row has it off).
     p.lossless_intra4x4 = cell.intra4x4;
     p.intra8x8 = cell.intra8x8;
+    // And so do the intra macroblocks of P pictures.
+    p.intra_nxn_inter = true;
     p.transform8x8 = transform8x8;
     p.entropy = cell.entropy;
     p

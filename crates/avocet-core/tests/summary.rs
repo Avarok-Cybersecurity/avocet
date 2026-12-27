@@ -107,15 +107,17 @@ proptest! {
     /// settling a run of records gives the QPs settling their heads gives.
     #[test]
     fn records_say_what_the_heads_say(
-        mbs in prop::collection::vec((macroblock(), prop::option::of(b_mode()), 1u8..52), 1..12),
+        mbs in prop::collection::vec((macroblock(), prop::option::of(b_mode()), 1u8..52, any::<bool>()), 1..12),
         first in 1u8..52,
     ) {
-        let head = |(mb, b, qp): &(Box<(MbState, Lists)>, Option<LumaMode>, u8)| {
+        let head = |(mb, b, qp, t8): &(Box<(MbState, Lists)>, Option<LumaMode>, u8, bool)| {
             let h = MbHead { qp: *qp, ..mb.0.head };
-            match b {
+            let h = match b {
                 Some(luma_mode) if !h.is_intra() => MbHead { luma_mode: *luma_mode, ..h },
                 _ => h,
-            }
+            };
+            let inter_8x8 = *t8 && !h.is_intra() && !h.is_skip() && h.map.luma != [0; 16];
+            MbHead { inter_8x8, ..h }
         };
         let mut heads: Vec<MbHead> = mbs.iter().map(head).collect();
         let mut records: Vec<MbRecord> = heads.iter().map(MbRecord::of).collect();
@@ -124,7 +126,10 @@ proptest! {
             for i in 0..16 {
                 let (bx, by) = (i % 4, i / 4);
                 prop_assert_eq!(r.motion[2 * (by / 2) + bx / 2], common::state::bi_motion(h, bx, by));
-                prop_assert_eq!(r.coded >> i & 1 != 0, h.map.luma[block_at(bx, by)] != 0);
+                // 8.7.2.1: with the 8x8 transform, whether the 8x8 block holding it has levels.
+                let (b, b8) = (block_at(bx, by), block_at(bx, by) / 4);
+                let of = if h.transform_8x8() { 4 * b8..4 * b8 + 4 } else { b..b + 1 };
+                prop_assert_eq!(r.coded >> i & 1 != 0, h.map.luma[of].iter().any(|&sig| sig != 0));
             }
             let corner = |x, y| common::state::bi_motion(h, x, y).l0;
             prop_assert_eq!(r.corners(), [corner(0, 0), corner(3, 0), corner(0, 3), corner(3, 3)]);

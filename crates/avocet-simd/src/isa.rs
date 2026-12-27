@@ -6,12 +6,23 @@ pub enum IsaKind {
     /// The plain Rust kernels of `avocet-core` (the reference; LLVM may still vectorise
     /// them, and the wasm32 build uses its simd128 kernels through them).
     Portable,
+    /// The aarch64 base: NEON without the optional extensions.
     #[cfg(target_arch = "aarch64")]
     Neon,
+    /// NEON with the dot-product instructions (`dotprod`, FEAT_DotProd): NEON's kernels, with
+    /// dot-product versions where those pay.
+    #[cfg(target_arch = "aarch64")]
+    NeonDot,
+    /// The x86_64 fallback below the base: SSE4.1 (with the SSSE3 and SSE2 it implies).
     #[cfg(target_arch = "x86_64")]
     Sse41,
+    /// The x86_64 base: AVX2 with SSE4.1's kernels where no AVX2 version pays.
     #[cfg(target_arch = "x86_64")]
     Avx2,
+    /// AVX-512 at the x86-64-v4 level (F, BW, CD, DQ and VL): AVX2's kernels, with AVX-512
+    /// versions where those pay.
+    #[cfg(target_arch = "x86_64")]
+    Avx512,
 }
 
 /// Proof that the CPU running this process supports an ISA. Only the constructors below
@@ -40,10 +51,14 @@ impl Isa {
             IsaKind::Portable => "off",
             #[cfg(target_arch = "aarch64")]
             IsaKind::Neon => "neon",
+            #[cfg(target_arch = "aarch64")]
+            IsaKind::NeonDot => "neon-dot",
             #[cfg(target_arch = "x86_64")]
             IsaKind::Sse41 => "sse4.1",
             #[cfg(target_arch = "x86_64")]
             IsaKind::Avx2 => "avx2",
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx512 => "avx512",
         }
     }
 }

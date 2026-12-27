@@ -1,8 +1,9 @@
 //! Encoding a sequence of I420 frames: the stream, the access-unit boundaries, and the
 //! encoder's reconstruction (cropped I420, one frame after another in output order).
 
-use avocet_core::encoder::{CoreEncoder, FrameKind, Output, Recon};
-use avocet_core::input::{PlaneRef, SourceFrame};
+use avocet_core::encoder::{CoreEncoder, FrameKind, Output, Recon, Schedule, Sequential};
+use avocet_core::frame::Picture;
+use avocet_core::input::{Layout, PlaneRef, SourceFrame};
 use avocet_core::params::{ConfigError, Geometry, Params};
 use std::fmt;
 
@@ -42,6 +43,11 @@ impl std::error::Error for RunError {}
 
 /// Encodes the frames, each as the kind the encoder's keyframe planner gives it.
 pub fn encode(params: Params, frames: &[Vec<u8>]) -> Result<Encoded, RunError> {
+    encode_with(params, frames, &mut Sequential)
+}
+
+/// `encode` with the pictures' parts run as `sched` runs them.
+pub fn encode_with(params: Params, frames: &[Vec<u8>], sched: &mut impl Schedule) -> Result<Encoded, RunError> {
     let isa = avocet_simd::Isa::from_env().map_err(RunError::Simd)?;
     let kernels = avocet_core::kernels::Kernels::new(isa);
     let mut enc = CoreEncoder::new(params, kernels, Recon::Every).map_err(RunError::Config)?;
@@ -70,12 +76,13 @@ pub fn encode(params: Params, frames: &[Vec<u8>]) -> Result<Encoded, RunError> {
                 data: cr,
             },
         ];
-        let src = SourceFrame::from_i420(&geo, planes).map_err(|e| RunError::Input(e.to_string()))?;
+        let src = SourceFrame::convert_into(Picture::new(&geo), &geo, Layout::I420, false, &planes, &kernels)
+            .map_err(|e| RunError::Input(e.to_string()))?;
         let mut used = Vec::new();
-        enc.push(src, &mut |o| used.push(keep(&mut out, &mut recon, &geo, o)));
+        enc.push_with(src, sched, &mut |o| used.push(keep(&mut out, &mut recon, &geo, o)));
         used.into_iter().for_each(|p| enc.recycle(p));
     }
-    enc.flush(&mut |o| drop(keep(&mut out, &mut recon, &geo, o)));
+    enc.flush_with(sched, &mut |o| drop(keep(&mut out, &mut recon, &geo, o)));
     recon.sort_by_key(|(d, _)| *d);
     out.recon = recon.into_iter().flat_map(|(_, r)| r).collect();
     out.vbv_violations = enc.vbv_violations();

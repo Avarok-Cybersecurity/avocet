@@ -2,16 +2,20 @@
 //! would code no level: for residuals around the quantiser's dead zone, where both answers
 //! occur, at every QP and with every available kernel set.
 
-use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, inter_code};
+use avocet_core::analysis::{AnalysisParams, MbPixels, MbState, TransformSize, inter_code};
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::kernels::{BlockMask, Isa, Kernels};
+use avocet_core::params::Metric;
 use avocet_core::transform::scan::scan;
 use proptest::prelude::*;
 
 fn params(k: Kernels) -> AnalysisParams {
     AnalysisParams {
         intra4x4: true,
+        transform_8x8_mode: false,
         intra8x8: false,
+        intra_nxn_inter: true,
+        metric: Metric::Satd,
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass: false,
@@ -49,7 +53,8 @@ proptest! {
             let ap = params(Kernels::new(isa));
             let mut mb = MbState::new();
             let nothing = inter_code::codes_nothing(&src, &pred, qp, qpc, &ap, &mut mb.levels);
-            inter_code::code(&src, &pred, qp, qpc, &ap, &mut mb);
+            mb.recon = pred.clone();
+            inter_code::code(&src, qp, qpc, &ap, TransformSize::T4x4, &mut mb);
             prop_assert_eq!(
                 nothing,
                 mb.head.map.is_empty(),

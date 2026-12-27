@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   cuts; automatic profile and level selection.
 - Inputs: 4:2:0 8-bit (I420, YV12, NV12, NV21) natively; packed RGB, BGR and BGRA converted to
   4:2:0 BT.709.
+- `Settings::weighted_pred`: explicit weighted prediction of P slices on or off over the preset
+  row (still off under the Baseline profile and `--tune fastdecode`); the bench driver's
+  `--weightp <n>`.
 - `avocet`: a drop-in replacement for the `x264` crate 0.5.0 API (`x264 = { package = "avocet",
   version = "0.1" }`), plus additive `avocet::ext` items.
 - `avocet-cli`: an `avocet` binary accepting the commonly used subset of the x264 0.165 command
@@ -23,7 +26,10 @@ All notable changes to this project are documented here. The format follows
 - `@avarok/avocet`: a WebAssembly package for browsers and Node.js.
 - `avocet-simd`: NEON (aarch64) and SSE4.1/AVX2 (x86_64) kernels for SAD, SATD, the 8x8
   residual transform and quantisation, motion compensation and 4x4 reconstruction, chosen at
-  run time (`AVOCET_SIMD=off|force|neon|sse4.1|avx2`); output is identical with every choice.
+  run time in tiers: AVX2 as the x86_64 base, AVX-512 (x86-64-v4) where present and SSE4.1 as
+  the fallback; NEON, and NEON with dot product where present
+  (`AVOCET_SIMD=off|force|neon|neon-dot|sse4.1|avx2|avx512`); output is identical with every
+  choice.
   It is the only crate with `unsafe` code.
 - Conformance tests: streams decode bit-exactly to avocet's own reconstruction in FFmpeg's and
   OpenH264's decoders.

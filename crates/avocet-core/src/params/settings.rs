@@ -4,7 +4,7 @@
 //! layering: preset row, then tunes, then explicit settings, then the profile restriction.
 
 use super::level::Level;
-use super::params::{Fps, VideoSignal};
+use super::params::{Fps, Metric, SubpelRing, VideoSignal};
 use super::presets::Preset;
 use super::tunes::Tune;
 
@@ -143,6 +143,19 @@ pub struct Settings {
     pub partitions: Option<Partitions>,
     pub dct8x8: Option<bool>,
     pub fast_pskip: Option<bool>,
+    /// avocet's own, with no x264 option: the neighbours each sub-sample refinement step
+    /// tries (`--subme` sets only how many steps).
+    pub subpel_ring: Option<SubpelRing>,
+    /// avocet's own: how the sub-sample refinement compares its vectors.
+    pub subpel_metric: Option<Metric>,
+    /// avocet's own: how mode decision measures distortion.
+    pub decision_metric: Option<Metric>,
+    /// avocet's own: whether the intra macroblocks of P and B pictures try Intra_4x4 and
+    /// Intra_8x8 (after `partitions`, which sets it with Intra_4x4).
+    pub intra_nxn_inter: Option<bool>,
+    /// Explicit weighted prediction of P slices on or off over the preset row's value (still
+    /// off under `--profile baseline` and `--tune fastdecode`).
+    pub weighted_pred: Option<bool>,
     pub profile: Option<ProfileCap>,
     pub level: Option<&'static Level>,
     pub signal: VideoSignal,
@@ -198,6 +211,11 @@ impl Settings {
             partitions: None,
             dct8x8: None,
             fast_pskip: None,
+            subpel_ring: None,
+            subpel_metric: None,
+            decision_metric: None,
+            intra_nxn_inter: None,
+            weighted_pred: None,
             profile: None,
             level: None,
             signal: VideoSignal::ABSENT,

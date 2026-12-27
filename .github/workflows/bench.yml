@@ -121,7 +121,7 @@ jobs:
   hull-wasm:
     name: hull-wasm ${{ matrix.runtime }} ${{ matrix.group }} (${{ matrix.runner }})
     needs: [plan, hull-1t]
-    if: contains(needs.plan.outputs.suites, 'hull-wasm')
+    if: contains(needs.plan.outputs.suites, 'hull-wasm') && needs.plan.outputs.wasm_groups != '[]'
     strategy:
       fail-fast: false
       matrix:

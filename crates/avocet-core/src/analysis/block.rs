@@ -7,7 +7,11 @@ use crate::transform::{dct4, quant, scale};
 
 /// Gathers the 4x4 block at (x, y) of a row-major plane of width `n`.
 pub fn take4(src: &[u8], n: usize, x: usize, y: usize) -> [u8; 16] {
-    core::array::from_fn(|k| src[(y + k / 4) * n + x + k % 4])
+    let mut out = [0u8; 16];
+    for (r, row) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        row.copy_from_slice(&src[(y + r) * n + x..][..4]);
+    }
+    out
 }
 
 /// Stores a 4x4 block at (x, y) of a row-major plane of width `n`.
@@ -120,5 +124,21 @@ pub fn reconstruct_dc(dst: &mut [u8], pred: &[u8], n: usize, dc: i32) {
     for (d, p) in dst.chunks_mut(n).zip(pred.chunks(n)).take(4) {
         let (d, p) = (d.first_chunk_mut::<4>(), p.first_chunk::<4>());
         *d.expect("4 samples") = p.expect("4 samples").map(|p| clip1(i32::from(p) + r));
+    }
+}
+
+/// `reconstruct16` where the block at the start of `pix` (rows `n` apart) holds its prediction.
+pub fn add16(k: &crate::kernels::Kernels, pix: &mut [u8], n: usize, levels: &[i16; 16], qp: u8, dc: Option<i32>) {
+    let pred = take4(pix, n, 0, 0);
+    k.idct4x4_add(pix, n, &pred, 4, &scale::scale16(levels, qp, dc));
+}
+
+/// `reconstruct_dc` where the block at the start of `pix` (rows `n` apart) holds its prediction.
+pub fn add_dc(pix: &mut [u8], n: usize, dc: i32) {
+    let r = (dc + 32) >> 6;
+    for row in pix.chunks_mut(n).take(4) {
+        for v in row.first_chunk_mut::<4>().expect("4 samples") {
+            *v = clip1(i32::from(*v) + r);
+        }
     }
 }

@@ -12,11 +12,13 @@ use crate::intra::pred4x4::DC;
 const BOTTOM: [(usize, usize); 2] = [(0, 3), (2, 3)];
 const RIGHT: [(usize, usize); 2] = [(3, 0), (3, 2)];
 
-/// An entry with `d`'s chroma mode and no motion, mode DC and residual fields zero.
+/// An entry with `d`'s chroma mode and transform size and no motion, mode DC and residual
+/// fields zero.
 fn base(d: &MbHead, kind: EntryKind, flags: u8) -> CtxEntry {
+    let t8 = if d.transform_8x8() { flag::TRANSFORM_8X8 } else { 0 };
     CtxEntry {
         kind,
-        flags,
+        flags: flags | t8,
         cbp: 0,
         chroma_mode: d.chroma_mode,
         luma: [0; 4],
@@ -53,7 +55,7 @@ impl MbEntries {
                 MbEntries { bottom, right }
             }
             LumaMode::I8x8 { modes } => {
-                let mut bottom = base(d, EntryKind::I8x8, flag::INTRA | flag::TRANSFORM_8X8);
+                let mut bottom = base(d, EntryKind::I8x8, flag::INTRA);
                 let mut right = bottom;
                 bottom.modes = [2, 2, 3, 3].map(|b8| modes[b8] as i8);
                 right.modes = [1, 1, 3, 3].map(|b8| modes[b8] as i8);

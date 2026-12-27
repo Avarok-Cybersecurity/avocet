@@ -83,3 +83,47 @@ pub fn satd4x4(s: &[u8; 16], p: &[u8; 16]) -> u32 {
     // SAFETY: as `satd`.
     unsafe { satd4x4_body(s, p) }
 }
+
+/// Rows 0..3 of two 4x4 blocks (16 bytes each, raster), each row's 4 samples of `a` then of
+/// `b`, as two vectors: rows 0 | 1 and rows 2 | 3.
+#[target_feature(enable = "neon")]
+#[inline]
+fn rows2(a: uint8x16_t, b: uint8x16_t) -> [uint8x16_t; 2] {
+    let (a, b) = (vreinterpretq_u32_u8(a), vreinterpretq_u32_u8(b));
+    [
+        vreinterpretq_u8_u32(vzip1q_u32(a, b)),
+        vreinterpretq_u8_u32(vzip2q_u32(a, b)),
+    ]
+}
+
+#[target_feature(enable = "neon")]
+fn intra4x4_satd_body(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9] {
+    let vb = Block::new(v, 16, 16, 3);
+    let table = uint8x16x3_t(vb.q(0), vb.q(1), vb.q(2));
+    let sv = load::array16(s);
+    let src = rows2(sv, sv);
+    let mut out = [0u32; 9];
+    // Modes in pairs, two blocks per vector (block 0 in lanes 0-3, block 1 in lanes 4-7);
+    // the ninth is paired with itself.
+    for k in 0..5 {
+        let (m0, m1) = (2 * k, (2 * k + 1).min(8));
+        let p0 = vqtbl3q_u8(table, load::array16(&taps[m0]));
+        let p1 = vqtbl3q_u8(table, load::array16(&taps[m1]));
+        let p = rows2(p0, p1);
+        let d = [
+            diff(vget_low_u8(src[0]), vget_low_u8(p[0])),
+            diff(vget_high_u8(src[0]), vget_high_u8(p[0])),
+            diff(vget_low_u8(src[1]), vget_low_u8(p[1])),
+            diff(vget_high_u8(src[1]), vget_high_u8(p[1])),
+        ];
+        let lanes = pair(d);
+        out[m0] = u32::from(vaddv_u16(vget_low_u16(lanes)));
+        out[m1] = u32::from(vaddv_u16(vget_high_u16(lanes)));
+    }
+    out
+}
+
+pub fn intra4x4_satd(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9] {
+    // SAFETY: as `satd`.
+    unsafe { intra4x4_satd_body(s, v, taps) }
+}

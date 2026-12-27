@@ -141,10 +141,15 @@ def timed(cmd, frames, env=None):
     return p, frames / (time.perf_counter() - t0), peak_mb(p.stderr)
 
 
-def x264(path, preset, crf, threads, stream, frames=FRAMES):
+def x264_cmd(path, preset, crf, threads, stream, *extra, frames=FRAMES):
+    """x264's command line in this job's mode; extra: options after the mode's."""
+    return ["x264", "--preset", preset, *MODES[mode()]["x264"], *extra, "--threads", str(threads),
+            "--crf", f"{crf:.3f}", "--frames", str(frames), "-o", stream, path]
+
+
+def x264(path, preset, crf, threads, stream, *extra, frames=FRAMES):
     """(x264's self-reported fps, its y4m read included; wall-clock fps; peak MiB); threads: int or "auto"."""
-    p, wall, mb = timed(["x264", "--preset", preset, *MODES[mode()]["x264"], "--threads", str(threads),
-                     "--crf", f"{crf:.3f}", "--frames", str(frames), "-o", stream, path], frames)
+    p, wall, mb = timed(x264_cmd(path, preset, crf, threads, stream, *extra, frames=frames), frames)
     return float(re.search(r"encoded \d+ frames, ([\d.]+) fps", p.stderr).group(1)), wall, mb
 
 
