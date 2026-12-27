@@ -65,7 +65,11 @@ fn rate_text(params: &Params) -> String {
     // Only a stream with B pictures names them, so streams without stay as they were.
     let b = match params.bframes {
         0 => String::new(),
-        n => format!(" bframes={n} pbratio={}", hundredths(i32::from(rc.pb_ratio_x100))),
+        n => format!(
+            " bframes={n}{} pbratio={}",
+            if params.middle_reference() { " b_ref=1" } else { "" },
+            hundredths(i32::from(rc.pb_ratio_x100))
+        ),
     };
     format!(
         "{mode}{vbv} qpmin={} qpmax={} qpstep={} ipratio={}{b} ratetol={} aq={aq} keyint={keyint} \

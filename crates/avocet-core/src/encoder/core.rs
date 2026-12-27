@@ -20,8 +20,9 @@ use alloc::vec::Vec;
 
 /// What a frame is coded as: an IDR picture of I slices, a non-IDR picture of I slices (a
 /// scene cut closer than min-keyint to the last IDR), a picture of P slices that predicts
-/// from the reference buffer, or a non-reference picture of B slices that predicts from the
-/// references before and after it in output order.
+/// from the reference buffer, or a picture of B slices that predicts from the references
+/// before and after it in output order (a reference itself only as a run's middle picture
+/// with `Params::b_reference`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameKind {
     Idr,
@@ -76,6 +77,9 @@ pub struct CoreEncoder {
     /// The source of the reference planned last (its identity and samples): RefPicList0[0]
     /// of the next P picture, which its weights are estimated against.
     pub(super) last_ref_src: Option<(u32, Arc<SourceFrame>)>,
+    /// The middle reference B picture planning holds until the next anchor marks it unused
+    /// (`Params::b_reference`; marking.rs).
+    pub(super) held_b: Option<RefMeta>,
 }
 
 impl CoreEncoder {
@@ -104,6 +108,7 @@ impl CoreEncoder {
             reorder: Reorder::new(),
             weighted: None,
             last_ref_src: None,
+            held_b: None,
             ctx: Arc::new(ctx),
         })
     }

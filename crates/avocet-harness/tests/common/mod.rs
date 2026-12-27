@@ -12,6 +12,7 @@
 #![allow(dead_code)]
 
 pub mod api;
+pub mod bref;
 pub mod content;
 pub mod decoders;
 pub mod fade;

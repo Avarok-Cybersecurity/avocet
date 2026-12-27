@@ -153,6 +153,7 @@ impl Context {
             kind: task.kind,
             slice_type: task.slice_type(),
             frame_num: task.frame_num,
+            ops: task.ops,
             qp,
             offsets,
             slices: &self.slices,
@@ -216,7 +217,8 @@ impl Context {
         let (nal_type, ref_idc) = match task.slice_type() {
             SliceType::Idr { .. } => (NalUnitType::IdrSlice, 3),
             SliceType::I | SliceType::P { .. } => (NalUnitType::NonIdrSlice, 2),
-            SliceType::B { .. } => (NalUnitType::NonIdrSlice, 0),
+            SliceType::B { reference: true, .. } => (NalUnitType::NonIdrSlice, 2),
+            SliceType::B { reference: false, .. } => (NalUnitType::NonIdrSlice, 0),
         };
         // Start codes are not part of the NAL units whose bytes the CABAC bound counts.
         let mut nal_bytes = 0;

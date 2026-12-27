@@ -1,7 +1,9 @@
 //! slice_header() (7.3.3) for the I slices of IDR and non-IDR I pictures, the P slices of
-//! P pictures and the B slices of non-reference B pictures (spatial direct), with POC type 2
-//! or 0, and dec_ref_pic_marking() (7.3.3.3). I and P pictures are reference pictures marked
-//! by the sliding window, B pictures are not references; reference lists are never modified.
+//! P pictures and the B slices of B pictures (spatial direct), with POC type 2 or 0, and
+//! dec_ref_pic_marking() (7.3.3.3). I and P pictures are reference pictures, B pictures are
+//! not, but for the middle B picture of a run with `Params::b_reference`. Pictures are
+//! marked by the sliding window, except where `RefOps` marks that middle picture unused; a
+//! P slice's RefPicList0 is modified only where `RefOps` moves a picture to its front.
 //! CABAC P and B slices code cabac_init_idc.
 
 use super::{PicParams, SeqParams};
@@ -19,9 +21,49 @@ pub enum SliceType {
     I,
     /// A P slice predicting from the first `num_ref_idx_active` entries of RefPicList0.
     P { num_ref_idx_active: u8 },
-    /// A B slice of a non-reference picture predicting from the first `l0` entries of
-    /// RefPicList0 and `l1` of RefPicList1, with spatial direct prediction.
-    B { l0: u8, l1: u8 },
+    /// A B slice predicting from the first `l0` entries of RefPicList0 and `l1` of
+    /// RefPicList1, with spatial direct prediction; of a reference picture if `reference`.
+    B { l0: u8, l1: u8, reference: bool },
+}
+
+/// The reference syntax beyond the defaults: list modification (7.3.3.1) and adaptive
+/// marking (7.3.3.3), each one command at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefOps {
+    /// abs_diff_pic_num_minus1 of one modification_of_pic_nums_idc 0 in a P slice: the
+    /// picture with PicNum CurrPicNum - (this + 1) moves to RefPicList0[0] (8.2.4.3.1).
+    pub l0_first: Option<u32>,
+    /// difference_of_pic_nums_minus1 of one memory_management_control_operation 1: the
+    /// short-term picture with PicNum CurrPicNum - (this + 1) is marked unused (8.2.5.4.1).
+    pub unmark: Option<u32>,
+}
+
+impl RefOps {
+    /// The default lists and the sliding window.
+    pub const NONE: RefOps = RefOps {
+        l0_first: None,
+        unmark: None,
+    };
+
+    /// ref_pic_list_modification_flag_l0 and its commands.
+    fn write_l0(&self, w: &mut BitWriter) {
+        w.flag(self.l0_first.is_some());
+        if let Some(diff) = self.l0_first {
+            w.ue(0); // modification_of_pic_nums_idc: subtract
+            w.ue(diff); // abs_diff_pic_num_minus1
+            w.ue(3); // end of the modification
+        }
+    }
+
+    /// dec_ref_pic_marking() of a non-IDR reference picture.
+    fn write_marking(&self, w: &mut BitWriter) {
+        w.flag(self.unmark.is_some()); // adaptive_ref_pic_marking_mode_flag
+        if let Some(diff) = self.unmark {
+            w.ue(1); // memory_management_control_operation: short-term unused
+            w.ue(diff); // difference_of_pic_nums_minus1
+            w.ue(0); // end of the operations
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +77,7 @@ pub struct SliceHeader {
     pub deblock: Deblock,
     /// pred_weight_table() of a P slice when the PPS has weighted_pred_flag 1.
     pub weights: PredWeights,
+    pub ops: RefOps,
 }
 
 impl SliceHeader {
@@ -72,6 +115,7 @@ impl SliceHeader {
         }
         match self.slice_type {
             SliceType::Idr { .. } => {
+                assert_eq!(self.ops, RefOps::NONE, "an IDR picture marks every reference unused");
                 w.flag(false); // no_output_of_prior_pics_flag
                 w.flag(false); // long_term_reference_flag
             }
@@ -81,13 +125,13 @@ impl SliceHeader {
                 if num_ref_idx_active != default {
                     w.ue(u32::from(num_ref_idx_active) - 1); // num_ref_idx_l0_active_minus1
                 }
-                w.flag(false); // ref_pic_list_modification_flag_l0
+                self.ops.write_l0(w);
                 if pps.weighted_pred {
                     self.weights.write(w, usize::from(num_ref_idx_active));
                 }
-                w.flag(false); // adaptive_ref_pic_marking_mode_flag
+                self.ops.write_marking(w);
             }
-            SliceType::B { l0, l1 } => {
+            SliceType::B { l0, l1, reference } => {
                 w.flag(true); // direct_spatial_mv_pred_flag
                 let default = (pps.num_ref_idx_l0_default_active, 1);
                 w.flag((l0, l1) != default); // num_ref_idx_active_override_flag
@@ -97,9 +141,16 @@ impl SliceHeader {
                 }
                 w.flag(false); // ref_pic_list_modification_flag_l0
                 w.flag(false); // ref_pic_list_modification_flag_l1
-                // nal_ref_idc 0: no dec_ref_pic_marking().
+                assert_eq!(self.ops.l0_first, None, "B lists are never modified");
+                // A non-reference picture (nal_ref_idc 0) has no dec_ref_pic_marking().
+                if reference {
+                    self.ops.write_marking(w);
+                }
             }
-            SliceType::I => w.flag(false), // adaptive_ref_pic_marking_mode_flag: sliding window
+            SliceType::I => {
+                assert_eq!(self.ops.l0_first, None, "an I slice has no lists");
+                self.ops.write_marking(w);
+            }
         }
         if let (SliceType::P { .. } | SliceType::B { .. }, Entropy::Cabac { init_idc }) = (self.slice_type, pps.entropy)
         {

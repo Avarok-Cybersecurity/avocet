@@ -1,0 +1,130 @@
+name: control
+# Experiment branch only (not for merge): the middle reference B picture behind
+# `b_reference`, default off.
+on:
+  push:
+    branches: ["exp/b2-bref"]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_BUILD_JOBS: "4"
+  BASE: 9940539466c13cd5d19cc7c144eed716249fd636
+jobs:
+  # The option off: every stock sweep cell (superfast, CRF 18-34, AQ on and off, 120 frames,
+  # the four clips), and ultrafast, veryfast, three B pictures and four threads at CRF 26,
+  # gives main's stream byte for byte. The option on (three B pictures) changes it.
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Both drivers, main's and this branch's
+        shell: bash
+        run: |
+          rustup toolchain install
+          for c in $BASE $GITHUB_SHA; do
+            git checkout -q $c
+            cargo build -q --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+            cp bench/drivers/avocet/target/release/avocet-bench-driver /tmp/d.$c
+          done
+          git checkout -q $GITHUB_SHA
+      - name: Clips
+        run: python3 bench/ci/fetch_clips.py /tmp/clips --clips pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f,fourpeople_720p60_300f,johnny_720p60
+      - name: Streams
+        shell: bash
+        run: |
+          cell() { # name, threads, clip, frames, preset, crfX, options...
+            local name=$1 t=$2 y=$3 f=$4 p=$5 q=$6; shift 6
+            AVOCET_THREADS=$t /tmp/d.$BASE $y $f $p $q /tmp/a.264 "$@" > /dev/null
+            AVOCET_THREADS=$t /tmp/d.$GITHUB_SHA $y $f $p $q /tmp/b.264 "$@" > /dev/null
+            AVOCET_THREADS=$t /tmp/d.$GITHUB_SHA $y $f $p $q /tmp/c.264 "$@" --b-ref 0 > /dev/null
+            local same=same
+            cmp -s /tmp/a.264 /tmp/b.264 && cmp -s /tmp/a.264 /tmp/c.264 || same=DIFFERENT
+            echo "$name: option absent and off $same as main ($(sha256sum < /tmp/a.264 | cut -c1-16), $(stat -c %s /tmp/a.264) bytes)"
+          }
+          {
+            for y in /tmp/clips/*.y4m; do
+              n=$(basename $y .y4m)
+              for crf in 18 22 26 30 34; do
+                for aq in 0 1; do cell "$n superfast crf$crf aq$aq" 1 $y 120 superfast crf$crf --aq-mode $aq; done
+              done
+              for p in ultrafast veryfast; do cell "$n $p crf26 aq1" 1 $y 120 $p crf26 --aq-mode 1; done
+              cell "$n superfast crf26 aq1 bframes3" 1 $y 120 superfast crf26 --aq-mode 1 --bframes 3
+              cell "$n superfast crf26 aq1 4 threads" 4 $y 120 superfast crf26 --aq-mode 1
+              cell "$n superfast crf26 aq1 bframes3 4 threads" 4 $y 120 superfast crf26 --aq-mode 1 --bframes 3
+              /tmp/d.$GITHUB_SHA $y 120 superfast crf26 /tmp/b.264 --aq-mode 1 --bframes 3 > /dev/null
+              /tmp/d.$GITHUB_SHA $y 120 superfast crf26 /tmp/c.264 --aq-mode 1 --bframes 3 --b-ref 1 > /dev/null
+              on=$(cmp -s /tmp/b.264 /tmp/c.264 && echo UNCHANGED || echo changed)
+              echo "$n superfast crf26 aq1 bframes3: option on $on ($(stat -c %s /tmp/b.264) -> $(stat -c %s /tmp/c.264) bytes)"
+            done
+          } | tee /tmp/identity.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "cells: $(grep -c 'as main' /tmp/identity.txt), different: $(grep -c DIFFERENT /tmp/identity.txt || true)"
+          ! grep -q -e DIFFERENT -e UNCHANGED /tmp/identity.txt
+
+  # Every test of the workspace (synthetic cells), then the middle-reference conformance and
+  # thread tests on the clips, frame hashes printed; then each fault, which they must catch.
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      AVOCET_SIMD: force
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: FFmpeg and the toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          rustup toolchain install
+          ffmpeg -version | head -n 1
+      - name: File length, rustfmt, clippy
+        run: |
+          python3 scripts/check-file-length.py
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Workspace tests (synthetic cells)
+        run: cargo test --workspace --locked -- --test-threads 4
+        env:
+          AVOCET_ALLOW_NO_MEDIA: "1"
+      - name: Clips, under the names the conformance tests read
+        run: |
+          python3 bench/ci/fetch_clips.py /tmp/media --clips pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f,fourpeople_720p60_300f,parkrun_720p50_300f
+          for f in /tmp/media/*_120.y4m; do ln -s "$f" "${f%_120.y4m}.y4m"; done
+          ls -l /tmp/media
+      - name: Middle-reference conformance and frame threads on the clips
+        run: cargo test -p avocet-harness --release --locked --test conformance_bref --test frame_threads_bref -- --nocapture --test-threads 2 2>&1 | tee /tmp/bref.txt | grep -E "match|cells|^test |test result|panicked|differ"
+        shell: bash
+        env:
+          AVOCET_MEDIA_DIR: /tmp/media
+      - name: Faults (each must fail the tests with a decoder mismatch or complaint)
+        shell: bash
+        env:
+          AVOCET_MEDIA_DIR: /tmp/media
+        run: |
+          f=crates/avocet-core/src/syntax/slice_header.rs
+          for fault in mmco listmod; do
+            git checkout -q -- $f
+            case $fault in
+              mmco) python3 .github/fault.py "$f" \
+                "w.flag(self.unmark.is_some());" "w.flag(false); // FAULT" \
+                "if let Some(diff) = self.unmark {" "if let Some(diff) = None::<u32> {" ;;
+              listmod) python3 .github/fault.py "$f" \
+                "w.flag(self.l0_first.is_some());" "w.flag(false); // FAULT" \
+                "if let Some(diff) = self.l0_first {" "if let Some(diff) = None::<u32> {" ;;
+            esac
+            git diff -- $f
+            set +e
+            cargo test -p avocet-harness --release --locked --test conformance_bref -- --test-threads 2 > /tmp/fault-$fault.txt 2>&1
+            code=$?
+            set -e
+            grep -E "differ|reported|panicked" /tmp/fault-$fault.txt | cut -c1-300 | head -8
+            if [ $code -eq 0 ]; then echo "FAULT $fault NOT CAUGHT"; exit 1; fi
+            if ! grep -q -E "differ|reported" /tmp/fault-$fault.txt; then echo "fault $fault failed otherwise"; tail -40 /tmp/fault-$fault.txt; exit 1; fi
+            echo "fault $fault caught" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          git checkout -q -- $f

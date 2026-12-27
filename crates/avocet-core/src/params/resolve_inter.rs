@@ -39,6 +39,7 @@ pub fn apply(s: &Settings, p: &mut Params) {
     if !p.admits_bframes() {
         p.bframes = 0;
     }
+    p.b_reference = s.b_reference.unwrap_or(p.b_reference);
     let m = &mut p.motion;
     m.method = match s.me {
         None => m.method,

@@ -1,4 +1,4 @@
-//! Mode decision for one macroblock of a non-reference B picture: B_Skip when the spatial
+//! Mode decision for one macroblock of a B picture: B_Skip when the spatial
 //! direct prediction leaves nothing to code, otherwise the cheapest of B_Direct_16x16,
 //! B_L0_16x16, B_L1_16x16, B_Bi_16x16 (the average of the two searched predictions, 8-273)
 //! and Intra, then the residual.

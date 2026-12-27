@@ -3,7 +3,9 @@
 //! are coded as non-reference B pictures between the two anchors (spec 04 §2, x264's
 //! `--b-adapt 0` pattern). Before an I or IDR picture the last waiting frame becomes a P
 //! picture, since an IDR picture empties the reference buffer and B pictures need a later
-//! reference. POC counts 2 per frame from the last IDR picture.
+//! reference. POC counts 2 per frame from the last IDR picture. With
+//! `Params::middle_reference`, a full run of three codes its middle picture first, as a
+//! reference the outer two predict from (marking.rs); a shorter run has none.
 
 use super::core::{CoreEncoder, EncodedFrame, FrameKind};
 use super::schedule::{Schedule, Sequential};
@@ -94,7 +96,7 @@ impl CoreEncoder {
         let kind = self.keyframes.decide(&cost);
         self.keyframes.commit(kind);
         if self.ctx.params.bframes == 0 {
-            tasks.push(self.plan_task(src, display, 0, cost, kind));
+            tasks.push(self.plan_task(src, display, 0, cost, kind, false));
             return;
         }
         if kind == FrameKind::Idr {
@@ -130,11 +132,17 @@ impl CoreEncoder {
         }
     }
 
-    /// Plans `frame` as `kind`, then the frames waiting before it as B pictures.
+    /// Plans `frame` as `kind`, then the frames waiting before it as B pictures: a full run's
+    /// middle one first, as a reference, if the stream has a middle reference.
     fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
-        tasks.push(self.plan_task(frame.src, frame.display, frame.poc, frame.cost, kind));
-        for b in core::mem::take(&mut self.reorder.waiting) {
-            tasks.push(self.plan_task(b.src, b.display, b.poc, b.cost, FrameKind::B));
+        tasks.push(self.plan_task(frame.src, frame.display, frame.poc, frame.cost, kind, false));
+        let mut run = core::mem::take(&mut self.reorder.waiting);
+        if self.ctx.params.middle_reference() && run.len() == 3 {
+            let m = run.remove(1);
+            tasks.push(self.plan_task(m.src, m.display, m.poc, m.cost, FrameKind::B, true));
+        }
+        for b in run {
+            tasks.push(self.plan_task(b.src, b.display, b.poc, b.cost, FrameKind::B, false));
         }
     }
 

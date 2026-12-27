@@ -12,7 +12,7 @@ use crate::input::SourceFrame;
 use crate::inter::weight::PredWeights;
 use crate::params::Keyint;
 use crate::ratecontrol::{FrameCost, FrameType};
-use crate::syntax::SliceType;
+use crate::syntax::{RefOps, SliceType};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
@@ -32,8 +32,12 @@ pub struct FrameTask {
     /// RefPicList0 and RefPicList1 as the slices use them.
     pub l0: Vec<RefMeta>,
     pub l1: Vec<RefMeta>,
-    /// The reference this picture becomes once coded (none for B pictures and keyint 1).
+    /// The reference this picture becomes once coded (none for keyint 1, and for B pictures
+    /// but a run's middle one with `Params::b_reference`).
     pub becomes: Option<RefMeta>,
+    /// Its list modification and adaptive marking (`RefOps::NONE` but around a middle
+    /// reference B picture; marking.rs).
+    pub ops: RefOps,
     /// The explicit weights of RefPicList0[0] (P pictures of a weighted stream; else none).
     pub weights: PredWeights,
     pub cost: FrameCost,
@@ -59,15 +63,19 @@ impl FrameTask {
             FrameKind::P => SliceType::P {
                 num_ref_idx_active: self.l0.len() as u8,
             },
-            FrameKind::B => SliceType::B { l0: 1, l1: 1 },
+            FrameKind::B => SliceType::B {
+                l0: 1,
+                l1: 1,
+                reference: self.becomes.is_some(),
+            },
         }
     }
 }
 
 impl CoreEncoder {
     /// frame_num of the next picture: 0 for an IDR picture, else one more than the last
-    /// reference picture's (B pictures are not references and do not advance it), modulo
-    /// MaxFrameNum.
+    /// reference picture's (only a middle reference B picture advances it among B
+    /// pictures), modulo MaxFrameNum.
     fn frame_num_of(&self, kind: FrameKind) -> u32 {
         match kind {
             FrameKind::Idr => 0,
@@ -76,8 +84,10 @@ impl CoreEncoder {
     }
 
     /// Plans the next picture in coding order: `src` (output position `display`, PicOrderCnt
-    /// `poc`, costs `cost`) coded as `kind`. Its lists come from the reference buffer as it
-    /// stands, and then the picture enters the buffer, as decoding would mark it (8.2.5).
+    /// `poc`, costs `cost`) coded as `kind`, a reference B picture if `reference_b`. Its lists
+    /// come from the reference buffer as it stands, and then the picture enters the buffer,
+    /// as decoding would mark it (8.2.5).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn plan_task(
         &mut self,
         src: Arc<SourceFrame>,
@@ -85,23 +95,14 @@ impl CoreEncoder {
         poc: i32,
         cost: FrameCost,
         kind: FrameKind,
+        reference_b: bool,
     ) -> FrameTask {
+        assert!(
+            !reference_b || kind == FrameKind::B,
+            "only a B picture is a reference B"
+        );
         let frame_num = self.frame_num_of(kind);
-        let (l0, l1): (Vec<RefMeta>, Vec<RefMeta>) = match kind {
-            FrameKind::P => {
-                let l0 = self.dpb.list0(frame_num);
-                let n = usize::from(self.ctx.params.refs).min(l0.len());
-                (l0[..n].iter().map(|r| **r).collect(), Vec::new())
-            }
-            FrameKind::B => {
-                let (l0, l1) = self.dpb.lists_b(poc);
-                (
-                    l0.iter().take(1).map(|r| **r).collect(),
-                    l1.iter().take(1).map(|r| **r).collect(),
-                )
-            }
-            FrameKind::Idr | FrameKind::I => (Vec::new(), Vec::new()),
-        };
+        let (l0, l1, ops) = self.plan_refs(kind, frame_num, poc);
         assert!(
             !matches!(kind, FrameKind::P | FrameKind::B) || !l0.is_empty(),
             "an inter picture needs a reference picture: start with an IDR"
@@ -122,14 +123,16 @@ impl CoreEncoder {
             l0,
             l1,
             becomes: None,
+            ops,
             weights,
             cost,
             src,
         };
         self.next_seq += 1;
-        if kind != FrameKind::B {
+        if kind != FrameKind::B || reference_b {
             if kind == FrameKind::Idr {
                 let _ = self.dpb.clear();
+                self.held_b = None;
                 self.sei_sent = true;
             }
             self.frame_num = frame_num;
@@ -142,9 +145,10 @@ impl CoreEncoder {
                     id: self.next_ref_id,
                 };
                 self.next_ref_id = self.next_ref_id.wrapping_add(1);
-                let _ = self.dpb.insert(meta);
+                self.mark(meta, &ops, reference_b);
                 task.becomes = Some(meta);
-                if let Some((_, old)) = self.last_ref_src.replace((meta.id, Arc::clone(&task.src))) {
+                // The next P picture's RefPicList0[0] is the last anchor, never a B picture.
+                if !reference_b && let Some((_, old)) = self.last_ref_src.replace((meta.id, Arc::clone(&task.src))) {
                     self.recycle_source(old);
                 }
             }

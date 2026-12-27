@@ -130,6 +130,9 @@ pub struct Settings {
     pub refs: Option<i32>,
     /// `--bframes`: B pictures between anchors (clamped to 0..=16).
     pub bframes: Option<i32>,
+    /// avocet's own, experimental: a reference B picture in the middle of each run of three
+    /// (`Params::b_reference`; needs `bframes` 3).
+    pub b_reference: Option<bool>,
     pub cabac: Option<bool>,
     pub deblock: Option<DeblockSetting>,
     pub slices: Option<i32>,
@@ -198,6 +201,7 @@ impl Settings {
             scenecut: None,
             refs: None,
             bframes: None,
+            b_reference: None,
             cabac: None,
             deblock: None,
             slices: None,

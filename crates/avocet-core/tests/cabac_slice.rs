@@ -14,7 +14,7 @@ use avocet_core::entropy::cabac::{Cabac, Contexts, InitSet};
 use avocet_core::input::{PlaneRef, SourceFrame};
 use avocet_core::params::presets::lookup;
 use avocet_core::params::{CabacInitIdc, Deblock, Fps, FrameSize, Params, Preset, RateControl};
-use avocet_core::syntax::{PicParams, SliceHeader, SliceType};
+use avocet_core::syntax::{PicParams, RefOps, SliceHeader, SliceType};
 use common::BitReader;
 use common::bins::syntax_ctx;
 use common::cabac_decoder::CabacDecoder;
@@ -89,6 +89,7 @@ fn slice_data_starts_after_cabac_alignment_one_bits() {
         qp: out.qp,
         deblock: params.deblock,
         weights: PredWeights::NONE,
+        ops: RefOps::NONE,
     };
     let mut bits = BitWriter::new();
     header.write(&mut bits, enc.seq_params(), &PicParams::derive(&params));

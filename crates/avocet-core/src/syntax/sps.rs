@@ -56,8 +56,7 @@ impl SeqParams {
             mb_width: geo.mb_width() as u32,
             mb_height: geo.mb_height() as u32,
             crop: geo.crop(),
-            vui: Vui::derive(params.fps, level, max_num_ref_frames, params.signal)
-                .reordering(u32::from(params.bframes > 0)),
+            vui: Vui::derive(params.fps, level, max_num_ref_frames, params.signal).reordering(reorder_frames(params)),
         }
     }
 
@@ -112,4 +111,14 @@ impl SeqParams {
 pub fn log2_max_poc_lsb(bframes: u8) -> u32 {
     let span = 4 * (u32::from(bframes) + 1);
     span.ilog2().max(5) + 1
+}
+
+/// max_num_reorder_frames: the pictures decoded before a B picture and output after it, the
+/// later anchor, and with a middle reference also that B picture for the outer two.
+fn reorder_frames(params: &Params) -> u32 {
+    match params.bframes {
+        0 => 0,
+        _ if params.middle_reference() => 2,
+        _ => 1,
+    }
 }

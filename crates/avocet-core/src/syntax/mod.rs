@@ -9,5 +9,5 @@ pub mod sps;
 pub mod vui;
 
 pub use pps::PicParams;
-pub use slice_header::{SliceHeader, SliceType};
+pub use slice_header::{RefOps, SliceHeader, SliceType};
 pub use sps::SeqParams;

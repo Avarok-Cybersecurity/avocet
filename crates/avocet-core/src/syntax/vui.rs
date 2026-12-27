@@ -11,7 +11,7 @@ pub struct Vui {
     pub log2_max_mv_length_vertical: u32,
     pub max_dec_frame_buffering: u32,
     /// max_num_reorder_frames: 1 with non-reference B pictures (each follows one anchor
-    /// that precedes it in decoding order), else 0.
+    /// that precedes it in decoding order), 2 with a middle reference B picture, else 0.
     pub max_num_reorder_frames: u32,
     pub signal: VideoSignal,
 }

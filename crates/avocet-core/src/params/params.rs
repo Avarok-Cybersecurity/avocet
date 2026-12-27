@@ -142,9 +142,12 @@ pub struct Params {
     pub aud: bool,
     /// Reference frames for P pictures, 1..=16 (`dpb_frames` is max_num_ref_frames).
     pub refs: u8,
-    /// Non-reference B pictures between two anchors in display order (a fixed pattern,
+    /// B pictures between two anchors in display order (a fixed pattern,
     /// x264's `--b-adapt 0` without pyramid), 0..=16. 0 with keyint 1 or lossless coding.
     pub bframes: u8,
+    /// Whether the middle picture of each full run of three B pictures is a reference that
+    /// the other two predict from (`middle_reference`). Experimental, off in every preset.
+    pub b_reference: bool,
     pub keyint: Keyint,
     pub min_keyint: MinKeyint,
     /// Scene-cut threshold; 0 turns detection off (an IDR exactly every keyint frames).
@@ -182,6 +185,7 @@ impl Params {
             aud: false,
             refs: row.refs,
             bframes: row.bframes,
+            b_reference: false,
             keyint: row.keyint,
             min_keyint: MinKeyint::Auto,
             scenecut: row.scenecut,
@@ -201,9 +205,19 @@ impl Params {
         self.keyint != Keyint::Frames(NonZeroU32::MIN) && !self.lossless()
     }
 
-    /// max_num_ref_frames: the P pictures' references, and at least a B picture's two anchors.
+    /// Whether runs of three B pictures have a reference B picture in the middle.
+    pub fn middle_reference(&self) -> bool {
+        self.b_reference && self.bframes == 3
+    }
+
+    /// max_num_ref_frames: the P pictures' references, and at least a B picture's two anchors
+    /// (three with a middle reference: both anchors and it, while the outer B pictures code).
     pub fn dpb_frames(&self) -> u8 {
-        if self.bframes > 0 { self.refs.max(2) } else { self.refs }
+        match self.bframes {
+            0 => self.refs,
+            _ if self.middle_reference() => self.refs.max(3),
+            _ => self.refs.max(2),
+        }
     }
 
     /// Lossless coding: QP 0, which 8-bit streams code with transform bypass (spec 04 §7).

@@ -1,7 +1,7 @@
 //! The decoded picture buffer as the encoder keeps it: short-term reference frames only,
-//! marked by the sliding window (8.2.5.3), with picture numbers (8.2.4.1) and the initial
-//! P-slice list RefPicList0 (8.2.4.2.1). Streams never use long-term references, MMCO or
-//! list modification, so this is the whole of 8.2.4 and 8.2.5 that applies.
+//! marked by the sliding window (8.2.5.3) or by MMCO 1 (8.2.5.4.1, `unmark`), with picture
+//! numbers (8.2.4.1) and the initial lists (8.2.4.2.1, 8.2.4.2.3). Streams never use
+//! long-term references; the one list modification they use is planned in the encoder.
 
 use super::picture::RefPicture;
 use alloc::vec::Vec;
@@ -135,6 +135,16 @@ impl<R: RefEntry> Dpb<R> {
         );
         self.refs.push(pic);
         evicted
+    }
+
+    /// MMCO 1 (8.2.5.4.1): marks the reference with identity `id` unused and returns it.
+    pub fn unmark(&mut self, id: u32) -> R {
+        let at = self
+            .refs
+            .iter()
+            .position(|r| r.id() == id)
+            .expect("only a held reference is marked unused");
+        self.refs.remove(at)
     }
 
     /// The references, in decoding order.

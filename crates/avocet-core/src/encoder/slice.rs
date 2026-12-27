@@ -64,7 +64,7 @@ impl SliceCoder {
         let kind = match header.slice_type {
             SliceType::Idr { .. } | SliceType::I => SliceKind::I,
             SliceType::P { num_ref_idx_active } => SliceKind::P { num_ref_idx_active },
-            SliceType::B { l0, l1 } => SliceKind::B { l0, l1 },
+            SliceType::B { l0, l1, .. } => SliceKind::B { l0, l1 },
         };
         let w = match pps.entropy {
             Entropy::Cavlc => Coder::Cavlc(Cavlc::new(bits)),

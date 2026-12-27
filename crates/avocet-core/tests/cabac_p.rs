@@ -14,7 +14,7 @@ use avocet_core::entropy::cabac::ctxinc;
 use avocet_core::entropy::{BlockCat, MbSummary, NbKind, PartNb, SliceKind, SyntaxCtx};
 use avocet_core::inter::{Mv, Partition};
 use avocet_core::params::{CabacInitIdc, Deblock, Entropy, Fps, FrameSize, Geometry, Params, Preset, RateControl};
-use avocet_core::syntax::{PicParams, SliceHeader, SliceType};
+use avocet_core::syntax::{PicParams, RefOps, SliceHeader, SliceType};
 use common::BitReader;
 use common::bins::{nb, syntax_ctx};
 use common::state::{Lists, state};
@@ -48,6 +48,7 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
         qp: 27,
         deblock: Deblock::Off,
         weights: PredWeights::NONE,
+        ops: RefOps::NONE,
     };
     let mut bits = BitWriter::new();
     header.write(&mut bits, enc.seq_params(), &pps);

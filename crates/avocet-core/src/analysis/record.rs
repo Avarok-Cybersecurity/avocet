@@ -103,10 +103,10 @@ impl MbRecord {
     }
 
     /// What spatial direct prediction reads of a co-located macroblock (`RefPicture::col`):
-    /// the list-0 motion of its four corner 4x4 blocks, 24 bytes. References are I and P
-    /// pictures, so list 0 is the list 8.4.1.2.1 picks wherever there is motion.
+    /// the motion of its four corner 4x4 blocks, 24 bytes: list 0's where the block uses
+    /// list 0, else list 1's (8.4.1.2.1; a reference B picture's blocks may use list 1 only).
     pub fn corners(&self) -> [BlockMotion; 4] {
-        self.motion.map(|m| m.l0)
+        self.motion.map(|m| if m.l0.ref_idx >= 0 { m.l0 } else { m.l1 })
     }
 }
 

@@ -65,6 +65,14 @@ impl Params {
                 max: i64::from(max),
             });
         }
+        if self.b_reference && !matches!(self.bframes, 0 | 3) {
+            return Err(ConfigError::OutOfRange {
+                what: "bframes with b_reference",
+                value: i64::from(self.bframes),
+                min: 3,
+                max: 3,
+            });
+        }
         if self.rc.pb_ratio_x100 == 0 {
             return Err(ConfigError::OutOfRange {
                 what: "pbratio",

@@ -18,7 +18,7 @@ use crate::inter::BlockMotion;
 use crate::inter::mvpred::MotionNb;
 use crate::params::{Deblock, Geometry};
 use crate::ratecontrol::MIN_LOSSY_QP;
-use crate::syntax::{PicParams, SeqParams, SliceHeader, SliceType};
+use crate::syntax::{PicParams, RefOps, SeqParams, SliceHeader, SliceType};
 use alloc::vec::Vec;
 
 /// The most references a list holds (num_ref_idx_active_minus1 is at most 15).
@@ -44,6 +44,7 @@ pub struct PictureJob<'a> {
     pub(super) kind: FrameKind,
     pub(super) slice_type: SliceType,
     pub(super) frame_num: u32,
+    pub(super) ops: RefOps,
     pub(super) qp: u8,
     pub(super) offsets: Option<&'a [i8]>,
     pub(super) slices: &'a [SliceSpan],
@@ -194,6 +195,7 @@ impl PictureJob<'_> {
             qp: self.qp,
             deblock: self.deblock,
             weights: self.inter.weights,
+            ops: self.ops,
         };
         SliceCoder::new(self.slices[si], &header, self.sps, self.pps)
     }
