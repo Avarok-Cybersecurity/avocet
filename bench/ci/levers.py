@@ -31,6 +31,8 @@ CONFIGS = {
     "a": [],
     "g": NO_NXN,
     "d": ["--cabac", *NO_NXN],
+    "h": ["--merange", "8"],
+    "i": ["--merange", "16"],
 }
 CLIPS = ["pedestrian_area_1080p25_300f", "sintel_trailer_1080p24_f480_300f", "fourpeople_720p60_300f", "johnny_720p60"]
 THREADS = (1, 4)
