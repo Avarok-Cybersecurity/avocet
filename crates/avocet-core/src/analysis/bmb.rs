@@ -5,6 +5,7 @@
 
 use super::bpred;
 use super::cost::{I16X16_MB_BITS, lambda};
+use super::ctx::MbCtx;
 use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
 use super::decision::{BPred, InterPred, LumaMode};
 use super::inter_code;
@@ -44,15 +45,16 @@ fn uniform(motion: &[BiMotion; 4]) -> bool {
     motion.iter().all(|m| *m == motion[0])
 }
 
+/// `edges` gathers the macroblock's intra neighbours, read only where intra is tried.
 pub fn analyse_b_mb(
-    nb: &Neighbours,
+    ctx: &MbCtx,
+    edges: impl FnOnce() -> Neighbours,
     mnb: [&MotionNb; 2],
     src: &SourceMb,
     bp: &BParams,
     ap: &AnalysisParams,
     out: &mut MbState,
 ) {
-    let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
     let (x0, y0) = ((16 * ctx.mb_x) as isize, (16 * ctx.mb_y) as isize);
@@ -128,9 +130,10 @@ pub fn analyse_b_mb(
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
     if near_intra && best.1 > skip_bound {
-        let i16 = luma16::choose(nb, &src.y, ap.metric, &ap.kernels);
+        let nb = edges();
+        let i16 = luma16::choose(&nb, &src.y, ap.metric, &ap.kernels);
         if i16.1 + lam * INTRA_IN_B_BITS < best.1 {
-            return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
+            return analyse_mb_with(&nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
     let luma = match best.0 {
