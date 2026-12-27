@@ -20,9 +20,9 @@ pub trait Schedule {
     fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice>;
 
     /// Computes the half-sample planes of `r` from its full-sample luma; `scratch` is the
-    /// caller's kept storage for intermediate rows (`interp::half_planes`), which a schedule
+    /// caller's kept storage for the intermediate row (`interp::half_planes`), which a schedule
     /// that computes bands on threads may leave unused.
-    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>);
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>, k: &Kernels);
 
     /// The lookahead costs of `cur` (`ratecontrol::frame_cost`).
     fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost;
@@ -43,8 +43,8 @@ impl Schedule for Sequential {
         coded
     }
 
-    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>) {
-        half_planes(&r.luma, (&mut r.half_h, &mut r.half_v, &mut r.half_c), scratch);
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>, k: &Kernels) {
+        half_planes(&r.luma, (&mut r.half_h, &mut r.half_v, &mut r.half_c), scratch, k);
     }
 
     fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {

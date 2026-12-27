@@ -4,11 +4,12 @@
 
 use super::chroma::ChromaQuant;
 use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
-use super::decision::{LumaMode, MbHead};
+use super::decision::{LumaMode, MbHead, TransformSize};
 use super::neighbours::Neighbours;
 use super::state::{MbState, SourceMb};
 use super::{chroma, lossless, luma4, luma8, luma16};
 use crate::kernels::Kernels;
+use crate::params::Metric;
 use crate::transform::quant::DeadZone;
 use crate::transform::scale::chroma_qp;
 
@@ -16,8 +17,15 @@ use crate::transform::scale::chroma_qp;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnalysisParams {
     pub intra4x4: bool,
+    /// transform_8x8_mode_flag: macroblocks may use the 8x8 transform.
+    pub transform_8x8_mode: bool,
     /// Intra_8x8 may be chosen (the 8x8 transform is on and the partition allowed).
     pub intra8x8: bool,
+    /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
+    /// too (with `intra4x4` and `intra8x8`).
+    pub intra_nxn_inter: bool,
+    /// How decisions measure distortion.
+    pub metric: Metric,
     pub chroma_qp_offset: i8,
     /// Largest level magnitude the entropy coder can represent.
     pub max_level: i32,
@@ -27,12 +35,51 @@ pub struct AnalysisParams {
     pub kernels: Kernels,
 }
 
+impl AnalysisParams {
+    /// The knobs an intra macroblock of a P or B picture is decided with.
+    pub fn in_inter_picture(&self) -> AnalysisParams {
+        AnalysisParams {
+            intra4x4: self.intra4x4 && self.intra_nxn_inter,
+            intra8x8: self.intra8x8 && self.intra_nxn_inter,
+            ..*self
+        }
+    }
+}
+
+/// The luma transform of each of k inter macroblocks, from its source and predicted luma.
+/// `may_8x8[i]` is `TransformSize::may_be_8x8` of macroblock i; where it is false the answer
+/// is `T4x4`. Every macroblock uses the 4x4 transform.
+pub fn inter_transforms(
+    _src: &[&[u8; 256]],
+    _pred: &[&[u8; 256]],
+    _qp: &[u8],
+    _may_8x8: &[bool],
+    _ap: &AnalysisParams,
+    out: &mut [TransformSize],
+) {
+    out.fill(TransformSize::T4x4);
+}
+
+/// `inter_transforms` of the one macroblock of mode `mode` that `out.recon` predicts.
+pub(super) fn inter_transform(
+    mode: &LumaMode,
+    src: &SourceMb,
+    qp: u8,
+    ap: &AnalysisParams,
+    out: &MbState,
+) -> TransformSize {
+    let mut size = [TransformSize::T4x4];
+    let may = TransformSize::may_be_8x8(mode, ap);
+    inter_transforms(&[&src.y], &[&out.recon.y], &[qp], &[may], ap, &mut size);
+    size[0]
+}
+
 pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, out: &mut MbState) {
     if ap.transform_bypass {
         // The lossless path chooses by its own cost; the SATD choice would be discarded.
         return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8, out);
     }
-    analyse_mb_with(nb, src, ap, luma16::choose(nb, &src.y, &ap.kernels), out);
+    analyse_mb_with(nb, src, ap, luma16::choose(nb, &src.y, ap.metric, &ap.kernels), out);
 }
 
 /// `analyse_mb` with the Intra_16x16 choice (mode, SATD) already made by `luma16::choose`.
@@ -54,6 +101,7 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
                 &src.y,
                 lam,
                 ap.max_level,
+                ap.metric,
                 &ap.kernels,
                 search_limit(cost16, false, lam * I4X4_MB_BITS),
             )
@@ -63,11 +111,11 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
     let limit8 = search_limit(cost16, false, lam * I8X8_MB_BITS).min(search_limit(cost4, true, lam * I8X8_MB_BITS));
     let i8 = ap
         .intra8x8
-        .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, &ap.kernels, limit8))
+        .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, ap.metric, &ap.kernels, limit8))
         .flatten();
     let cost8 = i8.as_ref().map_or(u32::MAX, |i8| i8.cost + lam * I8X8_MB_BITS);
     let csrc = [&src.cb, &src.cr];
-    let cmode = chroma::choose(nb, csrc, lam, &ap.kernels);
+    let cmode = chroma::choose(nb, csrc, lam, ap.metric, &ap.kernels);
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
     out.head = MbHead::new(LumaMode::I16x16 { mode: mode16 }, cmode, qp);
     match (i4, i8) {

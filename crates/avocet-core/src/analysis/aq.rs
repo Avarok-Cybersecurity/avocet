@@ -5,7 +5,7 @@
 //! one, while the picture's mean QP stays where rate control put it. Integer arithmetic
 //! (log2 in 1/256 units) keeps the offsets identical on every target.
 
-use crate::frame::Plane;
+use crate::input::summary::LumaSums;
 use crate::params::Geometry;
 use alloc::vec::Vec;
 
@@ -30,24 +30,18 @@ pub fn log2_q8(x: u64) -> i32 {
 }
 
 /// 256 · Σ (x − mean)² over the macroblock's 256 luma samples, i.e. 65 536 times the
-/// variance per sample.
-fn energy(luma: &Plane, mb_x: usize, mb_y: usize) -> u64 {
-    // u32 lanes suffice: at most 256 * 255 and 256 * 255^2.
-    let (mut sum, mut sq) = (0u32, 0u32);
-    for y in 16 * mb_y..16 * mb_y + 16 {
-        let row: &[u8; 16] = luma.row(y)[16 * mb_x..16 * mb_x + 16].try_into().expect("16 samples");
-        sum += row.iter().map(|&v| u32::from(v)).sum::<u32>();
-        sq += row.iter().map(|&v| u32::from(v) * u32::from(v)).sum::<u32>();
-    }
+/// variance per sample, from the macroblock's sum and sum of squares.
+fn energy([sum, sq]: [u32; 2]) -> u64 {
     let (sum, sq) = (u64::from(sum), u64::from(sq));
     256 * sq - sum * sum
 }
 
 /// The QP offset of every macroblock in raster order; `strength_x100` 100 is strength 1.0.
-pub fn offsets(luma: &Plane, geo: &Geometry, strength_x100: u16) -> Vec<i8> {
+pub fn offsets(luma: &LumaSums, geo: &Geometry, strength_x100: u16) -> Vec<i8> {
+    assert_eq!(luma.mbs.len(), geo.mb_count(), "the sums of the stream's macroblocks");
     let logs: Vec<i32> = (0..geo.mb_count())
         .map(|a| {
-            let e = energy(luma, a % geo.mb_width(), a / geo.mb_width());
+            let e = energy(luma.mbs[a]);
             log2_q8(e + 65_536) - (16 << 8) // log2(1 + variance), 1/256 units
         })
         .collect();

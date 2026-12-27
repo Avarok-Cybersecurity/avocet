@@ -2,8 +2,13 @@
 //!
 //! Options (x264's meanings, applied over the preset row through `Settings`):
 //! `--recon <file.yuv>`, `--subme <n>`, `--merange <n>`, `--partitions <i4x4>,<p8x8>`
-//! (each 0 or 1), `--no-deblock`, `--aq-mode <n>`, `--keyint <n>`, `--bframes <n>`,
-//! `--pbratio <x>`.
+//! (each 0 or 1), `--no-deblock`, `--deblock <alpha>:<beta>`, `--aq-mode <n>`, `--aq-strength <x>`,
+//! `--keyint <n>`, `--bframes <n>`, `--pbratio <x>`, `--cabac`, `--no-cabac`, `--8x8dct`,
+//! `--no-8x8dct`, `--ref <n>`, `--me <dia | hex>`, `--scenecut <n>`, `--fast-pskip`,
+//! `--no-fast-pskip`, `--weightp <n>` (0 off, else on); and avocet's own `--subpel-ring
+//! <cross|square>`, `--subpel-metric <satd|sad>`, `--decision-metric <satd|sad>`,
+//! `--intra-nxn-inter <0|1>`. Each sets one `Settings` field; an option not given leaves the
+//! row's value.
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
 //! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
@@ -12,8 +17,10 @@
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
 //! and written in output order (by pts) as frames complete.
 
-use avocet::ext::{DeblockSetting, KeyintSetting, Partitions, Settings, Threads};
-use avocet::{Colorspace, Image, Plane, Preset, Setup, Tune};
+use avocet::ext::Threads;
+use avocet::{Colorspace, Image, Plane, Setup, Tune};
+mod options;
+use options::{options, preset};
 mod trace_out;
 mod y4m;
 
@@ -23,58 +30,9 @@ use std::num::NonZeroU16;
 use std::time::Instant;
 use y4m::Y4m;
 
-fn fail(msg: &str) -> ! {
+pub(crate) fn fail(msg: &str) -> ! {
     eprintln!("avocet-bench-driver: {msg}");
     std::process::exit(2)
-}
-
-fn preset(name: &str) -> Preset {
-    match name {
-        "ultrafast" => Preset::Ultrafast,
-        "superfast" => Preset::Superfast,
-        "veryfast" => Preset::Veryfast,
-        "faster" => Preset::Faster,
-        "fast" => Preset::Fast,
-        "medium" => Preset::Medium,
-        _ => fail(&format!("unknown preset {name}")),
-    }
-}
-
-fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
-    let mut recon = None;
-    let mut it = rest.iter();
-    let num = |v: Option<&String>| -> i32 { v.and_then(|v| v.parse().ok()).unwrap_or_else(|| fail("option value")) };
-    while let Some(flag) = it.next() {
-        match flag.as_str() {
-            "--recon" => recon = Some(it.next().unwrap_or_else(|| fail("--recon file")).clone()),
-            "--subme" => s.subme = Some(num(it.next())),
-            "--merange" => s.merange = Some(num(it.next())),
-            "--no-deblock" => s.deblock = Some(DeblockSetting::Off),
-            "--aq-mode" => s.aq_mode = Some(num(it.next())),
-            "--keyint" => s.keyint = Some(KeyintSetting::Frames(i64::from(num(it.next())))),
-            "--bframes" => s.bframes = Some(num(it.next())),
-            "--pbratio" => {
-                s.pbratio = Some(
-                    it.next()
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or_else(|| fail("--pbratio")),
-                )
-            }
-            "--partitions" => {
-                let v = it.next().unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
-                let (i, p) = v.split_once(',').unwrap_or_else(|| fail("--partitions i4x4,p8x8"));
-                s.partitions = Some(Partitions {
-                    i4x4: i == "1",
-                    i8x8: false,
-                    p8x8: p == "1",
-                    p4x4: false,
-                    b8x8: false,
-                });
-            }
-            other => fail(&format!("unknown option {other}")),
-        }
-    }
-    (s, recon)
 }
 
 /// The reconstruction file, written in output order: frames that arrive early (decoding

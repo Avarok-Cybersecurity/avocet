@@ -3,7 +3,9 @@
 //! outside the crop window and is never displayed.
 
 use super::csp::Layout;
+use super::summary::SourceSummary;
 use crate::frame::{Picture, Plane};
+use crate::kernels::Kernels;
 use crate::params::Geometry;
 use core::fmt;
 
@@ -41,24 +43,31 @@ impl fmt::Display for InputError {
     }
 }
 
-/// A source picture, padded to whole macroblocks.
+/// A source picture, padded to whole macroblocks, with its sums.
 #[derive(Clone, Debug)]
 pub struct SourceFrame {
     pic: Picture,
+    summary: SourceSummary,
 }
 
 impl SourceFrame {
-    /// I420 planes (Y, Cb, Cr) of any stride.
+    /// I420 planes (Y, Cb, Cr) of any stride, with the portable kernels.
     pub fn from_i420(geo: &Geometry, planes: [PlaneRef<'_>; 3]) -> Result<SourceFrame, InputError> {
         SourceFrame::convert(geo, Layout::I420, false, &planes)
     }
 
-    pub(crate) fn from_picture(pic: Picture) -> SourceFrame {
-        SourceFrame { pic }
+    /// A picture already padded to whole macroblocks; `kernels` take its sums.
+    pub fn from_picture(pic: Picture, kernels: &Kernels) -> SourceFrame {
+        let summary = SourceSummary::of(&pic, kernels);
+        SourceFrame { pic, summary }
     }
 
     pub fn picture(&self) -> &Picture {
         &self.pic
+    }
+
+    pub fn summary(&self) -> &SourceSummary {
+        &self.summary
     }
 
     /// The storage back, for `SourceFrame::convert_into`.

@@ -1,6 +1,6 @@
 //! Hand-written WebAssembly simd128 versions of the hottest kernels (WP9 round 3): SAD and
-//! SATD. Each returns exactly what its portable counterpart returns (`tests/simd128.rs`); only
-//! the wasm32 build with simd128 compiles them.
+//! SATD, and the lookahead's 2x2 box average. Each returns exactly what its portable
+//! counterpart returns (`tests/simd128.rs`); only the wasm32 build with simd128 compiles them.
 //!
 //! Everything is safe Rust: vectors are built from fixed-size arrays (`u8x16(..)`, which LLVM
 //! folds into one `v128.load`) and every operation is a safe `core::arch::wasm32` function.
@@ -166,4 +166,31 @@ pub fn quant4x4_with(w: &[i32; 16], mf: &[u32; 16], f: u32, qbits: u32, cap: u32
         ]);
     }
     (!v128_any_true(over)).then_some(out)
+}
+
+/// `halve`: per step, 16 outputs from each row's pair sums (`extadd_pairwise`), the two rows
+/// added, `(s + 2) >> 2`, narrowed (s is at most 1020); the rest of a row by the portable
+/// loop. Called once per picture, and kept out of line (its loop written here, not in a
+/// closure) so that the kernels-are-vector gate finds the arithmetic under this name.
+#[inline(never)]
+pub fn halve(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize) {
+    for y in 0..h {
+        let out = &mut dst[y * ds..][..w];
+        let (r0, r1) = (&src[2 * y * ss..][..2 * w], &src[(2 * y + 1) * ss..][..2 * w]);
+        let quarter = |at: usize| {
+            let s = i16x8_add(
+                u16x8_extadd_pairwise_u8x16(load16(r0, at)),
+                u16x8_extadd_pairwise_u8x16(load16(r1, at)),
+            );
+            u16x8_shr(i16x8_add(s, u16x8_splat(2)), 2)
+        };
+        let mut x = 0;
+        while x + 16 <= w {
+            let v = u8x16_narrow_i16x8(quarter(2 * x), quarter(2 * x + 16));
+            out[x..x + 8].copy_from_slice(&i64x2_extract_lane::<0>(v).to_le_bytes());
+            out[x + 8..x + 16].copy_from_slice(&i64x2_extract_lane::<1>(v).to_le_bytes());
+            x += 16;
+        }
+        super::halve::row_from(out, r0, r1, x);
+    }
 }

@@ -7,61 +7,67 @@
 
 use super::types::FrameCost;
 use crate::frame::Plane;
-use crate::kernels::Kernels;
+use crate::kernels::satd::satd;
+use crate::kernels::{Kernels, halve};
 use alloc::vec;
 use alloc::vec::Vec;
+use avocet_simd::HALVE_MIN_WIDTH;
 
 const B: usize = 8;
 /// Search range in half-resolution samples (±16 full-resolution samples).
 const RANGE: i32 = 8;
 /// Diamond steps per block.
 const STEPS: usize = 8;
+/// A step's positions around its centre, in the order they are compared (`LowRes::ring`).
+const AROUND: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LowRes {
     w: usize,
     h: usize,
     px: Vec<u8>,
-    histogram: [u32; 32],
+    /// Absent where nothing reads an inter cost (`ratecontrol::reads_inter_costs`), so no
+    /// scene-cut test compares histograms.
+    histogram: Option<[u32; 32]>,
+}
+
+/// The 32-level histogram of the samples: four interleaved partial histograms, so that runs
+/// of equal samples do not wait on one counter, summed at the end.
+fn histogram_of(px: &[u8]) -> [u32; 32] {
+    let mut part = [[0u32; 32]; 4];
+    let (quads, rest) = px.as_chunks::<4>();
+    for q in quads {
+        for (h, &v) in part.iter_mut().zip(q) {
+            h[usize::from(v >> 3)] += 1;
+        }
+    }
+    for &v in rest {
+        part[0][usize::from(v >> 3)] += 1;
+    }
+    core::array::from_fn(|i| part.iter().map(|h| h[i]).sum())
 }
 
 impl LowRes {
-    /// From the (macroblock-padded) source luma.
-    pub fn new(luma: &Plane) -> LowRes {
+    /// From the (macroblock-padded) source luma, with its histogram if `histogram`: each
+    /// sample the rounded average of a 2x2 block (the `halve` kernel, whose native forms take
+    /// rows of `HALVE_MIN_WIDTH` outputs or more).
+    pub fn new(luma: &Plane, histogram: bool, k: &Kernels) -> LowRes {
         let (w, h) = (luma.width() / 2, luma.height() / 2);
         let mut px = vec![0u8; w * h];
-        for (y, out) in px.chunks_exact_mut(w).enumerate() {
-            let (r0, r1) = (&luma.row(2 * y)[..2 * w], &luma.row(2 * y + 1)[..2 * w]);
-            let (pairs0, pairs1) = (r0.as_chunks::<2>().0, r1.as_chunks::<2>().0);
-            for ((o, a), b) in out.iter_mut().zip(pairs0).zip(pairs1) {
-                let s = u16::from(a[0]) + u16::from(a[1]) + u16::from(b[0]) + u16::from(b[1]);
-                *o = ((s + 2) >> 2) as u8;
-            }
+        if w >= HALVE_MIN_WIDTH {
+            k.halve(&mut px, w, luma.data(), luma.width(), w, h);
+        } else {
+            halve::halve(&mut px, w, luma.data(), luma.width(), w, h);
         }
-        // Four interleaved partial histograms, so that runs of equal samples do not wait on
-        // one counter, summed at the end.
-        let mut part = [[0u32; 32]; 4];
-        let (quads, rest) = px.as_chunks::<4>();
-        for q in quads {
-            for (h, &v) in part.iter_mut().zip(q) {
-                h[usize::from(v >> 3)] += 1;
-            }
-        }
-        for &v in rest {
-            part[0][usize::from(v >> 3)] += 1;
-        }
-        let histogram: [u32; 32] = core::array::from_fn(|i| part.iter().map(|h| h[i]).sum());
+        let histogram = histogram.then(|| histogram_of(&px));
         LowRes { w, h, px, histogram }
     }
 
     /// Total variation distance between the two luma histograms, in thousandths.
     fn histogram_change(&self, prev: &LowRes) -> u16 {
-        let l1: u64 = self
-            .histogram
-            .iter()
-            .zip(&prev.histogram)
-            .map(|(a, b)| u64::from(a.abs_diff(*b)))
-            .sum();
+        let with = "the costs of a frame that reads inter costs keep histograms";
+        let (cur, prev_h) = (self.histogram.expect(with), prev.histogram.expect(with));
+        let l1: u64 = cur.iter().zip(&prev_h).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
         (500 * l1 / self.px.len() as u64) as u16
     }
 
@@ -85,6 +91,18 @@ impl LowRes {
         Some(y * self.w + x)
     }
 
+    /// The blocks one sample right, left, down and up of (x0 + mv.0, y0 + mv.1), if all four
+    /// are in the picture and the search range.
+    fn ring(&self, x0: usize, y0: usize, mv: (i32, i32)) -> Option<[&[u8]; 4]> {
+        let (x, y) = (x0 as i32 + mv.0, y0 as i32 + mv.1);
+        let room = |v: i32, n: usize| v >= 1 && v as usize + B < n;
+        let inside = mv.0.abs() < RANGE && mv.1.abs() < RANGE && room(x, self.w) && room(y, self.h);
+        inside.then(|| {
+            let at = y as usize * self.w + x as usize;
+            [at + 1, at - 1, at + self.w, at - self.w].map(|at| &self.px[at..])
+        })
+    }
+
     fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B], k: &Kernels) -> u32 {
         let top: Option<[u8; B]> = (y0 > 0).then(|| core::array::from_fn(|i| self.at(x0 + i, y0 - 1)));
         let left: Option<[u8; B]> = (x0 > 0).then(|| core::array::from_fn(|i| self.at(x0 - 1, y0 + i)));
@@ -94,19 +112,23 @@ impl LowRes {
             (Some(e), None) | (None, Some(e)) => (sum(&e) + 4) >> 3,
             (None, None) => 128,
         } as u8;
-        let mut best = k.satd_n(src, &[dc; B * B], B);
-        if let Some(t) = top {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| t[i % B]), B));
-        }
-        if let Some(l) = left {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| l[i / B]), B));
-        }
-        best
+        k.lowres_intra(src, dc, top.as_ref(), left.as_ref())
     }
 }
 
-/// Diamond search around the candidates; returns the SATD at the best SAD position. A
-/// position already probed is not probed again (its SAD did not win then and cannot now).
+/// The least SATD of `src` against its DC prediction and, where the edges exist, its vertical
+/// (from `top`) and horizontal (from `left`) ones: the portable `Kernels::lowres_intra`.
+pub(crate) fn least_satd(src: &[u8; B * B], dc: u8, top: Option<&[u8; B]>, left: Option<&[u8; B]>) -> u32 {
+    let satd_of = |pred: [u8; B * B]| satd(src, B, &pred, B, B, B);
+    let flat = satd_of([dc; B * B]);
+    let vertical = top.map(|t| satd_of(core::array::from_fn(|i| t[i % B])));
+    let horizontal = left.map(|l| satd_of(core::array::from_fn(|i| l[i / B])));
+    [vertical, horizontal].into_iter().flatten().fold(flat, u32::min)
+}
+
+/// Diamond search around the candidates; returns the SATD at the best SAD position. The
+/// position a step came from cannot win again: away from the edges its SAD is taken with the
+/// other three, at them it is left out.
 fn inter_cost(
     prev: &LowRes,
     x0: usize,
@@ -131,32 +153,21 @@ fn inter_cost(
     let mut from = None;
     for _ in 0..STEPS {
         let centre = best.1;
-        let mvs = [(1, 0), (-1, 0), (0, 1), (0, -1)].map(|d| (centre.0 + d.0, centre.1 + d.1));
-        let inside = mvs.map(|mv| {
-            (mv.0.abs() <= RANGE && mv.1.abs() <= RANGE)
-                .then(|| prev.shifted(x0, y0, mv.0, mv.1))
-                .flatten()
-        });
-        // All four in the picture: one call for the four SADs (the step's order of
-        // comparison below is unchanged, so the same position wins).
-        let sads: [Option<u32>; 4] = match inside {
-            [Some(a), Some(b), Some(c), Some(d)] => k
-                .sad8_x4(
-                    src,
-                    B,
-                    [&prev.px[a..], &prev.px[b..], &prev.px[c..], &prev.px[d..]],
-                    prev.w,
-                    B,
-                )
-                .map(Some),
-            _ => inside.map(|at| at.map(|at| k.sad8(src, B, &prev.px[at..], prev.w, B))),
-        };
-        for (mv, sad) in mvs.into_iter().zip(sads) {
-            if Some(mv) == from {
-                continue;
+        let around = AROUND.map(|d| (centre.0 + d.0, centre.1 + d.1));
+        if let Some(ring) = prev.ring(x0, y0, centre) {
+            for (s, mv) in k.sad8_x4(src, B, ring, prev.w, B).into_iter().zip(around) {
+                if s < best.0 {
+                    best = (s, mv);
+                }
             }
-            if let Some(s) = sad.filter(|&s| s < best.0) {
-                best = (s, mv);
+        } else {
+            for mv in around {
+                if mv.0.abs() > RANGE || mv.1.abs() > RANGE || Some(mv) == from {
+                    continue;
+                }
+                if let Some(s) = probe(mv).filter(|&s| s < best.0) {
+                    best = (s, mv);
+                }
             }
         }
         if best.1 == centre {

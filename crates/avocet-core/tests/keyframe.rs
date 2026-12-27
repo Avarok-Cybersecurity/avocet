@@ -138,9 +138,10 @@ fn textured(w: usize, h: usize, seed: u32, shift: usize) -> Plane {
 #[test]
 fn metric_separates_cuts_from_motion() {
     let (w, h) = (256, 160);
-    let a = LowRes::new(&textured(w, h, 1, 0));
-    let moved = LowRes::new(&textured(w, h, 1, 6));
-    let other = LowRes::new(&textured(w, h, 9, 0));
+    let k = avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
+    let a = LowRes::new(&textured(w, h, 1, 0), true, &k);
+    let moved = LowRes::new(&textured(w, h, 1, 6), true, &k);
+    let other = LowRes::new(&textured(w, h, 9, 0), true, &k);
     let first = frame_cost(
         &a,
         None,

@@ -63,7 +63,8 @@ fn the_largest_dc_levels_are_kept_whole() {
                 limit: 0,
                 kernels: &k,
             };
-            chroma::encode_pred([&[sample; 64]; 2], [&[edge; 64]; 2], &q, &mut mb);
+            (mb.recon.cb, mb.recon.cr) = ([edge; 64], [edge; 64]);
+            chroma::encode_pred([&[sample; 64]; 2], &q, &mut mb);
             assert_eq!(mb.levels.chroma_dc.map(|dc| dc[0]), [sign * 3264; 2], "{isa:?} chroma");
             assert_eq!((mb.head.map.chroma_dc, mb.head.map.chroma), ([1; 2], [0; 8]));
             let off = |v: u8| v.abs_diff(sample) <= 1;

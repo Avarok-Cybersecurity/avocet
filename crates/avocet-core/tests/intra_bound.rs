@@ -10,6 +10,7 @@ use avocet_core::analysis::{
 use avocet_core::entropy::cavlc::MAX_LEVEL;
 use avocet_core::intra::modes::ModeNb;
 use avocet_core::kernels::{Isa, Kernels};
+use avocet_core::params::Metric;
 use proptest::prelude::*;
 
 fn mode_nb() -> impl Strategy<Value = ModeNb> {
@@ -61,7 +62,10 @@ fn kernels() -> Vec<Kernels> {
 fn params(k: Kernels, intra8x8: bool) -> AnalysisParams {
     AnalysisParams {
         intra4x4: true,
+        transform_8x8_mode: intra8x8,
         intra8x8,
+        intra_nxn_inter: true,
+        metric: Metric::Satd,
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass: false,
@@ -76,9 +80,9 @@ proptest! {
     fn intra4x4_limit_cuts_exactly_at_the_full_cost(nb in neighbours(), src in samples::<256>()) {
         for k in kernels() {
             let lam = lambda(nb.ctx.qp);
-            let full = luma4::encode(&nb, &src, lam, MAX_LEVEL, &k, u32::MAX).expect("no limit");
-            prop_assert!(luma4::encode(&nb, &src, lam, MAX_LEVEL, &k, full.cost).is_none());
-            let kept = luma4::encode(&nb, &src, lam, MAX_LEVEL, &k, full.cost + 1).expect("under the limit");
+            let full = luma4::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, u32::MAX).expect("no limit");
+            prop_assert!(luma4::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, full.cost).is_none());
+            let kept = luma4::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, full.cost + 1).expect("under the limit");
             prop_assert_eq!((kept.cost, kept.modes, kept.levels, kept.recon), (full.cost, full.modes, full.levels, full.recon));
         }
     }
@@ -87,9 +91,9 @@ proptest! {
     fn intra8x8_limit_cuts_exactly_at_the_full_cost(nb in neighbours(), src in samples::<256>()) {
         for k in kernels() {
             let lam = lambda(nb.ctx.qp);
-            let full = luma8::encode(&nb, &src, lam, MAX_LEVEL, &k, u32::MAX).expect("no limit");
-            prop_assert!(luma8::encode(&nb, &src, lam, MAX_LEVEL, &k, full.cost).is_none());
-            let kept = luma8::encode(&nb, &src, lam, MAX_LEVEL, &k, full.cost + 1).expect("under the limit");
+            let full = luma8::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, u32::MAX).expect("no limit");
+            prop_assert!(luma8::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, full.cost).is_none());
+            let kept = luma8::encode(&nb, &src, lam, MAX_LEVEL, Metric::Satd, &k, full.cost + 1).expect("under the limit");
             prop_assert_eq!((kept.cost, kept.modes, kept.levels, kept.recon), (full.cost, full.modes, full.levels, full.recon));
         }
     }
@@ -106,11 +110,11 @@ proptest! {
         let src = MbPixels { y, cb: [128; 64], cr: [128; 64] };
         for k in kernels() {
             let lam = lambda(nb.ctx.qp);
-            let (mode16, satd16) = luma16::choose(&nb, &y, &k);
+            let (mode16, satd16) = luma16::choose(&nb, &y, Metric::Satd, &k);
             let cost16 = satd16 + lam * I16X16_MB_BITS;
-            let i4 = luma4::encode(&nb, &y, lam, MAX_LEVEL, &k, u32::MAX).expect("no limit");
+            let i4 = luma4::encode(&nb, &y, lam, MAX_LEVEL, Metric::Satd, &k, u32::MAX).expect("no limit");
             let cost4 = i4.cost + lam * I4X4_MB_BITS;
-            let i8 = intra8x8.then(|| luma8::encode(&nb, &y, lam, MAX_LEVEL, &k, u32::MAX).expect("no limit"));
+            let i8 = intra8x8.then(|| luma8::encode(&nb, &y, lam, MAX_LEVEL, Metric::Satd, &k, u32::MAX).expect("no limit"));
             let want = match &i8 {
                 Some(i8) if i8.cost + lam * I8X8_MB_BITS < cost16 && i8.cost + lam * I8X8_MB_BITS <= cost4 => {
                     LumaMode::I8x8 { modes: i8.modes }

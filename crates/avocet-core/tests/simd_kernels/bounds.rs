@@ -26,6 +26,7 @@ fn every_kernel_refuses_a_short_buffer() {
         let four8 = [&full[..], short8, &full[..], &full[..]];
         refuses(&format!("{name} sad8_x4"), || (k.sad8_x4)(&full, 16, four8, 16, 16));
         refuses(&format!("{name} satd"), || (k.satd)(&short, 16, &full, 16, 16, 16));
+        refuses(&format!("{name} mb_sums"), || (k.mb_sums)(&short, 16));
         let (s8, f8) = (&full[..8 * 7 + 7], &full[..64]);
         refuses(&format!("{name} sub_quant8x8"), || (k.sub_quant8x8)(s8, 8, f8, 8, &q));
         let mut dst = vec![0u8; 16 * 16 - 1];
@@ -41,6 +42,33 @@ fn every_kernel_refuses_a_short_buffer() {
         refuses(&format!("{name} chroma_mc"), || {
             (k.chroma_mc)(&mut dst, 16, &src, 16, 8, 8, 3, 5)
         });
+        let line = [0u8; 80];
+        for at in 0..5 {
+            // One of h, c, the sums, the first and the last row a sample short.
+            let n = |i: usize| if i == at { 79 } else { 80 };
+            let (mut h, mut v, mut c, mut mid) = (vec![0; n(0)], vec![0; 80], vec![0; n(1)], vec![0; n(2)]);
+            let mut rows = [&line[..]; 6];
+            (rows[0], rows[5]) = (&line[..n(3)], &line[..n(4)]);
+            refuses(&format!("{name} half_row {at}"), || {
+                (k.half_row)(&mut h, &mut v, &mut c, &mut mid, rows)
+            });
+        }
+        // 3 rows of 40 outputs at stride 48 from 6 rows of 80 samples at stride 96.
+        let (src, mut out) = (vec![0u8; 5 * 96 + 80], vec![0u8; 2 * 48 + 40]);
+        let mut short_out = vec![0u8; 2 * 48 + 39];
+        refuses(&format!("{name} halve dst"), || {
+            (k.halve)(&mut short_out, 48, &src, 96, 40, 3)
+        });
+        refuses(&format!("{name} halve src"), || {
+            (k.halve)(&mut out, 48, &src[..5 * 96 + 79], 96, 40, 3)
+        });
+        if k.isa() != avocet_core::kernels::Isa::portable() {
+            // A native form refuses a row narrower than it takes, on buffers that would fit it.
+            let w = avocet_simd::HALVE_MIN_WIDTH - 1;
+            refuses(&format!("{name} halve width {w}"), || {
+                (k.halve)(&mut out, 48, &src, 96, w, 3)
+            });
+        }
         let mut dst = vec![0u8; 16 * 3 + 3];
         refuses(&format!("{name} idct4x4_add"), || {
             (k.idct4x4_add)(&mut dst, 16, &full, 16, &[0; 16])

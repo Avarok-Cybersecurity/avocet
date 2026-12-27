@@ -41,6 +41,22 @@ fn exact_sad_and_satd() {
             core::array::from_fn(|i| (i * 91) as u8),
         );
         assert_eq!((k.satd4x4)(&s, &p), (r.satd4x4)(&s, &p), "{name} satd4x4");
+        let v: [u8; 48] = core::array::from_fn(|i| (i * 53) as u8);
+        let taps: [[u8; 16]; 9] = core::array::from_fn(|m| core::array::from_fn(|n| ((m * 7 + n * 3) % 48) as u8));
+        let want = taps.map(|t| (r.satd4x4)(&s, &t.map(|i| v[usize::from(i)])));
+        assert_eq!(k.intra4x4_satd(&s, &v, &taps), want, "{name} intra4x4_satd");
+    }
+}
+
+#[test]
+fn exact_mb_sums() {
+    for stride in [16, 19] {
+        let p = exact(16, stride, 16, 10);
+        let rows = || p.chunks(stride).flat_map(|r| &r[..16]).map(|&v| u32::from(v));
+        let want = [rows().sum::<u32>(), rows().map(|v| v * v).sum::<u32>()];
+        for (name, k) in every_isa() {
+            assert_eq!((k.mb_sums)(&p, stride), want, "{name} stride {stride}");
+        }
     }
 }
 
@@ -78,6 +94,24 @@ fn exact_pixel_kernels() {
     }
 }
 
+/// The 8x8 transform path, there and back, at the ends of both scaling branches.
+#[test]
+fn exact_dct8() {
+    let all = exact(128, 128, 1, 10);
+    let block = |half: &[u8]| -> Box<[u8; 64]> { half.to_vec().try_into().expect("64 samples") };
+    let (src, pred) = (block(&all[..64]), block(&all[64..]));
+    for (name, k) in every_isa() {
+        for (qp, dz) in [
+            (0, DeadZone::Intra),
+            (35, DeadZone::Inter),
+            (36, DeadZone::Intra),
+            (51, DeadZone::Inter),
+        ] {
+            super::dct8::check(name, &k, &src, &pred, qp, dz, 2063);
+        }
+    }
+}
+
 /// The macroblock kernels take exactly-sized arrays, boxed here so that Miri sees each end.
 #[test]
 fn exact_macroblock_quantisers() {
@@ -87,6 +121,49 @@ fn exact_macroblock_quantisers() {
     for (name, k) in every_isa() {
         for (qp, dz) in [(0, DeadZone::Intra), (27, DeadZone::Inter), (51, DeadZone::Inter)] {
             super::quant_mb::check(name, &k, &src, &pred, qp, dz);
+        }
+    }
+}
+
+/// A row of exactly the shortest length, one more, and lengths either side of a whole number
+/// of steps.
+#[test]
+fn exact_half_row() {
+    let r = reference();
+    for n in [37, 38, 64, 69, 70] {
+        let src = exact(n, n, 6, 7);
+        let run = |f: avocet_simd::HalfRowFn| {
+            let (mut h, mut v, mut c, mut mid) = (vec![7; n], vec![7; n], vec![7; n], vec![7; n]);
+            f(
+                &mut h,
+                &mut v,
+                &mut c,
+                &mut mid,
+                core::array::from_fn(|k| &src[k * n..(k + 1) * n]),
+            );
+            (h, v, c, mid)
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.half_row), run(r.half_row), "{name} {n}");
+        }
+    }
+}
+
+/// Rows of every kind the native forms take: one 16-wide step, a step and one, one short of
+/// a 32-wide step, one such step, a step and one, and more.
+#[test]
+fn exact_halve() {
+    let r = reference();
+    for (w, h) in [(16, 3), (17, 2), (31, 1), (32, 2), (33, 3), (40, 1)] {
+        let (ss, ds) = (2 * w + 1, w + 2);
+        let src = exact(2 * w, ss, 2 * h, 11);
+        let run = |f: avocet_simd::HalveFn| {
+            let mut dst = vec![7; (h - 1) * ds + w];
+            f(&mut dst, ds, &src, ss, w, h);
+            dst
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.halve), run(r.halve), "{name} {w}x{h}");
         }
     }
 }

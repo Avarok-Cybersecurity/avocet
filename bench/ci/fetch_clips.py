@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Fetches the 120-frame cuts of the clips in bench/ci/clips.json (docs/bench/clips.md) and checks them.
+"""Fetches (or generates) the 120-frame cuts of the clips in bench/ci/clips.json (docs/bench/clips.md) and checks them.
 
   bench/ci/fetch_clips.py <out dir> [--group g] [--clips a,b] [--print-sums]
 
 Spec 07 section 1's method: the source's y4m header line, then an HTTP range request for
 exactly the frames used, each frame marker checked. A cut is the header plus `frames` frames
-from the clip's first_frame, named <clip>_<frames>.y4m as the hull scripts expect. Files already
+from the clip's first_frame; a clip without a url is written by its generator script. Cuts are named <clip>_<frames>.y4m as the hull scripts expect. Files already
 present are kept if their SHA-256 matches the list; every file is verified at the end (a mismatch
 is an error).
 """
@@ -43,6 +43,12 @@ def fetch(url, w, h, start, n, out):
     os.replace(part, out)
 
 
+def generate(script, n, out):
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    subprocess.run([sys.executable, os.path.join(root, script), out + ".part", str(n)], check=True)
+    os.replace(out + ".part", out)
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -68,7 +74,10 @@ def main():
         expect = None if a.print_sums else c["sha256"]
         out = os.path.join(a.out, cut_name(clip))
         if not (os.path.exists(out) and expect == sha256(out)):
-            fetch(c["url"], c["width"], c["height"], c["first_frame"], FRAMES, out)
+            if c["url"] is None:
+                generate(c["generator"], FRAMES, out)
+            else:
+                fetch(c["url"], c["width"], c["height"], c["first_frame"], FRAMES, out)
         digest = sha256(out)
         if a.print_sums:
             print(f"{digest}  {clip}")

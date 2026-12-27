@@ -6,9 +6,11 @@
 //! everything after it visits only those. Under transform bypass the lossless path
 //! (`lossless::inter`) codes the residual itself.
 
-use super::block::reconstruct16;
+use super::block::add16;
 use super::chroma::{self, ChromaQuant};
 use super::decide::AnalysisParams;
+use super::decision::TransformSize;
+use super::inter8;
 use super::state::{LevelMap, Levels, MbPixels, MbState};
 use crate::kernels::BlockMask;
 use crate::transform::quant::DeadZone;
@@ -16,11 +18,11 @@ use crate::transform::quant16::quant16;
 use crate::transform::scan::{bits, significant};
 
 /// Cost of a ±1 level after `run` zeros in coding order; larger levels are never dropped.
-const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+pub(super) const RUN_COST: [u32; 16] = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 /// An 8x8 luma quadrant (or a chroma component's AC) costing less than this is dropped;
 /// all luma is dropped when the macroblock's total is below `MB_LIMIT`.
-const QUAD_LIMIT: u32 = 4;
-const MB_LIMIT: u32 = 6;
+pub(super) const QUAD_LIMIT: u32 = 4;
+pub(super) const MB_LIMIT: u32 = 6;
 
 /// A chroma component of an inter macroblock whose residual energy (sum of squared
 /// differences) is below this many sixteenths of the luma lambda squared codes nothing: at
@@ -111,26 +113,37 @@ pub fn codes_nothing(
         )
 }
 
-/// Codes `src` against `pred` into `out`: its levels, their map and the constructed samples.
-pub fn code(src: &MbPixels, pred: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: &mut MbState) {
+/// Codes `src` against the prediction that `out.recon` holds, into `out`: its levels, their map
+/// and, in the prediction's place, the constructed samples. The luma uses transform `size`
+/// (`T4x4` under transform bypass, which has no other path).
+pub fn code(src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, size: TransformSize, out: &mut MbState) {
     if ap.transform_bypass {
-        return super::lossless::inter(src, pred, out);
+        assert!(size == TransformSize::T4x4, "transform bypass codes 4x4 blocks");
+        let pred = out.recon.clone();
+        return super::lossless::inter(src, &pred, out);
     }
     let k = &ap.kernels;
     let MbState { head, levels, recon } = out;
-    let mask = k.quant_luma(&mut levels.luma, &src.y, &pred.y, quant16(qp, DeadZone::Inter), false);
     head.map = LevelMap::default();
-    recon.y = pred.y;
-    for blk in bits(luma_kept(&levels.luma, mask)) {
-        let coef = &levels.luma[blk];
-        head.map.luma[blk] = significant(coef);
-        let (xo, yo) = crate::intra::modes::block_origin(blk);
-        let at = 16 * yo + xo;
-        reconstruct16(k, &mut recon.y[at..], &pred.y[at..], 16, coef, qp, None);
+    head.inter_8x8 = false;
+    match size {
+        TransformSize::T4x4 => {
+            let mask = k.quant_luma(&mut levels.luma, &src.y, &recon.y, quant16(qp, DeadZone::Inter), false);
+            for blk in bits(luma_kept(&levels.luma, mask)) {
+                let coef = &levels.luma[blk];
+                head.map.luma[blk] = significant(coef);
+                let (xo, yo) = crate::intra::modes::block_origin(blk);
+                let at = 16 * yo + xo;
+                add16(k, &mut recon.y[at..], 16, coef, qp, None);
+            }
+        }
+        TransformSize::T8x8 => {
+            head.map.luma = inter8::code(k, &src.y, qp, ap.max_level, &mut levels.luma, &mut recon.y);
+            head.inter_8x8 = head.map.luma != [0; 16];
+        }
     }
     chroma::encode_pred(
         [&src.cb, &src.cr],
-        [&pred.cb, &pred.cr],
         &ChromaQuant::new(qpc, ap, (DeadZone::Inter, chroma_limit(qp))),
         out,
     );

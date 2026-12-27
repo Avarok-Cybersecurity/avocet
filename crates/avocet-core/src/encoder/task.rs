@@ -164,7 +164,7 @@ impl CoreEncoder {
         }
         let (id, r) = self.last_ref_src.as_ref().expect("a P picture follows a reference");
         assert_eq!(*id, l0[0].id, "RefPicList0[0] is the reference planned last");
-        estimate(src.picture(), r.picture())
+        estimate(src, r)
     }
 
     /// The identities of the references planning still holds (later tasks may list them).

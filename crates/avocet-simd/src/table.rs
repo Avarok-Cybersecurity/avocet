@@ -13,6 +13,17 @@ pub type Sad4Fn = fn(&[u8], usize, [&[u8]; 4], usize, usize) -> [u32; 4];
 pub type SatdFn = fn(&[u8], usize, &[u8], usize, usize, usize) -> u32;
 /// SATD of one 4x4 block given source and prediction in raster order.
 pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
+/// `(s, v, taps)`: for each of the nine Intra_4x4 modes, the 4x4 SATD of `s` against the
+/// prediction whose sample n is `v[taps[mode][n]]` (every index below 48).
+pub type Intra4x4SatdFn = fn(&[u8; 16], &[u8; 48], &[[u8; 16]; 9]) -> [u32; 9];
+
+/// The least SATD of an 8x8 block against its DC, vertical and horizontal predictions:
+/// `(block, DC value, the row above, the column to the left)`, a prediction whose edge is
+/// missing left out.
+pub type LowresIntraFn = fn(&[u8; 64], u8, Option<&[u8; 8]>, Option<&[u8; 8]>) -> u32;
+
+/// Sum and sum of squares of a 16x16 block: `(block, stride)`.
+pub type MbSumsFn = fn(&[u8], usize) -> [u32; 2];
 
 /// The quantiser of a 4x4 block: MF per raster position (at most 0xFFFF), the rounding
 /// offset `f` (below 2^31), the shift and the largest magnitude. A level is
@@ -68,12 +79,49 @@ pub type Avg2Fn = fn(&mut [u8], usize, &[u8], usize, &[u8], usize, usize, usize)
 /// + 32) >> 6`: `(dst, stride_dst, src, stride_src, w, h, x_frac, y_frac)`, `src` at the
 /// top-left integer sample, `w` 8 or 4, fractions 0..8. Reads (w + 1) x (h + 1) samples.
 pub type ChromaMcFn = fn(&mut [u8], usize, &[u8], usize, usize, usize, u8, u8);
+/// One row of the three half-sample planes (8.4.2.2.1), from rows -2..=3 of the full samples
+/// around it: `(h, v, c, mid, rows)`, every slice `n >= 37` long. `mid` receives the row's
+/// vertical 6-tap sums (h1, 8-242) and `v` those rounded and clipped; `h` (b) and `c` (j, the
+/// horizontal 6 taps over `mid`, 8-247) are written for the columns whose six taps lie inside
+/// the row, 2..n - 3; the caller writes the other five.
+pub type HalfRowFn = fn(&mut [u8], &mut [u8], &mut [u8], &mut [i16], [&[u8]; 6]);
+/// The 2x2 box average `(a + b + c + d + 2) >> 2`, a picture at half the resolution:
+/// `(dst, stride_dst, src, stride_src, w, h)`. Output (x, y) averages the samples at columns
+/// 2x and 2x + 1 of rows 2y and 2y + 1 of `src`; `w` at least `HALVE_MIN_WIDTH`, any `h`, and
+/// a call of one row (`h` 1) gives what a call of many gives. Reads 2h rows of 2w samples.
+pub type HalveFn = fn(&mut [u8], usize, &[u8], usize, usize, usize);
+/// The narrowest row a native `HalveFn` takes: one 16-wide vector step.
+pub const HALVE_MIN_WIDTH: usize = 16;
 
 /// Decoder-side reconstruction of a 4x4 block (8.5.12.2, 8-354, 8-299): the inverse core
 /// transform of the scaled coefficients `d` (raster), `(r + 32) >> 6`, plus the prediction,
 /// clipped to 0..=255: `(dst, stride_dst, pred, stride_pred, d)`. `d` is any i32 a
 /// conforming stream can scale to (|d| < 2^25, so that no stage overflows).
 pub type IdctAddFn = fn(&mut [u8], usize, &[u8], usize, &[i32; 16]);
+
+/// The quantiser of an 8x8 block, as `Quant4` in 64-bit products: MF per raster position, the
+/// rounding offset, the shift and the largest magnitude.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quant8 {
+    pub mf: &'static [u32; 64],
+    pub f: u64,
+    pub qbits: u32,
+    pub cap: i32,
+}
+
+/// The scaling of an 8x8 block (8.5.13.1): LevelScale8x8 per raster position for qP % 6, and
+/// qP / 6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale8 {
+    pub ls: &'static [i32; 64],
+    pub e: i32,
+}
+
+/// Residual, forward 8x8 transform and quantisation: `(src, pred, quantiser)` to levels.
+pub type Dct8QuantFn = fn(&[u8; 64], &[u8; 64], &Quant8) -> [i32; 64];
+/// Scaling, inverse 8x8 transform and construction: `(pred, levels, scaling)` to samples.
+/// The levels are ones a conforming stream can hold, so that no stage overflows.
+pub type Dct8ReconFn = fn(&[u8; 64], &[i32; 64], &Scale8) -> [u8; 64];
 
 /// One edge's filter (8.7.2.3, 8.7.2.4, bit depth 8): alpha and beta (8-456..8-459), and per
 /// segment of the edge (4 luma sample sets, or 2 of each chroma plane) its bS (0..=4) and
@@ -105,12 +153,19 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub lowres_intra: Option<LowresIntraFn>,
+    pub mb_sums: Option<MbSumsFn>,
+    pub intra4x4_satd: Option<Intra4x4SatdFn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
     pub quant_luma: Option<QuantLumaFn>,
     pub quant_chroma: Option<QuantChromaFn>,
     pub avg2: Option<Avg2Fn>,
     pub chroma_mc: Option<ChromaMcFn>,
+    pub half_row: Option<HalfRowFn>,
+    pub halve: Option<HalveFn>,
     pub idct4x4_add: Option<IdctAddFn>,
+    pub dct8_quant: Option<Dct8QuantFn>,
+    pub dct8_recon: Option<Dct8ReconFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
     pub deblock_chroma_h: Option<DeblockChromaFn>,
@@ -124,10 +179,14 @@ impl Isa {
             IsaKind::Portable => Table::default(),
             #[cfg(target_arch = "aarch64")]
             IsaKind::Neon => crate::neon::table(),
+            #[cfg(target_arch = "aarch64")]
+            IsaKind::NeonDot => crate::neon::dot_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Sse41 => crate::x86::sse41_table(),
             #[cfg(target_arch = "x86_64")]
             IsaKind::Avx2 => crate::x86::avx2_table(),
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx512 => crate::x86::avx512_table(),
         }
     }
 }

@@ -1,6 +1,6 @@
-//! Frame threads (design 20): several pictures in flight, each on one thread of a
+//! Frame threads (design 20, 23.3 mode c): several pictures in flight, each a row chain on a
 //! persistent pool, a picture's macroblock row starting once the rows of its references it
-//! can read are final (code.rs, shared.rs).
+//! can read are final (task.rs, rows.rs, shared.rs).
 //!
 //! The stream is the sequential one for every thread count (decision D2) because the
 //! threads change only where and when the core's functions run, never their inputs:
@@ -16,6 +16,7 @@ mod dispatch;
 mod look;
 mod rows;
 mod shared;
+mod task;
 
 use crate::pool::workers::Workers;
 use avocet_core::encoder::{Context, CoreEncoder, EncodedFrame, FrameTask, Output};
@@ -38,11 +39,11 @@ struct Flying {
 
 #[derive(Debug)]
 pub(crate) struct Frames {
-    /// Twice as many threads as pictures in flight: an I or P picture's finisher waits for
-    /// its analyser most of the time, so the threads computing stay about one per picture.
+    /// One thread per thread asked for: a picture waiting for its references parks and holds
+    /// none (task.rs).
     workers: Workers,
-    /// Pictures in flight at most.
-    threads: usize,
+    /// Pictures in flight at most (`in_flight`).
+    in_flight: usize,
     ctx: Arc<Context>,
     look: look::Chain,
     /// Frames waiting for their costs, in input order.
@@ -63,8 +64,8 @@ impl Frames {
         assert!(threads > 1, "one thread is the sequential driver");
         assert_ne!(core.rate_lag(), Some(0), "a VBV codes one frame at a time");
         Frames {
-            workers: Workers::new(2 * threads),
-            threads,
+            workers: Workers::new(threads),
+            in_flight: in_flight(threads),
             ctx: Arc::clone(core.context()),
             look: look::Chain::default(),
             looking: VecDeque::new(),
@@ -102,10 +103,10 @@ impl Frames {
     }
 
     /// Admits the frames whose costs have arrived (all of them when `all`, or while more
-    /// than `threads` wait).
+    /// than `in_flight` wait).
     fn admit(&mut self, core: &mut CoreEncoder, all: bool) {
         while let Some((_, costs)) = self.looking.front() {
-            let cost = if all || self.looking.len() > self.threads {
+            let cost = if all || self.looking.len() > self.in_flight {
                 costs.recv().expect("a lookahead thread failed")
             } else {
                 match costs.try_recv() {
@@ -125,11 +126,11 @@ impl Frames {
     fn pump(&mut self, core: &mut CoreEncoder, out: &mut impl FnMut(Output<'_>), all: bool) {
         loop {
             self.admit(core, all);
-            while self.flying.len() < self.threads && self.planned.front().is_some_and(|t| core.may_plan(t)) {
+            while self.flying.len() < self.in_flight && self.planned.front().is_some_and(|t| core.may_plan(t)) {
                 let task = self.planned.pop_front().expect("front");
                 self.dispatch(core, task);
             }
-            let full = self.flying.len() >= self.threads || self.planned.len() > self.threads;
+            let full = self.flying.len() >= self.in_flight || self.planned.len() > self.in_flight;
             let wait = !self.flying.is_empty() && (all || full);
             if !self.collect(core, out, wait) && !wait {
                 return;
@@ -162,9 +163,7 @@ impl Frames {
                 nals,
                 summary,
                 mut storage,
-                spare,
             } = coded;
-            self.spare_refs.extend(spare);
             let recon = std::mem::replace(&mut storage.recon, core.picture());
             self.spare.push(storage);
             let frame = EncodedFrame {
@@ -207,4 +206,10 @@ impl Frames {
         self.spare_refs
             .extend(free.into_iter().filter_map(SharedRef::into_storage));
     }
+}
+
+/// Pictures in flight on `threads` workers: half as many again, so that the pictures parked
+/// behind their references leave every worker a picture to code (thought-driver.md, rule 3).
+fn in_flight(threads: usize) -> usize {
+    threads + threads.div_ceil(2)
 }
