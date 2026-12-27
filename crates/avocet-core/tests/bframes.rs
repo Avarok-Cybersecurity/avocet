@@ -16,6 +16,7 @@ use avocet_core::syntax::sps::log2_max_poc_lsb;
 mod common;
 use common::bins::{ctx_bins, record};
 use common::state::head;
+use common::strength::{self, EdgeMb, Side};
 
 fn pic(frame_num: u32, poc: i32) -> RefPicture {
     let p = Picture::new(&Geometry::new(16, 16).expect("geometry"));
