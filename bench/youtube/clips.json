@@ -1,0 +1,9 @@
+{
+  "comment": "Source clips for the comparison with YouTube's H.264 (bench/youtube/README.md). frames: the first ones of the source, about ten seconds.",
+  "clips": [
+    {"id": "pedestrian_area", "url": "https://media.xiph.org/video/derf/y4m/pedestrian_area_1080p25.y4m", "width": 1920, "height": 1080, "frames": 250},
+    {"id": "tractor", "url": "https://media.xiph.org/video/derf/y4m/tractor_1080p25.y4m", "width": 1920, "height": 1080, "frames": 250},
+    {"id": "wikipedia", "url": "https://media.xiph.org/video/aomctc/test_set/b2_scc/Wikipedia_1920x1080p30.y4m", "width": 1920, "height": 1080, "frames": 300},
+    {"id": "sintel_trailer", "url": "https://media.xiph.org/video/derf/y4m/sintel_trailer_2k_1080p24.y4m", "width": 1920, "height": 1080, "frames": 240, "first_frame": 480}
+  ]
+}
