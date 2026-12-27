@@ -54,6 +54,7 @@ class Areas(unittest.TestCase):
         core = "/rustc/x/library/core/src/iter/range.rs"
         for function, area in (
             ("avocet_simd::x86::halve::halve_avx2", "lookahead/rate control"),
+            ("avocet_simd::x86::avx2_idct8::recon_body", "transform/quant"),
             ("avocet_simd::x86::sums::mb_sums", "lookahead/rate control"),
             ("avocet_simd::x86::lowres::intra_body", "lookahead/rate control"),
             ("avocet_core::input::summary::mb_sums", "lookahead/rate control"),

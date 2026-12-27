@@ -3,10 +3,11 @@
 //! Blocks are row-major `[_; 64]`, element `8 * i + j` being c_ij.
 //!
 //! An exception to the crate's layout: the portable kernel, elsewhere in `avocet-core`, is
-//! here. There is no hand-written vector code for this path; the x86 module compiles this same
-//! safe source again for each CPU feature. A reference in `avocet-core` would be a second copy
-//! of the whole transform. As every form shares this source, the kernel tests compare them
-//! with the definitions (`avocet-core/tests/common/def8.rs`), not with the portable form.
+//! here, and the SSE4.1 table compiles this same safe source again for its feature. AVX2 has
+//! kernels of its own (`x86/avx2_dct8.rs`, `x86/avx2_idct8.rs`). A reference in `avocet-core`
+//! would be a second copy of the whole transform. As most forms share this source, the kernel
+//! tests compare them with the definitions (`avocet-core/tests/common/def8.rs`), not with the
+//! portable form.
 //!
 //! Everything is `inline(always)` and written as loops, not closures: a function or closure
 //! left outside a `#[target_feature]` caller would be compiled for the baseline CPU.
