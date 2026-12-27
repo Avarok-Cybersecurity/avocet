@@ -1,0 +1,48 @@
+name: pgo
+
+# The profile-guided build of the bench driver (scripts/pgo-build.sh, docs/design/27-pgo.md):
+# it builds, and its streams are the plain build's. Runs where the build changes.
+
+on:
+  pull_request:
+    paths: &paths
+      - "scripts/pgo-build.sh"
+      - "bench/ci/pgo-driver.sh"
+      - "rust-toolchain.toml"
+      - ".github/workflows/pgo.yml"
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pgo:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: FFmpeg, and the Rust toolchain with llvm-profdata
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+          else
+            brew install -q ffmpeg
+          fi
+          rustup toolchain install
+          rustup component add llvm-tools
+      - name: Build the plain driver
+        run: cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+      - name: Build with a profile and compare the streams
+        run: bench/ci/pgo-driver.sh "$PWD/bench/drivers/avocet/target/release/avocet-bench-driver" "$RUNNER_TEMP/pgo"
