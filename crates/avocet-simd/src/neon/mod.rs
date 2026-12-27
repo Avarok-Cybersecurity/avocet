@@ -27,6 +27,8 @@ pub fn table() -> Table {
         sad8: Some(sad::sad8),
         sad16_x4: Some(sad::sad16_x4),
         sad8_x4: Some(sad::sad8_x4),
+        sad_avg16_x4: Some(sad::sad_avg16_x4),
+        sad_avg8_x4: Some(sad::sad_avg8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
         lowres_intra: Some(lowres::intra),

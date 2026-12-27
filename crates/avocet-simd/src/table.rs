@@ -8,6 +8,10 @@ pub type SadFn = fn(&[u8], usize, &[u8], usize, usize) -> u32;
 /// SADs of one block against four reference blocks with a common stride:
 /// `(a, stride_a, [b0, b1, b2, b3], stride_b, h)`.
 pub type Sad4Fn = fn(&[u8], usize, [&[u8]; 4], usize, usize) -> [u32; 4];
+/// SADs of one block against four predictions, each the rounded-up average `(p + q + 1) >> 1`
+/// of two blocks, all with a common stride: `(a, stride_a, [[p0, q0], ..], stride_b, h)`, `h`
+/// at most 16.
+pub type SadAvg4Fn = fn(&[u8], usize, [[&[u8]; 2]; 4], usize, usize) -> [u32; 4];
 /// SATD (halved 4x4 Hadamard) of a `w` x `h` block: `(a, stride_a, b, stride_b, w, h)`, `w`
 /// 4, 8 or 16 and `h` a multiple of 4 up to 16.
 pub type SatdFn = fn(&[u8], usize, &[u8], usize, usize, usize) -> u32;
@@ -154,6 +158,8 @@ pub struct Table {
     pub sad8: Option<SadFn>,
     pub sad16_x4: Option<Sad4Fn>,
     pub sad8_x4: Option<Sad4Fn>,
+    pub sad_avg16_x4: Option<SadAvg4Fn>,
+    pub sad_avg8_x4: Option<SadAvg4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
     pub lowres_intra: Option<LowresIntraFn>,

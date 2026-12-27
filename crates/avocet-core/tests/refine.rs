@@ -57,7 +57,11 @@ fn refine(target: Mv, level: u8, ring: SubpelRing) -> Mv {
         },
         k: &avocet_core::kernels::Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
     };
-    s.refine(Mv::new(0, 0), level, ring, Metric::Satd).0
+    let start = Mv::new(0, 0);
+    let by = |metric| s.refine((start, s.subpel_cost(start, metric)), level, ring, metric).0;
+    let (satd, sad) = (by(Metric::Satd), by(Metric::Sad));
+    assert_eq!(satd, sad, "an exact match is best by either metric");
+    satd
 }
 
 #[test]

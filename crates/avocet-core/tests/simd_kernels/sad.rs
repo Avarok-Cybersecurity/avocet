@@ -45,6 +45,32 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+    #[test]
+    fn sad_avg_x4_equals_the_sad_of_each_average(
+        a in buffer(64 * 34),
+        b in buffer(64 * 40),
+        (sa, sb) in (16usize..64, 16usize..64),
+        oa in 0usize..32,
+        ob in prop::array::uniform8(0usize..64),
+        h in 1usize..=16,
+    ) {
+        let r = reference();
+        let pairs: [[&[u8]; 2]; 4] = core::array::from_fn(|k| [&b[ob[2 * k]..], &b[ob[2 * k + 1]..]]);
+        for (name, k) in every_isa() {
+            for w in [16, 8] {
+                let want = pairs.map(|[p, q]| {
+                    let mut avg = [0u8; 256];
+                    r.avg2(&mut avg, 16, p, sb, q, sb, w, h);
+                    r.sad_wh(w, &a[oa..], sa, &avg, 16, h)
+                });
+                prop_assert_eq!(k.sad_avg_wh_x4(w, &a[oa..], sa, pairs, sb, h), want, "{} w {}", name, w);
+            }
+        }
+    }
+}
+
 #[test]
 #[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn sad_of_the_largest_blocks_and_differences() {

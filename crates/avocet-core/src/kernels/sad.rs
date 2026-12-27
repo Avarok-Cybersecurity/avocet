@@ -31,6 +31,16 @@ pub fn sad_x4<const W: usize>(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: 
     b.map(|b| sad::<W>(a, sa, b, sb, h))
 }
 
+/// `sad` of one block against four rounded-up averages of two blocks, the portable form of the
+/// `sad_avg` kernels.
+pub fn sad_avg_x4<const W: usize>(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+    b.map(|[p, q]| {
+        let mut avg = [0u8; 256];
+        super::mc::avg2(&mut avg, 16, p, sb, q, sb, W, h);
+        sad::<W>(a, sa, &avg, 16, h)
+    })
+}
+
 /// SAD of a block of width 16 or 8.
 pub fn sad_wh(w: usize, a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
     match w {

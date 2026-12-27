@@ -9,7 +9,8 @@ use crate::params::Metric;
 use avocet_simd::{
     Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter,
     Hadamard8SumFn, HalfRowFn, HalveFn, IdctAddFn, Intra4x4SatdFn, Isa, LowresIntraFn, MbSumsFn, Quant4, Quant8,
-    Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn,
+    Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadAvg4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8,
+    SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -51,6 +52,11 @@ slots! {
     sad8: SadFn = sad::sad::<8>, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32;
     sad16_x4: Sad4Fn = sad::sad_x4::<16>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
     sad8_x4: Sad4Fn = sad::sad_x4::<8>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
+    /// The refinement's quarter-sample candidates: one block against four averages of two.
+    sad_avg16_x4: SadAvg4Fn = sad::sad_avg_x4::<16>,
+        fn(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4];
+    sad_avg8_x4: SadAvg4Fn = sad::sad_avg_x4::<8>,
+        fn(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4];
     satd: SatdFn = satd::satd, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32;
     satd4x4: Satd4x4Fn = crate::analysis::cost::satd4x4_of, fn(s: &[u8; 16], p: &[u8; 16]) -> u32;
     /// The lookahead's intra cost of a block: the least SATD of DC, vertical and horizontal.
@@ -123,6 +129,16 @@ impl Kernels {
         match w {
             16 => self.sad16_x4(a, sa, b, sb, h),
             8 => self.sad8_x4(a, sa, b, sb, h),
+            _ => panic!("SAD block width {w}"),
+        }
+    }
+
+    /// SADs of a block of width 16 or 8 against four averages of two reference blocks.
+    #[inline]
+    pub fn sad_avg_wh_x4(&self, w: usize, a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+        match w {
+            16 => self.sad_avg16_x4(a, sa, b, sb, h),
+            8 => self.sad_avg8_x4(a, sa, b, sb, h),
             _ => panic!("SAD block width {w}"),
         }
     }

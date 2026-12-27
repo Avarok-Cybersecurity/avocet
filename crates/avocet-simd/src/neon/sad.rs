@@ -90,3 +90,45 @@ pub fn sad8_x4(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32;
     // SAFETY: as `sad16`.
     unsafe { sad8_x4_body(a, sa, b, sb, h) }
 }
+
+/// One block against four predictions that are each the rounded-up average of two blocks.
+#[target_feature(enable = "neon")]
+fn sad_avg16_x4_body(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+    let a = Block::new(a, sa, 16, h);
+    let b = b.map(|p| p.map(|b| Block::new(b, sb, 16, h)));
+    let mut acc = [vdupq_n_u16(0); 4];
+    for r in 0..h {
+        let va = a.q(r);
+        for k in 0..4 {
+            let pred = vrhaddq_u8(b[k][0].q(r), b[k][1].q(r));
+            acc[k] = vpadalq_u8(acc[k], vabdq_u8(va, pred));
+        }
+    }
+    acc.map(|v| vaddlvq_u16(v))
+}
+
+#[target_feature(enable = "neon")]
+fn sad_avg8_x4_body(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+    let a = Block::new(a, sa, 8, h);
+    let b = b.map(|p| p.map(|b| Block::new(b, sb, 8, h)));
+    let mut acc = [vdupq_n_u16(0); 4];
+    for r in 0..h {
+        let va = a.d(r);
+        for k in 0..4 {
+            acc[k] = vabal_u8(acc[k], va, vrhadd_u8(b[k][0].d(r), b[k][1].d(r)));
+        }
+    }
+    acc.map(|v| vaddlvq_u16(v))
+}
+
+pub fn sad_avg16_x4(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+    assert!(h <= MAX_ROWS, "SAD of {h} rows");
+    // SAFETY: as `sad16`.
+    unsafe { sad_avg16_x4_body(a, sa, b, sb, h) }
+}
+
+pub fn sad_avg8_x4(a: &[u8], sa: usize, b: [[&[u8]; 2]; 4], sb: usize, h: usize) -> [u32; 4] {
+    assert!(h <= MAX_ROWS, "SAD of {h} rows");
+    // SAFETY: as `sad16`.
+    unsafe { sad_avg8_x4_body(a, sa, b, sb, h) }
+}

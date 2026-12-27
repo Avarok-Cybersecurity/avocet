@@ -105,8 +105,11 @@ impl MbSearch<'_> {
         // descent and the refinement stay within the range around the best of them.
         let start = s.start(&cands[..n]);
         s.window = Window::around(bounds, start.0, m.range);
-        let (int_mv, _) = s.descend_from(start, m.method);
-        let (mv, refined) = s.refine(int_mv, m.subpel, m.subpel_ring, m.subpel_metric);
+        let mut best = s.descend_from(start, m.method);
+        if m.subpel_metric != Metric::Sad {
+            best.1 = s.subpel_cost(best.0, m.subpel_metric);
+        }
+        let (mv, refined) = s.refine(best, m.subpel, m.subpel_ring, m.subpel_metric);
         let cost = if m.subpel_metric == self.metric {
             refined
         } else {
