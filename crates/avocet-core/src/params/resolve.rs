@@ -145,6 +145,9 @@ pub fn resolve(
         if d.cavlc {
             p.entropy = Entropy::Cavlc;
         }
+        if t == tunes::Tune::ZeroLatency && presets::lookup(s.preset).zerolatency_baseline {
+            (p.entropy, p.intra_nxn_inter) = (Entropy::Cavlc, true);
+        }
         p.bframes = match d.bframes {
             tunes::TuneB::Keep => p.bframes,
             tunes::TuneB::Add(n) => p.bframes + n,

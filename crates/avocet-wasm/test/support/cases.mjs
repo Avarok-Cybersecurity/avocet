@@ -34,8 +34,7 @@ export function parityCases() {
   cases.push({ name: "18x34 i420 qp 30 medium (CABAC)", width: 18, height: 34, fps: [25, 1], preset: "medium", qp: 30, input: "i420", annexb: true, frames: odd, cliCsp: "i420", cliFrames: odd });
   const small = synthetic(syntheticI420, 64, 48, 2);
   for (const [preset, qp] of [["ultrafast", 1], ["ultrafast", 51], ["veryfast", 1], ["veryfast", 51]]) {
-    const cabac = preset === "ultrafast" ? "" : ` ${preset} (CABAC)`;
-    cases.push({ name: `64x48 i420 qp ${qp}${cabac}`, width: 64, height: 48, fps: [30000, 1001], preset, qp, input: "i420", annexb: true, frames: small, cliCsp: "i420", cliFrames: small });
+    cases.push({ name: `64x48 i420 qp ${qp} ${preset}`, width: 64, height: 48, fps: [30000, 1001], preset, qp, input: "i420", annexb: true, frames: small, cliCsp: "i420", cliFrames: small });
   }
   const moving = synthetic(syntheticI420, 64, 48, 6);
   const gop = { width: 64, height: 48, fps: [25, 1], input: "i420", annexb: true, frames: moving, cliCsp: "i420", cliFrames: moving, keyint: 4 };

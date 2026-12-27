@@ -5,12 +5,13 @@
 
 mod common;
 
+use avocet_core::encoder::FrameKind;
 use avocet_core::params::presets::lookup;
-use avocet_core::params::{Entropy, Fps, Preset};
+use avocet_core::params::{Entropy, Fps, FrameSize, Params, Preset, RateControl};
 use avocet_harness::pattern::Pattern;
 use avocet_harness::run;
 use common::content::{self, CLIPS_720, CLIPS_1080, Content};
-use common::decoders::{assert_same, ffmpeg, ffmpeg_headers_clean, openh264_decode};
+use common::decoders::{assert_same, ffmpeg, ffmpeg_headers_clean, ffmpeg_trace, openh264_decode, verify};
 use common::matrix::{
     Cell, DEBLOCK, assert_covers_every_axis_value, check, encode_pattern, params, run_sample, sample,
 };
@@ -47,12 +48,51 @@ fn cabac_trace_headers_clean() {
     let Some(bin) = ffmpeg() else { return };
     let enc = encode_pattern(18, 34, 26, 3, cabac()).expect("encode");
     ffmpeg_headers_clean(&bin, &enc.stream);
-    let sps = enc
-        .stream
-        .windows(5)
-        .position(|w| w == [0, 0, 0, 1, 0x67])
-        .expect("an SPS");
-    assert_eq!(enc.stream[sps + 5], 77, "profile_idc: Main");
+    assert_eq!(profile_idc(&enc.stream), 77, "profile_idc: Main");
+}
+
+/// The ultrafast row as it stands (B pictures, CABAC, Intra_16x16 only in P and B pictures):
+/// its SPS says Main, its PPS says CABAC, and both decoders give avocet's reconstruction.
+#[test]
+fn ultrafast_row_is_main_with_cabac() {
+    let (size, fps) = (
+        FrameSize {
+            width: 176,
+            height: 144,
+        },
+        Fps { num: 30, den: 1 },
+    );
+    let content = Content::Synthetic(Pattern::Checker { cell: 3 });
+    let (_, frames) = content::frames(content, size.width, size.height, 11, fps).expect("synthetic content");
+    let bin = ffmpeg();
+    for qp in [12, 26, 40] {
+        let p = Params::from_preset(Preset::Ultrafast, size, fps, RateControl::Cqp { qp });
+        let enc = run::encode(p, &frames).expect("encode");
+        assert_eq!(profile_idc(&enc.stream), 77, "profile_idc: Main");
+        assert!(
+            enc.frames.iter().any(|f| f.0 == FrameKind::B),
+            "the row codes B pictures"
+        );
+        verify(&format!("ultrafast qp {qp}"), &enc, 176, 144, bin.as_ref());
+        if let Some(bin) = &bin {
+            let trace = ffmpeg_trace(bin, &enc.stream);
+            let coder: Vec<i64> = trace
+                .iter()
+                .filter(|t| t.0 == "entropy_coding_mode_flag")
+                .map(|t| t.1)
+                .collect();
+            assert!(
+                !coder.is_empty() && coder.iter().all(|&v| v == 1),
+                "CABAC in every PPS: {coder:?}"
+            );
+        }
+    }
+}
+
+/// profile_idc of the stream's first SPS.
+fn profile_idc(stream: &[u8]) -> u8 {
+    let sps = stream.windows(5).position(|w| w == [0, 0, 0, 1, 0x67]).expect("an SPS");
+    stream[sps + 5]
 }
 
 /// Noise at QP 1 codes more bins per byte than 9.3.4.6 allows without padding, so its

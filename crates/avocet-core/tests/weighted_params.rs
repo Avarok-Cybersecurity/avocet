@@ -5,7 +5,7 @@
 mod common;
 
 use avocet_core::params::presets::PRESETS;
-use avocet_core::params::{Keyint, Preset, Profile, ProfileCap, weighted_p};
+use avocet_core::params::{Entropy, Keyint, Preset, Profile, ProfileCap, weighted_p};
 use common::settings::{buildable, ok};
 use std::num::NonZeroU32;
 
@@ -56,7 +56,7 @@ fn the_setting_overrides_the_row_but_not_the_restrictions() {
 #[test]
 fn never_leaves_constrained_baseline() {
     let mut p = ok(&buildable(26)).params;
-    (p.bframes, p.weighted_pred) = (0, true);
+    (p.bframes, p.weighted_pred, p.entropy) = (0, true, Entropy::Cavlc);
     p.keyint = Keyint::Frames(NonZeroU32::new(30).expect("non-zero"));
     assert!(!weighted_p(&p), "CAVLC without B slices stays Constrained Baseline");
     assert_eq!(Profile::for_params(&p), Profile::ConstrainedBaseline);

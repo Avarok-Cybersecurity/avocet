@@ -3,7 +3,7 @@
 use avocet_core::input::Layout;
 use avocet_core::params::{ConfigError, Fps, KeyintSetting, Preset, Resolved, Settings, TuneSet, resolve};
 
-/// The configuration every package can build today: ultrafast (CAVLC), all IDR, CQP.
+/// The configuration every package can build today: ultrafast, all IDR, CQP.
 pub fn buildable(qp: i32) -> Settings {
     let mut s = Settings::new(Preset::Ultrafast, TuneSet::NONE, Fps { num: 30, den: 1 }, true);
     s.keyint = Some(KeyintSetting::Frames(1));

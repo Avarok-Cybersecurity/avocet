@@ -1,9 +1,9 @@
 //! Command-line options of `avocet-harness`. Every encoder setting starts from the
-//! ultrafast preset row (the CAVLC one) and is then overridden only where the caller says so;
-//! `--cabac` takes the entropy coder of the superfast row (the first CABAC one).
+//! ultrafast preset row and is then overridden only where the caller says so, except for the
+//! entropy coder: CAVLC, or CABAC with `--cabac`.
 
-use avocet_core::params::presets::lookup;
-use avocet_core::params::{Crf, Deblock, Fps, FrameSize, Keyint, Params, Preset, RateControl, Vbv};
+use avocet_core::params::presets::CABAC;
+use avocet_core::params::{Crf, Deblock, Entropy, Fps, FrameSize, Keyint, Params, Preset, RateControl, Vbv};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::path::PathBuf;
 
@@ -193,9 +193,7 @@ impl Options {
         p.slices = self.slices.unwrap_or(p.slices);
         p.deblock = self.deblock.unwrap_or(p.deblock);
         p.intra4x4 = self.intra4x4.unwrap_or(p.intra4x4);
-        if self.cabac {
-            p.entropy = lookup(Preset::Superfast).entropy;
-        }
+        p.entropy = if self.cabac { CABAC } else { Entropy::Cavlc };
         p.keyint = self.keyint.unwrap_or(p.keyint);
         if !p.admits_bframes() {
             p.bframes = 0;

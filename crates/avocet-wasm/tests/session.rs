@@ -77,7 +77,6 @@ fn api_stream(preset: Preset, annexb: bool, keyint: u32, frames: &[Vec<u8>]) -> 
 #[test]
 fn session_stream_equals_the_rust_api() {
     let frames = [i420(0), i420(1), i420(2)];
-    // Ultrafast is CAVLC; superfast is CABAC.
     for (name, preset) in [("ultrafast", Preset::Ultrafast), ("superfast", Preset::Superfast)] {
         for annexb in [true, false] {
             let mut s = Session::open(&opts_with(name, Layout::I420, annexb)).unwrap();
