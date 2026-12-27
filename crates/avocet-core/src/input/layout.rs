@@ -5,6 +5,7 @@
 use super::csp::Layout;
 use super::summary::SourceSummary;
 use crate::frame::{Picture, Plane};
+use crate::kernels::Kernels;
 use crate::params::Geometry;
 use core::fmt;
 
@@ -50,14 +51,14 @@ pub struct SourceFrame {
 }
 
 impl SourceFrame {
-    /// I420 planes (Y, Cb, Cr) of any stride.
+    /// I420 planes (Y, Cb, Cr) of any stride, with the portable kernels.
     pub fn from_i420(geo: &Geometry, planes: [PlaneRef<'_>; 3]) -> Result<SourceFrame, InputError> {
         SourceFrame::convert(geo, Layout::I420, false, &planes)
     }
 
-    /// A picture already padded to whole macroblocks.
-    pub fn from_picture(pic: Picture) -> SourceFrame {
-        let summary = SourceSummary::of(&pic);
+    /// A picture already padded to whole macroblocks; `kernels` take its sums.
+    pub fn from_picture(pic: Picture, kernels: &Kernels) -> SourceFrame {
+        let summary = SourceSummary::of(&pic, kernels);
         SourceFrame { pic, summary }
     }
 

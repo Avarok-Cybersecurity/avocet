@@ -49,7 +49,7 @@ fn encode(preset: Preset, pooled: bool) -> (Vec<u8>, usize) {
         let src = if pooled {
             let storage = enc.source_storage();
             buffers.insert(storage.y.data().as_ptr() as usize);
-            SourceFrame::convert_into(storage, &geo, Layout::I420, false, &planes)
+            SourceFrame::convert_into(storage, &geo, Layout::I420, false, &planes, &kernels)
         } else {
             SourceFrame::convert(&geo, Layout::I420, false, &planes)
         };

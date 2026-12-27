@@ -2,7 +2,6 @@
 //! quantisation and reconstruction of each block before the next is predicted from it (8.3.2,
 //! 8.5.3, 8.5.13).
 
-use super::block::{construct, residual};
 use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
 use super::state::level16;
@@ -10,7 +9,8 @@ use crate::intra::modes::{block8_neighbour_modes, predicted_mode};
 use crate::intra::pred8x8::{self, Edge8};
 use crate::kernels::Kernels;
 use crate::params::Metric;
-use crate::transform::{dct8, quant, scale, scan};
+use crate::transform::quant::{DeadZone, quant8};
+use crate::transform::{scale::scale8, scan};
 
 #[derive(Clone, Debug)]
 pub struct Intra8x8 {
@@ -99,7 +99,7 @@ pub fn encode(
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra8x8> {
-    let qp = nb.ctx.qp;
+    let (q, scaling) = (quant8(nb.ctx.qp, DeadZone::Intra, max_level), scale8(nb.ctx.qp));
     let mut out = Intra8x8 {
         cost: 0,
         modes: [0; 4],
@@ -121,9 +121,8 @@ pub fn encode(
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }
         }
-        let levels = quant::quant8x8(&dct8::forward8x8(&residual(&s, &best_pred)), qp, max_level);
-        let r = dct8::inverse8x8(&scale::scale8x8(&levels, qp));
-        put8(&mut out.recon, b8, &construct(&best_pred, &r));
+        let levels = k.dct8_quant(&s, &best_pred, &q);
+        put8(&mut out.recon, b8, &k.dct8_recon(&best_pred, &levels, &scaling));
         out.modes[b8] = best;
         let levels = levels.map(level16);
         out.levels.as_flattened_mut()[64 * b8..64 * b8 + 64].copy_from_slice(&levels);

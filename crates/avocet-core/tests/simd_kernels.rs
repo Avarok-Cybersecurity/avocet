@@ -3,9 +3,12 @@
 //! (alignment) and sample values including the extremes. A kernel the ISA does not provide
 //! is the portable one, which these tests then compare with itself.
 
+mod common;
+
 mod simd_kernels {
     mod bounds;
     pub mod common;
+    mod dct8;
     mod deblock;
     mod exact;
     mod halve;
@@ -15,4 +18,5 @@ mod simd_kernels {
     mod quant_mb;
     mod sad;
     mod satd;
+    mod sums;
 }

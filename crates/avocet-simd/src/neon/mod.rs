@@ -27,6 +27,8 @@ pub fn table() -> Table {
         sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
+        // The portable form compiles to the widening multiply-adds.
+        mb_sums: None,
         intra4x4_satd: Some(satd::intra4x4_satd),
         sub_quant8x8: Some(quant::sub_quant8x8),
         quant_luma: Some(quant16::quant_luma),
@@ -36,6 +38,9 @@ pub fn table() -> Table {
         half_row: Some(half::half_row),
         halve: Some(halve::halve),
         idct4x4_add: Some(idct::idct4x4_add),
+        // The portable form is compiled for NEON already, the target's baseline.
+        dct8_quant: None,
+        dct8_recon: None,
         deblock_luma_h: Some(edges::luma_h),
         deblock_luma_v: Some(edges::luma_v),
         deblock_chroma_h: Some(edges::chroma_h),

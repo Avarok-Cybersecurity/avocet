@@ -2,7 +2,8 @@
 //! encoder's reconstruction (cropped I420, one frame after another in output order).
 
 use avocet_core::encoder::{CoreEncoder, FrameKind, Output, Recon, Schedule, Sequential};
-use avocet_core::input::{PlaneRef, SourceFrame};
+use avocet_core::frame::Picture;
+use avocet_core::input::{Layout, PlaneRef, SourceFrame};
 use avocet_core::params::{ConfigError, Geometry, Params};
 use std::fmt;
 
@@ -75,7 +76,8 @@ pub fn encode_with(params: Params, frames: &[Vec<u8>], sched: &mut impl Schedule
                 data: cr,
             },
         ];
-        let src = SourceFrame::from_i420(&geo, planes).map_err(|e| RunError::Input(e.to_string()))?;
+        let src = SourceFrame::convert_into(Picture::new(&geo), &geo, Layout::I420, false, &planes, &kernels)
+            .map_err(|e| RunError::Input(e.to_string()))?;
         let mut used = Vec::new();
         enc.push_with(src, sched, &mut |o| used.push(keep(&mut out, &mut recon, &geo, o)));
         used.into_iter().for_each(|p| enc.recycle(p));
