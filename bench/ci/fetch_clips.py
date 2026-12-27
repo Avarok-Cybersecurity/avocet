@@ -10,7 +10,7 @@ present are kept if their SHA-256 matches the list; every file is verified at th
 is an error).
 """
 
-import argparse, hashlib, os, subprocess, sys
+import argparse, hashlib, os, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clips import CLIPS, FRAMES, cut_name  # noqa: E402
@@ -19,6 +19,21 @@ from clips import CLIPS, FRAMES, cut_name  # noqa: E402
 def curl(*args):
     return subprocess.run(["curl", "-s", "--fail", "--retry", "5", "--retry-all-errors", *args],
                           capture_output=True, check=True).stdout
+
+
+def body(url, first, size, f, tries=6, wait_s=1):
+    """Appends bytes first .. first + size of the url to the file. A retry starts again from where
+    the body began: curl's own --retry keeps what a broken transfer had already written."""
+    f.flush()
+    start = f.tell()
+    for k in range(tries):
+        f.seek(start)
+        f.truncate()
+        done = subprocess.run(["curl", "-s", "--fail", "-r", f"{first}-{first + size - 1}", url], stdout=f)
+        if done.returncode == 0:
+            return
+        time.sleep(wait_s * 2 ** k)
+    sys.exit(f"{url}: curl failed {tries} times, the last with exit {done.returncode}")
 
 
 def fetch(url, w, h, start, n, out):
@@ -30,9 +45,7 @@ def fetch(url, w, h, start, n, out):
     part = out + ".part"
     with open(part, "wb") as f:
         f.write(head[:hdr_len])
-        f.flush()
-        subprocess.run(["curl", "-s", "--fail", "--retry", "5", "--retry-all-errors",
-                        "-r", f"{first}-{first + n * frame - 1}", url], stdout=f, check=True)
+        body(url, first, n * frame, f)
     if os.path.getsize(part) != hdr_len + n * frame:
         sys.exit(f"{out}: {os.path.getsize(part)} bytes, expected {hdr_len + n * frame}")
     with open(part, "rb") as f:
