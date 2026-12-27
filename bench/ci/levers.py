@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the ultrafast preset gives up and gains with each named set of options (a one-off
-measurement; the predictions are in bench/ci/uf-levers-notes.md).
+measurement; the predictions are in bench/ci/uf-lever-g-notes.md).
 
   BENCH_MODE=<aq|psnr> bench/ci/levers.py run --clip <id> --rounds 7 --min-wall-s 2 --out <jsonl>
   BENCH_MODE=aq bench/ci/levers.py calls --clip <id> --x264 <binary with symbols> --frames 30 --points <jsonl> --out <jsonl>
@@ -26,15 +26,11 @@ from bdrate import bd_rate  # noqa: E402
 from gate import CRFS  # noqa: E402
 from wp9r3_hull import search  # noqa: E402
 
-SATD = ["--decision-metric", "satd", "--subpel-metric", "satd"]
 NO_NXN = ["--intra-nxn-inter", "0"]
 CONFIGS = {
     "a": [],
-    "b": SATD,
-    "c": [*SATD, *NO_NXN],
+    "g": NO_NXN,
     "d": ["--cabac", *NO_NXN],
-    "e": ["--cabac", *NO_NXN, "--subme", "0"],
-    "f": ["--cabac", *NO_NXN, "--subme", "0", "--weightp", "0"],
 }
 CLIPS = ["pedestrian_area_1080p25_300f", "sintel_trailer_1080p24_f480_300f", "fourpeople_720p60_300f", "johnny_720p60"]
 THREADS = (1, 4)

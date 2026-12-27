@@ -1,12 +1,12 @@
 name: exp-uf-levers
 
-# One-off measurement on a throwaway branch (never merged): six option sets of the ultrafast preset
+# One-off measurement on a throwaway branch (never merged): option sets a, g and d of the ultrafast preset
 # on this tree's encoder, against each other and x264 (bench/ci/levers.py). The predictions,
-# written before the run, are in bench/ci/uf-levers-notes.md and head the report.
+# written before the run, are in bench/ci/uf-lever-g-notes.md and head the report.
 
 on:
   push:
-    branches: ["exp/uf-levers"]
+    branches: ["exp/uf-lever-g"]
 
 permissions:
   contents: read
@@ -81,7 +81,7 @@ jobs:
       - name: Tables
         run: |
           set -o pipefail
-          { cat bench/ci/uf-levers-notes.md; echo; echo "# Measured"; echo; python3 bench/ci/levers.py report results; } | tee levers.md >> "$GITHUB_STEP_SUMMARY"
+          { cat bench/ci/uf-lever-g-notes.md; echo; echo "# Measured"; echo; python3 bench/ci/levers.py report results; } | tee levers.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: levers-report
