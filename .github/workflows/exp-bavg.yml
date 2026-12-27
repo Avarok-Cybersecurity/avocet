@@ -1,0 +1,70 @@
+name: exp-bavg
+
+# One-off control on a throwaway branch (never merged): b-average-in-place against its base.
+
+on:
+  push:
+    branches: ["exp/bavg-control"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: never
+  PYTHONDONTWRITEBYTECODE: "1"
+  BEFORE: 9940539466c13cd5d19cc7c144eed716249fd636
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: bash bench/ci/bavg_mutants.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  count:
+    name: count ${{ matrix.clip }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { clip: pedestrian_area_1080p25_300f, crf: "27.953125", mbs: 8160 }
+          - { clip: sintel_trailer_1080p24_f480_300f, crf: "24.78125", mbs: 8160 }
+          - { clip: fourpeople_720p60_300f, crf: "25.416015625", mbs: 3600 }
+          - { clip: johnny_720p60, crf: "29.125", mbs: 3600 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends valgrind strace x264
+          rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: clips
+          key: clips-120-${{ matrix.clip }}-${{ hashFiles('bench/ci/clips.json') }}
+      - name: Clip
+        run: python3 bench/ci/fetch_clips.py clips --clips "${{ matrix.clip }}" && mkdir /dev/shm/c && cp clips/*.y4m /dev/shm/c/
+      - name: Build both drivers
+        run: |
+          git worktree add -q /tmp/before "$BEFORE"
+          cargo build -q --release --locked --manifest-path /tmp/before/bench/drivers/avocet/Cargo.toml
+          cargo build -q --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+      - name: Count and time
+        run: python3 bench/ci/bavg_count.py "$(ls /dev/shm/c/${{ matrix.clip }}*.y4m | head -1)" ${{ matrix.crf }} ${{ matrix.mbs }} /tmp/before | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: How x264 reads its input
+        run: |
+          clip=$(ls /dev/shm/c/${{ matrix.clip }}*.y4m | head -1)
+          strace -f -o st.txt x264 --preset ultrafast --threads 1 --crf 26 --frames 120 -o x.264 "$clip" > /dev/null 2>&1
+          { echo; echo "x264 (Ubuntu package): calls on the clip"; grep -n "$(basename "$clip")" st.txt | head -5; for c in mmap munmap read; do echo "$c: $(grep -c " $c(" st.txt)"; done; grep -E " (read|mmap|lseek|munmap|madvise)\(" st.txt | tail -300 | head -12; } | tee -a "$GITHUB_STEP_SUMMARY"

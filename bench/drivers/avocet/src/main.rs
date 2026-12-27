@@ -101,9 +101,12 @@ fn main() {
     };
     let mut recon = recon_path.map(|p| Recon::new(&p));
     let mut encode_s = 0.0f64;
+    let mut read_s = 0.0f64;
     let mut frame = vec![0u8; clip.frame_size()];
     for i in 0..frames {
+        let t = Instant::now();
         clip.read_frame(i, &mut frame);
+        read_s += t.elapsed().as_secs_f64();
         let (y, rest) = frame.split_at(w * h);
         let (u, v) = rest.split_at((w / 2) * (h / 2));
         let planes = [
@@ -151,6 +154,7 @@ fn main() {
         assert!(r.waiting.is_empty(), "every frame's reconstruction was written");
     }
     drop(put);
+    eprintln!("read_s {read_s:.6}");
     out.flush().unwrap_or_else(|e| fail(&format!("{}: {e}", args[5])));
     println!(
         "{{\"frames\":{frames},\"width\":{w},\"height\":{h},\"encode_s\":{encode_s:.6},\"fps\":{:.3},\"bytes\":{},\"clip_fps\":{:.6}}}",

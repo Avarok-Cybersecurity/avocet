@@ -17,7 +17,10 @@ pub struct Y4m {
 impl Y4m {
     pub fn open(path: &str) -> Y4m {
         let file = File::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        let mut input = BufReader::with_capacity(1 << 20, file);
+        let mut input = BufReader::with_capacity(
+            std::env::var("AVOCET_EXP_BUF").map_or(1 << 20, |v| v.parse().expect("bytes")),
+            file,
+        );
         let mut line = Vec::new();
         input
             .read_until(b'\n', &mut line)
