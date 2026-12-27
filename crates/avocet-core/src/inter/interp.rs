@@ -181,6 +181,24 @@ pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stri
     }
 }
 
+/// The samples `predict_luma` would give, with their row stride: where they lie in the
+/// reference if they are one plane's, else averaged into `buf`.
+pub fn luma_samples<'a>(
+    r: &'a RefPicture,
+    area: Area,
+    mv: Mv,
+    buf: &'a mut [u8; 256],
+    k: &Kernels,
+) -> (&'a [u8], usize) {
+    match luma_source(r, area, mv) {
+        (xi, yi, (tap, None)) => (tap_rows(r, xi, yi, tap), r.luma.stride()),
+        _ => {
+            predict_luma(r, area, mv, buf, 16, k);
+            (&buf[..], 16)
+        }
+    }
+}
+
 /// Rows of `W` samples as fixed-size copies (vector moves, not `memcpy` calls).
 pub(super) fn copy_rows<const W: usize>(src: &[u8], s: usize, out: &mut [u8], out_stride: usize, h: usize) {
     for y in 0..h {
