@@ -65,7 +65,7 @@ jobs:
       # and SSE4.1 on ubuntu, plain NEON on macOS, and the portable kernels with SIMD off.
       # AVX-512 on a runner without it: the avx512 job.
       - name: test (SIMD forced)
-        run: cargo test -p avocet-core --test simd_kernels --locked -- --test-threads 4
+        run: cargo test --workspace --locked -- --test-threads 4
         env:
           AVOCET_SIMD: force
 
