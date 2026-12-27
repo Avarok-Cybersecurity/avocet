@@ -110,11 +110,11 @@ const fn motion(subpel_metric: Metric, (method, (subpel, subpel_ring), partition
     }
 }
 
-/// How a row measures, in mode decision and in sub-sample refinement: ultrafast and superfast
-/// by SAD, every slower row by SATD.
+/// How a row measures, in mode decision and in sub-sample refinement: ultrafast by SAD, which
+/// trades some quality for speed, every slower row by SATD.
 const fn row_metric(preset: Preset) -> Metric {
     match preset {
-        Preset::Ultrafast | Preset::Superfast => Metric::Sad,
+        Preset::Ultrafast => Metric::Sad,
         _ => Metric::Satd,
     }
 }

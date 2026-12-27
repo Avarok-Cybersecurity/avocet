@@ -9,10 +9,10 @@ use avocet_core::params::{Metric, PRESETS, Params, Partitions, Preset, Settings,
 use common::settings::{buildable, ok};
 
 #[test]
-fn the_two_fastest_rows_measure_by_sad_and_every_row_has_inter_nxn() {
+fn only_ultrafast_measures_by_sad_and_every_row_has_inter_nxn() {
     for r in &PRESETS {
         let metric = match r.preset {
-            Preset::Ultrafast | Preset::Superfast => Metric::Sad,
+            Preset::Ultrafast => Metric::Sad,
             _ => Metric::Satd,
         };
         let knobs = (r.motion.subpel_metric, r.decision_metric, r.intra_nxn_inter);
