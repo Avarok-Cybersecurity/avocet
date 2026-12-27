@@ -1,4 +1,4 @@
-name: exp-chain-47-35
+name: exp-chain-75-revert72
 
 # One-off view on a throwaway branch (never merged): a chain of main commits that must leave the
 # streams unchanged, each step against the one before: stream equality (every build against the
@@ -6,7 +6,7 @@ name: exp-chain-47-35
 
 on:
   push:
-    branches: ["exp/chain-47-35"]
+    branches: ["exp/chain-75-revert72"]
 
 permissions:
   contents: read
@@ -19,10 +19,10 @@ env:
   CARGO_BUILD_JOBS: "4"
   CARGO_TERM_COLOR: always
   PYTHONDONTWRITEBYTECODE: "1"
-  BEFORE: 3a7295b16df53dfc28702985c2bd7550288e963b
-  AFTERS: pr47 pr35
-  AFTER_PR47: 1e858d5b04cec5a4d1dc8c101677dfadcc8356c7
-  AFTER_PR35: 257fb855d3c82b895dca0632d402702e83e01ad7
+  BEFORE: 2264f1697133d074621af85937a192258bf01351
+  AFTERS: pr75 revert72
+  AFTER_PR75: a16f5420eb4fc36e96db7e7ca219dfef7e464901
+  AFTER_REVERT72: 68cb9b3e22296ed6c8471e7aec45059e2d92b52f
 
 jobs:
   time:
@@ -66,6 +66,19 @@ jobs:
           done
       - name: Run
         run: python3 bench/ci/same_ab.py run --rounds 7 --min-wall-s 2 --cg-frames 30 --clip "$CLIPS" --out "ab-time-${CLIPS}-${BENCH_MODE}.jsonl"
+      - name: Machine, and the x86 kernel table a build with run-time tiers picks on it
+        run: |
+          python3 - "ab-time-${CLIPS}-${BENCH_MODE}.jsonl" <<'MACHINE'
+          import json, os, sys
+          info = open("/proc/cpuinfo").read().split("\n\n")[0]
+          f = {k.strip(): v for k, v in (l.split(":", 1) for l in info.splitlines() if ":" in l)}
+          flags = set(f["flags"].split())
+          v4 = {"avx2", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"} <= flags
+          line = {"kind": "machine", "clip": os.environ["CLIPS"], "mode": os.environ["BENCH_MODE"],
+                  "cpu": f["model name"].strip(), "tier": "avx512" if v4 else "avx2"}
+          open(sys.argv[1], "a").write(json.dumps(line) + "\n")
+          print(line)
+          MACHINE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
