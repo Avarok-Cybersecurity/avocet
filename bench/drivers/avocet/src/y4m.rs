@@ -1,30 +1,29 @@
-//! The bench driver's y4m input, streamed frame by frame.
+//! The bench driver's y4m input, mapped into memory and read frame by frame.
 
 use crate::fail;
+use memmap2::Mmap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
 
-/// A y4m clip read one frame at a time into a buffer the caller reuses, as x264 reads its
-/// input: no whole-clip read and no per-frame copy (design 22.3).
+/// A y4m clip mapped read-only, its frames handed out in place, as x264 reads its input (one
+/// read-only private mapping per frame, seen with strace): no read into a buffer, so the only
+/// copy of a frame is the encoder's own (design 22.3).
 pub struct Y4m {
-    input: BufReader<File>,
+    map: Mmap,
+    /// Where the next frame's FRAME line starts.
+    at: usize,
     pub width: usize,
     pub height: usize,
     pub fps: (u32, u32),
-    line: Vec<u8>,
 }
 
 impl Y4m {
     pub fn open(path: &str) -> Y4m {
         let file = File::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        let mut input = BufReader::with_capacity(1 << 20, file);
-        let mut line = Vec::new();
-        input
-            .read_until(b'\n', &mut line)
-            .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        let header = std::str::from_utf8(&line)
+        // SAFETY: the clip is benchmark input that nothing writes or truncates while it is mapped.
+        let map = unsafe { Mmap::map(&file) }.unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+        let end = line_end(&map, 0).unwrap_or_else(|| fail("no y4m header"));
+        let header = std::str::from_utf8(&map[..end])
             .unwrap_or_else(|_| fail("header not utf-8"))
-            .trim_end()
             .to_owned();
         if !header.starts_with("YUV4MPEG2 ") {
             fail("no y4m header");
@@ -47,11 +46,11 @@ impl Y4m {
             fail("only 4:2:0 clips are supported");
         }
         Y4m {
-            input,
+            map,
+            at: end + 1,
             width,
             height,
             fps,
-            line,
         }
     }
 
@@ -59,21 +58,22 @@ impl Y4m {
         self.width * self.height + 2 * (self.width / 2) * (self.height / 2)
     }
 
-    /// Reads frame `index` into `buf` (of `frame_size()` bytes); fails if the clip ends first.
-    pub fn read_frame(&mut self, index: usize, buf: &mut [u8]) {
-        self.line.clear();
-        let n = self
-            .input
-            .read_until(b'\n', &mut self.line)
-            .unwrap_or_else(|e| fail(&format!("read: {e}")));
-        if n == 0 {
-            fail(&format!("clip has {index} frames, more asked"));
-        }
-        if !self.line.starts_with(b"FRAME") {
+    /// Frame `index`, the next one, in place; fails if the clip ends first.
+    pub fn next_frame(&mut self, index: usize) -> &[u8] {
+        let end = line_end(&self.map, self.at).unwrap_or_else(|| fail(&format!("clip has {index} frames, more asked")));
+        if !self.map[self.at..end].starts_with(b"FRAME") {
             fail(&format!("frame {index}: no FRAME marker"));
         }
-        self.input
-            .read_exact(buf)
-            .unwrap_or_else(|_| fail(&format!("frame {index}: truncated")));
+        let (start, size) = (end + 1, self.frame_size());
+        if self.map.len() < start + size {
+            fail(&format!("frame {index}: truncated"));
+        }
+        self.at = start + size;
+        &self.map[start..start + size]
     }
+}
+
+/// The position of the newline that ends the line starting at `from`.
+fn line_end(data: &[u8], from: usize) -> Option<usize> {
+    data.get(from..)?.iter().position(|&b| b == b'\n').map(|n| from + n)
 }

@@ -7,7 +7,7 @@ use super::cost::{I4X4_MB_BITS, I8X8_MB_BITS, I16X16_MB_BITS, lambda};
 use super::decision::{LumaMode, MbHead, TransformSize};
 use super::neighbours::Neighbours;
 use super::state::{MbState, SourceMb};
-use super::{chroma, lossless, luma4, luma8, luma16};
+use super::{chroma, inter8, lossless, luma4, luma8, luma16};
 use crate::kernels::Kernels;
 use crate::params::Metric;
 use crate::transform::quant::DeadZone;
@@ -21,6 +21,8 @@ pub struct AnalysisParams {
     pub transform_8x8_mode: bool,
     /// Intra_8x8 may be chosen (the 8x8 transform is on and the partition allowed).
     pub intra8x8: bool,
+    /// Inter macroblocks choose their transform size (`inter8::choose_transform`); otherwise 4x4.
+    pub inter8x8: bool,
     /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
     /// too (with `intra4x4` and `intra8x8`).
     pub intra_nxn_inter: bool,
@@ -48,16 +50,22 @@ impl AnalysisParams {
 
 /// The luma transform of each of k inter macroblocks, from its source and predicted luma.
 /// `may_8x8[i]` is `TransformSize::may_be_8x8` of macroblock i; where it is false the answer
-/// is `T4x4`. Every macroblock uses the 4x4 transform.
+/// is `T4x4`, and everywhere without `ap.inter8x8`.
 pub fn inter_transforms(
-    _src: &[&[u8; 256]],
-    _pred: &[&[u8; 256]],
+    src: &[&[u8; 256]],
+    pred: &[&[u8; 256]],
     _qp: &[u8],
-    _may_8x8: &[bool],
-    _ap: &AnalysisParams,
+    may_8x8: &[bool],
+    ap: &AnalysisParams,
     out: &mut [TransformSize],
 ) {
-    out.fill(TransformSize::T4x4);
+    for (i, size) in out.iter_mut().enumerate() {
+        *size = if ap.inter8x8 && may_8x8[i] {
+            inter8::choose_transform(&ap.kernels, src[i], pred[i])
+        } else {
+            TransformSize::T4x4
+        };
+    }
 }
 
 /// `inter_transforms` of the one macroblock of mode `mode` that `out.recon` predicts.

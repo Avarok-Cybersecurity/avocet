@@ -6,10 +6,11 @@ mod common;
 
 use avocet_core::analysis::{InterPred, LumaMode, MbRecord};
 use avocet_core::deblock::filter::{Thresholds, filter_lanes};
-use avocet_core::deblock::strength::{self, EdgeMb, Side};
 use avocet_core::deblock::tables::{ALPHA_BETA, TC0};
+use avocet_core::deblock::{MbSide, mb_bs, strength as shipped};
 use avocet_core::inter::{Mv, Partition};
 use common::state::{Lists, head, state};
+use common::strength::{self, EdgeMb, Side};
 use proptest::prelude::*;
 
 #[test]
@@ -36,9 +37,12 @@ fn inter(ref_idx: u8, mv: Mv) -> MbRecord {
     mb(whole(ref_idx, mv))
 }
 
+/// bS of block (3, 1) of `p` against (0, 1) of `q`; the encoder's too on a macroblock edge.
 fn bs(p: &MbRecord, q: &MbRecord, refs: &[u32], mb_edge: bool) -> u8 {
+    let shipped = [p, q].map(shipped::EdgeMb::of);
+    let [left, cur] = shipped.each_ref().map(|mb| MbSide { mb, refs, refs1: &[] });
     let (p, q) = (EdgeMb::of(p), EdgeMb::of(q));
-    strength::bs(
+    let want = strength::bs(
         &Side {
             mb: &p,
             blk: (3, 1),
@@ -52,7 +56,11 @@ fn bs(p: &MbRecord, q: &MbRecord, refs: &[u32], mb_edge: bool) -> u8 {
             refs1: &[],
         },
         mb_edge,
-    )
+    );
+    if mb_edge {
+        assert_eq!(mb_bs(&cur, Some(&left), None)[0][0][1], want, "the encoder's bS");
+    }
+    want
 }
 
 #[test]

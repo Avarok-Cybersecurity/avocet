@@ -122,6 +122,9 @@ pub type Dct8QuantFn = fn(&[u8; 64], &[u8; 64], &Quant8) -> [i32; 64];
 /// Scaling, inverse 8x8 transform and construction: `(pred, levels, scaling)` to samples.
 /// The levels are ones a conforming stream can hold, so that no stage overflows.
 pub type Dct8ReconFn = fn(&[u8; 64], &[i32; 64], &Scale8) -> [u8; 64];
+/// The sum of absolute 8x8 Hadamard coefficients of a macroblock's residual, over its four 8x8
+/// blocks: `(src, pred)`, both 16x16.
+pub type Hadamard8SumFn = fn(&[u8; 256], &[u8; 256]) -> u32;
 
 /// One edge's filter (8.7.2.3, 8.7.2.4, bit depth 8): alpha and beta (8-456..8-459), and per
 /// segment of the edge (4 luma sample sets, or 2 of each chroma plane) its bS (0..=4) and
@@ -166,6 +169,7 @@ pub struct Table {
     pub idct4x4_add: Option<IdctAddFn>,
     pub dct8_quant: Option<Dct8QuantFn>,
     pub dct8_recon: Option<Dct8ReconFn>,
+    pub hadamard8_sum: Option<Hadamard8SumFn>,
     pub deblock_luma_h: Option<DeblockLumaFn>,
     pub deblock_luma_v: Option<DeblockLumaFn>,
     pub deblock_chroma_h: Option<DeblockChromaFn>,

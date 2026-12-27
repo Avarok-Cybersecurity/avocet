@@ -10,8 +10,8 @@
 //! `--intra-nxn-inter <0|1>`. Each sets one `Settings` field; an option not given leaves the
 //! row's value.
 //!
-//! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused
-//! buffer, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
+//! Streams `frames` 4:2:0 frames of the clip, as x264 does: the clip is mapped, each frame read in
+//! place, encoded, and its NAL units written to the output at once (design 22.3). `fps` times
 //! only the calls to `Encoder::encode` and the draining of `Flush` (design 5.3, crate drivers);
 //! a benchmark that times the whole process sees the input and output handling too. Prints one
 //! JSON object on stdout. The reconstruction, if asked for, is kept outside the timed span
@@ -101,9 +101,8 @@ fn main() {
     };
     let mut recon = recon_path.map(|p| Recon::new(&p));
     let mut encode_s = 0.0f64;
-    let mut frame = vec![0u8; clip.frame_size()];
     for i in 0..frames {
-        clip.read_frame(i, &mut frame);
+        let frame = clip.next_frame(i);
         let (y, rest) = frame.split_at(w * h);
         let (u, v) = rest.split_at((w / 2) * (h / 2));
         let planes = [
