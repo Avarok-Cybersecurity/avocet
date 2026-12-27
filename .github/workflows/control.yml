@@ -1,0 +1,92 @@
+name: control
+on:
+  push:
+    branches: ["exp/c-deblock-quadrants"]
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      CLIPS: pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f,fourpeople_720p60_300f
+      BEFORE: 9940539466c13cd5d19cc7c144eed716249fd636
+      AFTER: 657ba1e0d3cec5c46caedc714126243965b4593c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Instructions a macroblock, before and after, and the streams
+        run: |
+          rustup toolchain install
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q --no-install-recommends valgrind >/dev/null
+          python3 bench/ci/fetch_clips.py clips --group spec07 --clips "$CLIPS"
+          for r in $BEFORE $AFTER; do
+            git checkout -q $r
+            CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build -q --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+            cp bench/drivers/avocet/target/release/avocet-bench-driver /tmp/d.$r
+          done
+          cmp -s /tmp/d.$BEFORE /tmp/d.$AFTER && { echo "## SAME BINARY"; exit 1; }
+          for c in ${CLIPS//,/ }; do
+            y=clips/${c}_120.y4m; set -- $(head -1 $y | tr ' ' '\n' | grep -E '^[WH][0-9]' | tr -d 'WH' | paste -sd' ')
+            mb=$(( ($1 + 15) / 16 * (($2 + 15) / 16) * 30 ))
+            for p in superfast ultrafast; do
+              for r in $BEFORE $AFTER; do
+                AVOCET_THREADS=1 valgrind --tool=callgrind --callgrind-out-file=/tmp/cg.$r /tmp/d.$r $y 30 $p crf23 /tmp/$r.264 >/tmp/v.$r 2>&1 &
+              done
+              wait
+              for r in $BEFORE $AFTER; do
+                n=$(awk '/Collected/ {print $NF}' /tmp/v.$r)
+                f=$(callgrind_annotate --threshold=100 /tmp/cg.$r 2>/dev/null | tr -d ',' | awk '/deblock/ && /batch|strength/ {s += $1} END {print s + 0}')
+                echo "## ${c%%_*} $p ${r:0:7} $(( n / mb )) a macroblock, $(( f / mb )) in the bS code"
+              done
+              cmp /tmp/$BEFORE.264 /tmp/$AFTER.264 && echo "## ${c%%_*} $p same stream, $(stat -c %s /tmp/$AFTER.264) bytes"
+            done
+          done
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The exact test on mutations of the bS code
+        run: |
+          rustup toolchain install
+          B=crates/avocet-core/src/deblock/batch.rs
+          S=crates/avocet-core/src/deblock/strength.rs
+          t() { cargo test -p avocet-core --test deblock_batch --locked >/tmp/out 2>&1; }
+          m() {
+            cp "$2" /tmp/keep; perl -0pi -e "$3" "$2"
+            cmp -s "$2" /tmp/keep && { echo "## $1: NOT APPLIED"; exit 1; }
+            if t; then v=SURVIVED; elif grep -qE '^error(\[|: could not compile)' /tmp/out; then v="DOES NOT COMPILE"; grep -A6 -m1 '^error' /tmp/out; else v="caught by $(grep -oE '^test .* FAILED' /tmp/out | cut -d' ' -f2 | paste -sd,)"; fi
+            echo "## $1: $v"; cat /tmp/keep > "$2"; touch "$2"
+          }
+          t || { cat /tmp/out; echo "## CLEAN CODE FAILS"; exit 1; }; echo "## clean: passes"
+          m "one 4x4 block of the middle edge's two" $B 's/0x0300/0x0100/'
+          m "one 4x4 block of the outer edge's two" $B 's/0x0003/0x0001/'
+          m "halves shifted by one block" $B 's/0x0300 << \(2 \* h\)/0x0300 << h/'
+          m "middle edge's motion left out" $B 's/0x0300 <</0 <</'
+          m "motion on edge 1, not 2" $B 's/0x0300/0x0030/'
+          m "quadrants of the other direction" $B 's/2 \* h \+ after/2 * after + h/'
+          m "neighbour's near quadrant" $B 's/differs\(n, after, cur, before\)/differs(n, before, cur, before)/'
+          m "coded mask not transposed" $B 's/\{ transpose\(m\) \}/{ m }/'
+          m "no coefficients on edges 1 and 3" $B 's/own \| \(own << 4\)/((own | (own << 4)) \& 0x0F0F)/'
+          m "p block's coefficients left out" $B 's/own \| \(own << 4\)/own/'
+          m "neighbour's coefficients left out" $B 's/nb\.map_or\(0, \|n\| along\(n\.mb\.coded\) >> 12\)/0/'
+          m "coded does not win" $B 's/moved & !coded/moved/'
+          m "edge 0 of an absent neighbour" $B 's/None => out\[0\] = \[0; 4\],/None => {}/'
+          m "bS 3 beside an intra neighbour" $B 's/out\[0\] = \[4; 4\]/out[0] = [3; 4]/'
+          m "intra neighbour's motion read" $B 's/nb\.filter\(\|n\| !n\.mb\.intra\)/nb/'
+          m "horizontal limit 5" $S 's/a\.x\) - i32::from\(b\.x\)\)\.abs\(\) >= 4/a.x) - i32::from(b.x)).abs() >= 5/'
+          m "vertical limit 3" $S 's/a\.y\) - i32::from\(b\.y\)\)\.abs\(\) >= 4/a.y) - i32::from(b.y)).abs() >= 3/'
+          m "indices compared, not pictures" $S 's/pic\(p, mp\.ref_idx\) != pic\(q, mq\.ref_idx\)/mp.ref_idx != mq.ref_idx/'
+          m "list 1 dropped" $S 's/bi\.then\(/(bi \&\& false).then(/'
+          m "list 1 through list 0's pictures" $S 's/m\[k\]\), s\.refs1/m[k]), s.refs/'
+          m "list 1 of quadrant 0" $S 's/\|m\| m\[k\]/|m| m[0]/'
+          m "list 0 of quadrant 0 with two lists" $S 's/\(s\.mb\.motion\[k\], s\.refs\)/(s.mb.motion[0], s.refs)/'
+          t || { echo "## CLEAN CODE FAILS"; exit 1; }; echo "## clean again: passes"
