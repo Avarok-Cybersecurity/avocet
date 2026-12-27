@@ -9,6 +9,7 @@ pub mod row;
 pub mod strength;
 pub mod tables;
 
-pub use batch::{MbBs, MbSide, mb_bs};
+pub use batch::{MbBs, mb_bs};
+pub use strength::MbSide;
 
 pub use row::{SliceFilter, deblock_mb, deblock_picture};

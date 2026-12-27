@@ -4,7 +4,7 @@
 //! 9.3.3.1.1.3), the B frame QP offset (spec 05 §1) and pic_order_cnt_lsb's range.
 
 use avocet_core::analysis::{BPred, LumaMode, MbRecord};
-use avocet_core::deblock::strength::{self, EdgeMb, Side};
+use avocet_core::deblock::{MbSide, mb_bs, strength as shipped};
 use avocet_core::entropy::cabac::inter;
 use avocet_core::frame::{Dpb, Picture, RefPicture};
 use avocet_core::inter::direct::{col_zero, min_positive, spatial};
@@ -140,8 +140,15 @@ fn b_mb(motion: BiMotion) -> MbRecord {
     MbRecord::of(&head(LumaMode::BInter(BPred { motion, mvd })))
 }
 
+/// bS across a macroblock edge by the reference, which the encoder's must equal.
 fn bs_b(p: BiMotion, q: BiMotion) -> u8 {
     let (l0, l1) = ([10, 11], [11, 10]);
+    let shipped = [p, q].map(|m| shipped::EdgeMb::of_kind(&b_mb(m), true));
+    let [left, cur] = shipped.each_ref().map(|mb| MbSide {
+        mb,
+        refs: &l0,
+        refs1: &l1,
+    });
     let (p, q) = (EdgeMb::of_kind(&b_mb(p), true), EdgeMb::of_kind(&b_mb(q), true));
     let side = |mb, blk| Side {
         mb,
@@ -149,7 +156,9 @@ fn bs_b(p: BiMotion, q: BiMotion) -> u8 {
         refs: &l0,
         refs1: &l1,
     };
-    strength::bs(&side(&p, (3, 0)), &side(&q, (0, 0)), true)
+    let want = strength::bs(&side(&p, (3, 0)), &side(&q, (0, 0)), true);
+    assert_eq!(mb_bs(&cur, Some(&left), None)[0][0], [want; 4], "the encoder's bS");
+    want
 }
 
 #[test]
