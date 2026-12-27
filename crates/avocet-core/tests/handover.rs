@@ -47,7 +47,7 @@ impl Schedule for RowWise {
                     row.push(&mb);
                     self.count(&mb.head);
                 }
-                mine.extend(row.heads().iter().map(MbRecord::of));
+                mine.extend(row.heads().iter().map(|h| job.record(h)));
                 rows.push(row);
             }
             let mut coder = RowCoder::new(job, si);

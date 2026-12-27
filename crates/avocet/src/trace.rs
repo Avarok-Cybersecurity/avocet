@@ -111,7 +111,7 @@ impl Schedule for Traced {
                     lap(&mut analysis);
                     let entries = coder.code(&ctx, &win, &mut mb);
                     nb.store(ctx.mb_x, &entries);
-                    *record = MbRecord::of(&mb.head);
+                    *record = job.record(&mb.head);
                     lap(&mut entropy);
                 }
                 let row = Some(u32::try_from(first / w).expect("rows fit u32"));

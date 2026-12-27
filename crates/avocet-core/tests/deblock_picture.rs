@@ -41,7 +41,7 @@ fn mb(kind: u8, coded: u16, mv: (i16, i16), r: u8, qp: u8) -> MbRecord {
             l[3] = 1;
         }
     }
-    MbRecord::of(&state(luma_mode, 0, qp, &lists).head)
+    MbRecord::of(&state(luma_mode, 0, qp, &lists).head, true)
 }
 
 fn records() -> impl Strategy<Value = Vec<MbRecord>> {

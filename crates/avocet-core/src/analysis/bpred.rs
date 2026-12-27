@@ -38,7 +38,7 @@ fn pictures<'a>(lists: Lists<'a>, motion: &[BiMotion; 4]) -> [Option<&'a RefPict
 
 /// The luma prediction of `motion` for the macroblock at luma (x0, y0), into `out`.
 pub fn luma(lists: Lists, x0: isize, y0: isize, motion: &[BiMotion; 4], out: &mut [u8; 256], k: &Kernels) {
-    let (mut buf0, mut buf1) = ([0u8; 256], [0u8; 256]);
+    let (mut buf0, mut buf1) = (None, None);
     let pics = pictures(lists, motion);
     blocks(motion, (x0, y0), 16, |a, i, m| match pics {
         [Some(p0), Some(p1)] => {
@@ -54,7 +54,7 @@ pub fn luma(lists: Lists, x0: isize, y0: isize, motion: &[BiMotion; 4], out: &mu
 
 /// The chroma prediction of `motion` for the macroblock at luma (x0, y0), into `out`.
 pub fn chroma(lists: Lists, x0: isize, y0: isize, motion: &[BiMotion; 4], out: &mut MbPixels, k: &Kernels) {
-    let (mut buf0, mut buf1) = ([0u8; 64], [0u8; 64]);
+    let (mut buf0, mut buf1) = (None, None);
     let pics = pictures(lists, motion);
     let (cb, cr) = (pics.map(|p| p.map(|p| &p.cb)), pics.map(|p| p.map(|p| &p.cr)));
     for (planes, out) in [(cb, &mut out.cb), (cr, &mut out.cr)] {

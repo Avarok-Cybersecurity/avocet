@@ -100,7 +100,7 @@ impl Chain {
             job.store(recon, &ctx, &self.mb.recon);
             let entries = self.coder.code(&ctx, &win, &mut self.mb);
             self.nb.store(ctx.mb_x, &entries);
-            *record = MbRecord::of(&self.mb.head);
+            *record = job.record(&self.mb.head);
         }
     }
 

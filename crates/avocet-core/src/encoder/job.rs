@@ -8,8 +8,8 @@ use super::core::FrameKind;
 use super::mbs::{source_mb, store_mb};
 use super::slice::{CodedSlice, SliceCoder, SliceSpan};
 use crate::analysis::{
-    AnalysisParams, BParams, InterParams, MbCtx, MbPixels, MbRecord, MbState, NbRow, Neighbours, Window, analyse_b_mb,
-    analyse_mb, analyse_p_mb,
+    AnalysisParams, BParams, InterParams, MbCtx, MbHead, MbPixels, MbRecord, MbState, NbRow, Neighbours, Window,
+    analyse_b_mb, analyse_mb, analyse_p_mb,
 };
 use crate::deblock::{self, SliceFilter};
 use crate::frame::{Picture, RefPicture};
@@ -85,7 +85,7 @@ impl PictureJob<'_> {
             store_mb(recon, &ctx, &mb.recon);
             let entries = coder.code(&ctx, &win, &mut mb);
             row.store(ctx.mb_x, &entries);
-            *record = MbRecord::of(&mb.head);
+            *record = self.record(&mb.head);
         }
         coder.finish()
     }
@@ -121,7 +121,8 @@ impl PictureJob<'_> {
         // The intra neighbours, gathered only where intra is tried (`recon` does not change
         // while the macroblock is analysed).
         let edges = || Neighbours::from_window(recon, win, ctx);
-        let mb = source_mb(self.src.picture(), ctx);
+        let mut mb = MbPixels::ZERO;
+        source_mb(self.src.picture(), ctx, &mut mb);
         assert_eq!(
             self.weighted.is_some(),
             !self.inter.weights.is_none(),
@@ -176,6 +177,12 @@ impl PictureJob<'_> {
     /// Writes a macroblock's constructed samples into `recon`.
     pub fn store(&self, recon: &mut Picture, ctx: &MbCtx, px: &MbPixels) {
         store_mb(recon, ctx, px);
+    }
+
+    /// The record of a macroblock with head `h`: the blocks with levels only where the picture is
+    /// deblocked, which alone reads them.
+    pub fn record(&self, h: &MbHead) -> MbRecord {
+        MbRecord::of(h, self.deblocks())
     }
 
     /// Settles the records of a run of a slice's macroblocks taken as analysed

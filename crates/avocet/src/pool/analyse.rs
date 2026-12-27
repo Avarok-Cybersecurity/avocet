@@ -126,7 +126,7 @@ impl RowJob<WORDS> for Row<'_, '_> {
         self.job.store(self.pic, &ctx, &self.mb.recon);
         self.nb.store(col, &MbEntries::of(&self.mb.head));
         self.syntax.push(self.mb);
-        self.records[col] = MbRecord::of(&self.mb.head);
+        self.records[col] = self.job.record(&self.mb.head);
     }
 
     /// The row's last line and context entry in column `col`, final once the macroblock

@@ -21,7 +21,7 @@ fn bs_rules() {
 }
 
 fn mb(luma_mode: LumaMode) -> MbRecord {
-    MbRecord::of(&head(luma_mode))
+    MbRecord::of(&head(luma_mode), true)
 }
 
 fn whole(ref_idx: u8, mv: Mv) -> LumaMode {
@@ -71,7 +71,7 @@ fn bs_inter_rules() {
     assert_eq!(bs(&a, &intra, &refs, true), 4, "intra on a macroblock edge");
     assert_eq!(bs(&intra, &a, &refs, false), 3, "intra inside");
     let mut lists = Lists::default();
-    let with = |l: &Lists| MbRecord::of(&state(whole(0, Mv::new(4, -2)), 0, 26, l).head);
+    let with = |l: &Lists| MbRecord::of(&state(whole(0, Mv::new(4, -2)), 0, 26, l).head, true);
     lists.luma[5][3] = -1; // luma4x4BlkIdx 5 is block (3, 0): not on the edge
     let coded = with(&lists);
     assert_eq!(

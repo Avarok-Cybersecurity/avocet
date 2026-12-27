@@ -22,12 +22,13 @@ pub fn chroma_samples<'a>(
     p: &'a PaddedPlane,
     a: Area,
     mv: Mv,
-    buf: &'a mut [u8; 64],
+    buf: &'a mut Option<[u8; 64]>,
     k: &Kernels,
 ) -> (&'a [u8], usize) {
     match source(p, a, mv) {
         (src, 0, 0) => (src, p.stride()),
         _ => {
+            let buf = buf.get_or_insert([0; 64]);
             predict_chroma(p, a, mv, buf, 8, k);
             (&buf[..], 8)
         }

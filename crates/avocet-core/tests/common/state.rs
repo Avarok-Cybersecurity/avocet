@@ -127,7 +127,7 @@ impl Schedule for Recorder {
                 job.store(&mut again, &ctx, &mb.recon);
                 let entries = coder.code(&ctx, &row.window(&ctx), &mut mb);
                 row.store(ctx.mb_x, &entries);
-                *record = MbRecord::of(&mb.head);
+                *record = job.record(&mb.head);
                 heads.push(mb.head);
             }
             assert_eq!(coder.finish(), coded[si], "slice {si}");
