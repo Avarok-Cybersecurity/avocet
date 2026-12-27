@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bf9331f5d93cf5dede0d72105f65ebc3b28371803426c24750b0b10592108088 # shrinks to (seed, other) = (0, 0), (w, h) = (4, 4), (x, y) = (0, 0), (sx, sy) = (0, 0), (left, up, right, down) = (0, 0, 0, 0), level = 0, square = false, lambda = 0, satd = false
+cc 78519019749c693d30cbd44d73c877c30eec67315ca08401409f0ba0223798a8 # shrinks to (seed, other) = (119829772, 1313400), (w, h) = (16, 8), (x, y) = (6, 8), (sx, sy) = (1, -1), (left, up, right, down) = (0, 0, 3, 2), level = 2, square = true, lambda = 0, satd = false
+cc 2402d5b0f0db6c0f5f913e959781810ac805962d42a403b7c44cfaad24d1c004 # shrinks to (seed, other) = (3373589758, 3641786824), (w, h) = (16, 16), (x, y) = (31, 2), (sx, sy) = (6, 5), (left, up, right, down) = (0, 2, 1, 0), level = 3, square = false, lambda = 0, satd = true

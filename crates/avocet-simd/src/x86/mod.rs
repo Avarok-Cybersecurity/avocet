@@ -16,6 +16,7 @@ mod hadamard8;
 mod halve;
 mod load;
 mod lowres;
+mod sad_avg;
 mod sse41;
 mod sse41_px;
 mod sse41_quant;
@@ -29,6 +30,8 @@ pub fn sse41_table() -> Table {
         sad8: Some(sse41::sad8),
         sad16_x4: Some(sse41::sad16_x4),
         sad8_x4: Some(sse41::sad8_x4),
+        sad_avg16_x4: Some(sad_avg::wide16),
+        sad_avg8_x4: Some(sad_avg::wide8),
         satd: Some(sse41::satd),
         satd4x4: Some(sse41::satd4x4),
         lowres_intra: Some(lowres::intra),
@@ -57,6 +60,7 @@ pub fn avx2_table() -> Table {
     Table {
         sad16: Some(avx2::sad16),
         sad16_x4: Some(avx2::sad16_x4),
+        sad_avg16_x4: Some(sad_avg::wide16_avx2),
         satd: Some(avx2::satd),
         half_row: Some(avx2_half::half_row),
         halve: Some(halve::halve_avx2),
