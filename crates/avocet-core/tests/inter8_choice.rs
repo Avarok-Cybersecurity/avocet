@@ -8,7 +8,7 @@ use proptest::prelude::*;
 
 /// Entry (i, j) of the n-point Hadamard matrix (Sylvester's construction).
 fn h(i: usize, j: usize) -> i32 {
-    if (i & j).count_ones() % 2 == 0 { 1 } else { -1 }
+    if (i & j).count_ones().is_multiple_of(2) { 1 } else { -1 }
 }
 
 /// The sum of |H d H^T| over the n x n blocks of the 16x16 residual `d`, by the definition.
