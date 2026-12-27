@@ -34,9 +34,9 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   # Set all three on the bench-ab/** branch that runs the comparison. Both commits must hold the
   # streaming bench driver.
-  BEFORE: e94f029d98a110a39cca2fac9224159c9b0b1362
-  AFTER: 863ae352c215cb121f76f1fe93c4e6bc51b3a7af
-  AB_SAME_STREAMS: "false"
+  BEFORE: 5e6c2d19e4524f6f37acfe4992f14d31e5d7ad4b
+  AFTER: 123143e92ef5f93cfbab76cc8c0d86667b59c63c
+  AB_SAME_STREAMS: "true"
   # With AB_SAME_STREAMS "false": the presets whose streams the change alters, e.g. "ultrafast".
   AB_GATE_PRESETS: ""
   # The verdict those presets are held to, "trade" or "improvement"; the declaration must name the same.
