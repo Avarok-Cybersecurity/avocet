@@ -9,12 +9,14 @@
     {"name": "x264-no-8x8", "encoder": "x264", "against": "x264", "extra": ["--no-8x8dct"]},
     {"name": "avocet-b2", "encoder": "avocet", "against": "avocet", "extra": ["--bframes", "2"]},
     {"name": "avocet-b3", "encoder": "avocet", "against": "avocet", "extra": ["--bframes", "3"]},
+    {"name": "avocet-pb13", "encoder": "avocet", "against": "avocet", "extra": ["--pbratio", "1.3"]},
     {"name": "x264-no-wp", "encoder": "x264", "against": "x264", "extra": ["--weightp", "0"],
      "clips": ["sintel_trailer_1080p24_f480_300f"]},
     {"name": "avocet-no-wp", "encoder": "avocet", "against": "avocet", "extra": ["--weightp", "0"],
      "clips": ["sintel_trailer_1080p24_f480_300f"]}
   ],
   "pairs": [["x264", "avocet"], ["x264-one-b", "avocet"], ["x264-no-8x8", "avocet"], ["x264", "avocet-b2"],
-            ["x264", "avocet-b3"], ["x264-no-wp", "avocet-no-wp"]],
-  "notes": "Why avocet superfast needs 3-26 % more bits than x264 superfast (run 52032551406). Predictions, written before the run, BD-rate over CRF 18-34. (1a) x264-one-b vs x264: +3 to +8 % on every clip, more on johnny and fourpeople; refuted if under +2 % on every clip. (2) x264-no-8x8 vs x264: +4 to +10 % VMAF on pedestrian and sintel, under +3 % on the 720p clips; refuted if under +2 % on pedestrian. (1b) avocet-b2 and avocet-b3 vs avocet: -1 to -5 %, b3 no better than b2 by more than 1 point (non-reference B pictures cannot carry a pyramid); refuted if worse than avocet on three clips. (4) on sintel, x264-no-wp vs x264 at least +5 %; avocet-no-wp vs avocet smaller in size than x264's change, which would show avocet's weighting gains less; refuted if both changes are under +2 %."
+            ["x264", "avocet-b3"], ["x264", "avocet-pb13"],
+            ["x264-no-wp", "avocet-no-wp"]],
+  "notes": "Why avocet superfast needs 3-26 % more bits than x264 superfast (run 52032551406). Predictions, written before the run, BD-rate over CRF 18-34. (1a) x264-one-b vs x264: +3 to +8 % on every clip, more on johnny and fourpeople; refuted if under +2 % on every clip. (2) x264-no-8x8 vs x264: +4 to +10 % VMAF on pedestrian and sintel, under +3 % on the 720p clips; refuted if under +2 % on pedestrian. (1b) avocet-b2 and avocet-b3 vs avocet: -1 to -5 %, b3 no better than b2 by more than 1 point (non-reference B pictures cannot carry a pyramid); refuted if worse than avocet on three clips. (1c) avocet-pb13 vs avocet, which separates the B QP offset from the B count that x264-one-b changes with it: -1 to +2 % PSNR; refuted if it gains more than 2 % on two clips. (4) on sintel, x264-no-wp vs x264 at least +5 %; avocet-no-wp vs avocet smaller in size than x264's change, which would show avocet's weighting gains less; refuted if both changes are under +2 %."
 }
