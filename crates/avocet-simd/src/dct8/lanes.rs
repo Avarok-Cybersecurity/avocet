@@ -11,57 +11,75 @@ pub struct Lanes(pub [i32; 8]);
 impl Add for Lanes {
     type Output = Lanes;
     #[inline(always)]
-    fn add(self, o: Lanes) -> Lanes {
-        Lanes(core::array::from_fn(|k| self.0[k] + o.0[k]))
+    fn add(mut self, o: Lanes) -> Lanes {
+        for k in 0..8 {
+            self.0[k] += o.0[k];
+        }
+        self
     }
 }
 
 impl Sub for Lanes {
     type Output = Lanes;
     #[inline(always)]
-    fn sub(self, o: Lanes) -> Lanes {
-        Lanes(core::array::from_fn(|k| self.0[k] - o.0[k]))
+    fn sub(mut self, o: Lanes) -> Lanes {
+        for k in 0..8 {
+            self.0[k] -= o.0[k];
+        }
+        self
     }
 }
 
 impl Mul<i32> for Lanes {
     type Output = Lanes;
     #[inline(always)]
-    fn mul(self, c: i32) -> Lanes {
-        Lanes(self.0.map(|v| v * c))
+    fn mul(mut self, c: i32) -> Lanes {
+        for k in 0..8 {
+            self.0[k] *= c;
+        }
+        self
     }
 }
 
 impl Shr<i32> for Lanes {
     type Output = Lanes;
     #[inline(always)]
-    fn shr(self, s: i32) -> Lanes {
-        Lanes(self.0.map(|v| v >> s))
+    fn shr(mut self, s: i32) -> Lanes {
+        for k in 0..8 {
+            self.0[k] >>= s;
+        }
+        self
     }
 }
-
-/// The element type of a one-dimensional 8-point transform written once for scalars or lanes.
-pub trait Elem:
-    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<i32, Output = Self> + Shr<i32, Output = Self>
-{
-}
-
-impl Elem for Lanes {}
 
 /// The rows of a raster 8x8 block as lanes.
 #[inline(always)]
 pub fn rows(x: &[i32; 64]) -> [Lanes; 8] {
-    core::array::from_fn(|i| Lanes(core::array::from_fn(|j| x[8 * i + j])))
+    let mut v = [Lanes([0; 8]); 8];
+    for i in 0..8 {
+        v[i].0.copy_from_slice(&x[8 * i..8 * i + 8]);
+    }
+    v
 }
 
 /// The transpose: lane j of row i becomes lane i of row j.
 #[inline(always)]
 pub fn transpose(v: [Lanes; 8]) -> [Lanes; 8] {
-    core::array::from_fn(|j| Lanes(core::array::from_fn(|i| v[i].0[j])))
+    let mut t = [Lanes([0; 8]); 8];
+    for i in 0..8 {
+        for j in 0..8 {
+            t[j].0[i] = v[i].0[j];
+        }
+    }
+    t
 }
 
 /// A raster 8x8 block from its rows.
 #[inline(always)]
 pub fn raster(v: [Lanes; 8]) -> [i32; 64] {
-    core::array::from_fn(|k| v[k / 8].0[k % 8])
+    let mut x = [0; 64];
+    for i in 0..8 {
+        x[8 * i..8 * i + 8].copy_from_slice(&v[i].0);
+    }
+    x
 }

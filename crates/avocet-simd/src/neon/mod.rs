@@ -38,6 +38,9 @@ pub fn table() -> Table {
         half_row: Some(half::half_row),
         halve: Some(halve::halve),
         idct4x4_add: Some(idct::idct4x4_add),
+        // The portable form is compiled for NEON already, the target's baseline.
+        dct8_quant: None,
+        dct8_recon: None,
         deblock_luma_h: Some(edges::luma_h),
         deblock_luma_v: Some(edges::luma_v),
         deblock_chroma_h: Some(edges::chroma_h),

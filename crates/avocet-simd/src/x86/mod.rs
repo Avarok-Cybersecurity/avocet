@@ -9,6 +9,7 @@ mod avx2_half;
 mod avx2_quant;
 mod dbk;
 mod dbk_io;
+mod dct8;
 mod halve;
 mod load;
 mod sse41;
@@ -36,6 +37,8 @@ pub fn sse41_table() -> Table {
         half_row: None,
         halve: Some(halve::halve_sse41),
         idct4x4_add: Some(sse41_px::idct4x4_add),
+        dct8_quant: Some(dct8::quant_sse41),
+        dct8_recon: Some(dct8::recon_sse41),
         deblock_luma_h: Some(dbk_io::luma_h),
         deblock_luma_v: Some(dbk_io::luma_v),
         deblock_chroma_h: Some(dbk_io::chroma_h),
@@ -53,6 +56,8 @@ pub fn avx2_table() -> Table {
         halve: Some(halve::halve_avx2),
         quant_luma: Some(avx2_quant::quant_luma),
         quant_chroma: Some(avx2_quant::quant_chroma),
+        dct8_quant: Some(dct8::quant_avx2),
+        dct8_recon: Some(dct8::recon_avx2),
         ..sse41_table()
     }
 }

@@ -7,9 +7,9 @@ use super::{halve, mc, sad, satd};
 use crate::deblock::edge;
 use crate::params::Metric;
 use avocet_simd::{
-    Avg2Fn, BlockMask, ChromaMcFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn, HalveFn, IdctAddFn,
-    Intra4x4SatdFn, Isa, MbSumsFn, Quant4, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn,
-    SatdFn, SubQuant8x8Fn,
+    Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn,
+    HalveFn, IdctAddFn, Intra4x4SatdFn, Isa, MbSumsFn, Quant4, Quant8, Quant8x8Out, Quant16, QuantChromaFn,
+    QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -75,6 +75,8 @@ slots! {
     halve: HalveFn = halve::halve, fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize);
     idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
         fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);
+    dct8_quant: Dct8QuantFn = avocet_simd::dct8::quant, fn(src: &[u8; 64], pred: &[u8; 64], q: &Quant8) -> [i32; 64];
+    dct8_recon: Dct8ReconFn = avocet_simd::dct8::recon, fn(pred: &[u8; 64], c: &[i32; 64], s: &Scale8) -> [u8; 64];
     deblock_luma_h: DeblockLumaFn = edge::luma_h, fn(pix: &mut [u8], stride: usize, f: &EdgeFilter);
     deblock_luma_v: DeblockLumaFn = edge::luma_v, fn(pix: &mut [u8], stride: usize, f: &EdgeFilter);
     deblock_chroma_h: DeblockChromaFn = edge::chroma_h,
