@@ -34,9 +34,9 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   # Set all three on the bench-ab/** branch that runs the comparison. Both commits must hold the
   # streaming bench driver.
-  BEFORE: e94f029d98a110a39cca2fac9224159c9b0b1362
-  AFTER: 863ae352c215cb121f76f1fe93c4e6bc51b3a7af
-  AB_SAME_STREAMS: "false"
+  BEFORE: 5e6c2d19e4524f6f37acfe4992f14d31e5d7ad4b
+  AFTER: 26ddd8985bd007e654478e2bc44d79da40c5a46d
+  AB_SAME_STREAMS: "true"
   # With AB_SAME_STREAMS "false": the presets whose streams the change alters, e.g. "ultrafast".
   AB_GATE_PRESETS: ""
   # The verdict those presets are held to, "trade" or "improvement"; the declaration must name the same.
@@ -80,8 +80,30 @@ jobs:
           git diff --quiet "$BEFORE" HEAD -- crates bench/drivers Cargo.toml Cargo.lock ||
             { echo "this tree's encoder or driver is not BEFORE's"; exit 1; }
           git worktree add -q "$RUNNER_TEMP/after" "$AFTER"
-          cargo build --release --locked --manifest-path "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml"
-          echo "AB_AFTER_DRIVER=$RUNNER_TEMP/after/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
+          # The same encoder built with a profile, trained on cuts of clips this run does not time.
+          rustup component add llvm-tools
+          mkdir -p "$RUNNER_TEMP/train"
+          python3 - "$RUNNER_TEMP/train" <<'PY'
+          import sys
+          sys.path.insert(0, "bench/ci")
+          from clips import CLIPS
+          from fetch_clips import fetch
+          for clip, n in (("wikipedia_1080p30", 16), ("johnny_720p60", 24), ("shaky_baseball_2160p60", 6)):
+              c = CLIPS[clip]
+              fetch(c["url"], c["width"], c["height"], c["first_frame"], n, f"{sys.argv[1]}/{clip}_{n}.y4m")
+          PY
+          ls -l "$RUNNER_TEMP/train"
+          driver=$("$RUNNER_TEMP/after/scripts/pgo-build.sh" "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml" avocet-bench-driver "$RUNNER_TEMP/pgo" '
+            for clip in "$RUNNER_TEMP"/train/*.y4m; do
+              n=${clip%.y4m}; n=${n##*_}
+              for preset in ultrafast superfast veryfast; do
+                for crf in 20 30; do
+                  for t in 1 4; do AVOCET_THREADS=$t "$PGO_BIN" "$clip" "$n" "$preset" "crf$crf" /dev/null; done
+                done
+              done
+            done')
+          test -x "$driver"
+          echo "AB_AFTER_DRIVER=$driver" >> "$GITHUB_ENV"
 
       - name: Quality sweep, x264 and avocet (and avocet-after when its streams differ)
         run: |
