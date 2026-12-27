@@ -1,26 +1,24 @@
-//! Boundary filtering strength bS (8.7.2.1) for frame macroblocks without SP/SI slices: 4 on a
-//! macroblock edge touching an intra macroblock and 3 inside one; otherwise 2 when either 4x4
-//! luma block has coded coefficients; otherwise 1 when the two blocks use different reference
-//! pictures, a different number of vectors, or vectors 4 or more quarter samples apart (for
-//! bi-predicted blocks, compared per reference picture); otherwise 0.
+//! What the boundary filtering strength bS (8.7.2.1) reads of a macroblock, and its last rule:
+//! whether two inter blocks without coefficients use different reference pictures, a different
+//! number of vectors, or vectors 4 or more quarter samples apart (for bi-predicted blocks,
+//! compared per reference picture). `batch` applies the other rules.
 
 use crate::analysis::MbRecord;
 use crate::inter::{BlockMotion, Mv};
 
-/// bS for an edge with an intra macroblock on at least one side.
-pub const fn intra(mb_edge: bool) -> u8 {
-    if mb_edge { 4 } else { 3 }
-}
-
 /// What bS reads from one macroblock: whether it is intra, which 4x4 luma blocks (bit
-/// 4 * by + bx) have coefficients, and each block's motion. Taken once per macroblock.
+/// 4 * by + bx) have coefficients, and the motion of each 8x8 quadrant in raster order. Taken
+/// once per macroblock.
+///
+/// Motion per quadrant is what lets `batch` compare quadrants only: no partition is smaller
+/// (`MbRecord::motion`). Sub-8x8 partitions would have to change this type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EdgeMb {
     pub intra: bool,
     pub coded: u16,
-    pub motion: [BlockMotion; 16],
+    pub motion: [BlockMotion; 4],
     /// List-1 motion (B pictures); `None` in other pictures, where no block uses list 1.
-    pub motion1: Option<[BlockMotion; 16]>,
+    pub motion1: Option<[BlockMotion; 4]>,
 }
 
 impl EdgeMb {
@@ -28,7 +26,7 @@ impl EdgeMb {
         EdgeMb {
             intra: r.is_intra(),
             coded: r.coded,
-            motion: core::array::from_fn(|i| r.motion[QUADRANT[i]].l0),
+            motion: r.motion.map(|m| m.l0),
             motion1: None,
         }
     }
@@ -36,45 +34,29 @@ impl EdgeMb {
     /// `of`, with both lists for a macroblock of a B picture (`bi`).
     pub fn of_kind(r: &MbRecord, bi: bool) -> EdgeMb {
         EdgeMb {
-            motion1: bi.then(|| core::array::from_fn(|i| r.motion[QUADRANT[i]].l1)),
+            motion1: bi.then(|| r.motion.map(|m| m.l1)),
             ..EdgeMb::of(r)
         }
     }
 }
 
-/// The 8x8 quadrant of each 4x4 block, both in raster order.
-const QUADRANT: [usize; 16] = [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3];
-
-/// One side of an edge: the macroblock, the 4x4 block (column, row) holding p0 or q0, and the
-/// slice's RefPicList0 and RefPicList1 as reference picture identities (indexed by refIdxLX).
+/// One macroblock as bS reads it: its `EdgeMb`, and its slice's RefPicList0 and RefPicList1 as
+/// reference picture identities (indexed by refIdxLX).
 #[derive(Clone, Copy, Debug)]
-pub struct Side<'a> {
+pub struct MbSide<'a> {
     pub mb: &'a EdgeMb,
-    pub blk: (usize, usize),
     pub refs: &'a [u32],
     pub refs1: &'a [u32],
 }
 
-/// bS of the edge between `p` and `q`.
-pub fn bs(p: &Side, q: &Side, mb_edge: bool) -> u8 {
-    if p.mb.intra || q.mb.intra {
-        return intra(mb_edge);
-    }
-    let raster = |s: &Side| 4 * s.blk.1 + s.blk.0;
-    let coded = |s: &Side| s.mb.coded & (1 << raster(s)) != 0;
-    if coded(p) || coded(q) {
-        return 2;
-    }
+/// The last rule of bS between quadrant `i` of `p` and quadrant `j` of `q`, both inter.
+pub(super) fn differs(p: &MbSide, i: usize, q: &MbSide, j: usize) -> bool {
     if p.mb.motion1.is_some() || q.mb.motion1.is_some() {
-        return u8::from(bi_differs(&vectors(p), &vectors(q)));
+        return bi_differs(&vectors(p, i), &vectors(q, j));
     }
-    let (mp, mq) = (p.mb.motion[raster(p)], q.mb.motion[raster(q)]);
-    let pic = |s: &Side, r: i8| s.refs[usize::try_from(r).expect("inter blocks have a reference")];
-    if pic(p, mp.ref_idx) != pic(q, mq.ref_idx) || far(mp.mv, mq.mv) {
-        1
-    } else {
-        0
-    }
+    let (mp, mq) = (p.mb.motion[i], q.mb.motion[j]);
+    let pic = |s: &MbSide, r: i8| s.refs[usize::try_from(r).expect("inter blocks have a reference")];
+    far(mp.mv, mq.mv) || pic(p, mp.ref_idx) != pic(q, mq.ref_idx)
 }
 
 /// Vectors 4 or more quarter samples apart in either component.
@@ -82,9 +64,8 @@ fn far(a: Mv, b: Mv) -> bool {
     (i32::from(a.x) - i32::from(b.x)).abs() >= 4 || (i32::from(a.y) - i32::from(b.y)).abs() >= 4
 }
 
-/// The (reference picture, vector) pairs a block predicts from: one or two.
-fn vectors(s: &Side) -> ([(u32, Mv); 2], usize) {
-    let k = 4 * s.blk.1 + s.blk.0;
+/// The (reference picture, vector) pairs quadrant `k` predicts from: one or two.
+fn vectors(s: &MbSide, k: usize) -> ([(u32, Mv); 2], usize) {
     let lists = [
         (s.mb.motion[k], s.refs),
         (s.mb.motion1.map_or(BlockMotion::INTRA, |m| m[k]), s.refs1),

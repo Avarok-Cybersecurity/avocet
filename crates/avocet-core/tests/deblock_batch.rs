@@ -1,58 +1,92 @@
-//! The batched bS of a macroblock (`deblock::mb_bs`) against `strength::bs` evaluated per
-//! segment (the reference, written from 8.7.2.1): intra and inter macroblocks on either
-//! side, coded blocks, one and two lists, reference lists that map indices to the same or
-//! to other pictures, vectors near the 4-quarter-sample limit, neighbours absent.
+//! The batched bS of a macroblock (`deblock::mb_bs`) against `common::strength::bs` evaluated
+//! for each pair of 4x4 blocks (the reference, written from 8.7.2.1), both from the same
+//! macroblock records: intra and inter macroblocks on either side, coded blocks singly and in
+//! whole 8x8 blocks as the 8x8 transform sets them, each quadrant with its own motion or all
+//! with one, one and two lists, reference lists that map indices to the same or to other
+//! pictures, vectors near the 4-quarter-sample limit, neighbours absent.
 
-use avocet_core::deblock::strength::{self, EdgeMb, Side};
+mod common;
+
+use avocet_core::analysis::{LumaMode, MbRecord};
+use avocet_core::deblock::strength::EdgeMb;
 use avocet_core::deblock::{MbBs, MbSide, mb_bs};
-use avocet_core::inter::{BlockMotion, Mv};
+use avocet_core::inter::{BiMotion, BlockMotion, Mv};
+use common::state::head;
+use common::strength::{self, Side};
 use proptest::prelude::*;
 
-fn motion(refs: i8) -> impl Strategy<Value = BlockMotion> {
-    (0..refs, -6i16..6, -6i16..6).prop_map(|(r, x, y)| BlockMotion {
-        ref_idx: r,
+/// Vectors differ by up to 10, so differences of 3 and of 4 are both common.
+fn one_list(refs: i8) -> impl Strategy<Value = BlockMotion> {
+    (0..refs, -5i16..6, -5i16..6).prop_map(|(ref_idx, x, y)| BlockMotion {
+        ref_idx,
         mv: Mv { x, y },
     })
 }
 
-/// A list-1 block motion: unused (refIdx -1) or as list 0.
-fn motion1() -> impl Strategy<Value = BlockMotion> {
-    prop_oneof![1 => Just(BlockMotion::INTRA), 2 => motion(2)]
+/// A quadrant of a P macroblock.
+fn p_quadrant() -> impl Strategy<Value = BiMotion> {
+    one_list(3).prop_map(|l0| BiMotion {
+        l0,
+        l1: BlockMotion::INTRA,
+    })
 }
 
-/// One macroblock: intra, P (one list) or B (two lists, a block using list 0, 1 or both).
-fn edge_mb() -> impl Strategy<Value = EdgeMb> {
-    let p = (any::<u16>(), prop::array::uniform16(motion(3))).prop_map(|(coded, motion)| EdgeMb {
-        intra: false,
-        coded,
-        motion,
-        motion1: None,
+/// A quadrant of a B picture's macroblock: list 0, list 1 or both.
+fn b_quadrant() -> impl Strategy<Value = BiMotion> {
+    (0..4u8, one_list(2), one_list(2)).prop_map(|(lists, l0, l1)| match lists {
+        0 => BiMotion {
+            l0,
+            l1: BlockMotion::INTRA,
+        },
+        1 => BiMotion {
+            l0: BlockMotion::INTRA,
+            l1,
+        },
+        _ => BiMotion { l0, l1 },
+    })
+}
+
+/// Four quadrants' motions, all of them equal in one macroblock of three.
+fn quadrants<S: Strategy<Value = BiMotion>>(one: fn() -> S) -> impl Strategy<Value = [BiMotion; 4]> {
+    prop_oneof![
+        1 => one().prop_map(|m| [m; 4]),
+        2 => prop::array::uniform4(one()),
+    ]
+}
+
+/// Coded 4x4 blocks: none, any set, or whole 8x8 blocks.
+fn coded() -> impl Strategy<Value = u16> {
+    prop_oneof![
+        2 => Just(0),
+        2 => any::<u16>(),
+        1 => (0..16u16).prop_map(|q| (0..4).filter(|k| q >> k & 1 == 1).map(|k| 0x0033 << [0, 2, 8, 10][k]).sum()),
+    ]
+}
+
+fn of_parts(mut record: MbRecord, coded: u16, motion: [BiMotion; 4]) -> MbRecord {
+    record.coded = coded;
+    record.motion = motion;
+    record
+}
+
+/// A macroblock of a P picture, or of a B picture (`bi`), one in six of them intra.
+fn record(bi: bool) -> impl Strategy<Value = MbRecord> {
+    let motion = if bi {
+        quadrants(b_quadrant).boxed()
+    } else {
+        quadrants(p_quadrant).boxed()
+    };
+    let inter = (coded(), motion).prop_map(|(coded, motion)| of_parts(MbRecord::BLANK, coded, motion));
+    let intra = coded().prop_map(|coded| {
+        let intra = MbRecord::of(&head(LumaMode::I16x16 { mode: 2 }));
+        of_parts(intra, coded, intra.motion)
     });
-    let b = (
-        any::<u16>(),
-        prop::array::uniform16(prop_oneof![1 => Just(BlockMotion::INTRA), 3 => motion(2)]),
-        prop::array::uniform16(motion1()),
-    )
-        .prop_map(|(coded, mut m0, m1)| {
-            for (a, b) in m0.iter_mut().zip(&m1) {
-                if a.ref_idx < 0 && b.ref_idx < 0 {
-                    *a = BlockMotion { ref_idx: 0, mv: b.mv };
-                }
-            }
-            EdgeMb {
-                intra: false,
-                coded,
-                motion: m0,
-                motion1: Some(m1),
-            }
-        });
-    let intra = any::<u16>().prop_map(|coded| EdgeMb {
-        intra: true,
-        coded,
-        motion: [BlockMotion::INTRA; 16],
-        motion1: None,
-    });
-    prop_oneof![1 => intra, 3 => p, 2 => b]
+    prop_oneof![1 => intra, 5 => inter]
+}
+
+/// The current, left and upper macroblocks of one picture, and whether it is a B picture.
+fn picture() -> impl Strategy<Value = (bool, [MbRecord; 3])> {
+    any::<bool>().prop_flat_map(|bi| (Just(bi), prop::array::uniform3(record(bi))))
 }
 
 /// RefPicList0 and RefPicList1 as picture identities: distinct, or indices sharing pictures.
@@ -64,17 +98,19 @@ fn lists() -> impl Strategy<Value = (Vec<u32>, Vec<u32>)> {
     ]
 }
 
-fn side<'a>(s: &MbSide<'a>, blk: (usize, usize)) -> Side<'a> {
-    Side {
-        mb: s.mb,
-        blk,
-        refs: s.refs,
-        refs1: s.refs1,
-    }
-}
+/// A macroblock as the reference reads it: 16 block motions, and its slice's lists.
+type RefMb<'a> = (strength::EdgeMb, &'a (Vec<u32>, Vec<u32>));
 
 /// bS of every segment by the per-segment reference.
-fn reference(cur: &MbSide, left: Option<&MbSide>, top: Option<&MbSide>) -> MbBs {
+fn reference(cur: &RefMb, left: Option<&RefMb>, top: Option<&RefMb>) -> MbBs {
+    fn side<'a>((mb, lists): &'a RefMb, blk: (usize, usize)) -> Side<'a> {
+        Side {
+            mb,
+            blk,
+            refs: &lists.0,
+            refs1: &lists.1,
+        }
+    }
     core::array::from_fn(|d| {
         let vertical = d == 0;
         let nb = if vertical { left } else { top };
@@ -97,21 +133,22 @@ fn reference(cur: &MbSide, left: Option<&MbSide>, top: Option<&MbSide>) -> MbBs 
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(4096))]
+    #![proptest_config(ProptestConfig::with_cases(16384))]
     #[test]
     fn batched_bs_equals_per_segment(
-        mbs in prop::array::uniform3(edge_mb()),
+        (bi, records) in picture(),
         lists in prop::array::uniform3(lists()),
         present in prop::array::uniform2(any::<bool>()),
     ) {
-        // A picture's macroblocks are all P or all may be B: keep the two kinds apart.
-        let bi = mbs.iter().any(|m| m.motion1.is_some());
-        let mbs = mbs.map(|m| if bi && !m.intra && m.motion1.is_none() {
-            EdgeMb { motion1: Some([BlockMotion::INTRA; 16]), ..m }
-        } else { m });
-        let s: Vec<MbSide> = (0..3).map(|i| MbSide { mb: &mbs[i], refs: &lists[i].0, refs1: &lists[i].1 }).collect();
-        let (left, top) = (present[0].then_some(&s[1]), present[1].then_some(&s[2]));
-        prop_assert_eq!(mb_bs(&s[0], left, top), reference(&s[0], left, top));
+        let mbs = records.map(|r| EdgeMb::of_kind(&r, bi));
+        let s: [MbSide; 3] =
+            core::array::from_fn(|i| MbSide { mb: &mbs[i], refs: &lists[i].0, refs1: &lists[i].1 });
+        let r: [RefMb; 3] =
+            core::array::from_fn(|i| (strength::EdgeMb::of_kind(&records[i], bi), &lists[i]));
+        prop_assert_eq!(
+            mb_bs(&s[0], present[0].then_some(&s[1]), present[1].then_some(&s[2])),
+            reference(&r[0], present[0].then_some(&r[1]), present[1].then_some(&r[2]))
+        );
     }
 }
 
@@ -120,7 +157,7 @@ fn intra_and_absent_edges() {
     let intra = EdgeMb {
         intra: true,
         coded: 0,
-        motion: [BlockMotion::INTRA; 16],
+        motion: [BlockMotion::INTRA; 4],
         motion1: None,
     };
     let still = EdgeMb {
@@ -129,7 +166,7 @@ fn intra_and_absent_edges() {
         motion: [BlockMotion {
             ref_idx: 0,
             mv: Mv::ZERO,
-        }; 16],
+        }; 4],
         motion1: None,
     };
     let refs = [3u32];

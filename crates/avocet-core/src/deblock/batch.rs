@@ -1,20 +1,13 @@
 //! bS of every edge of a macroblock at once (8.7.2.1), from the macroblock's `EdgeMb` and
 //! those of its left and upper neighbours: intra as a constant, coded blocks as one 16-bit
-//! mask per direction, and for macroblocks predicting from one list the reference pictures
-//! and vectors of the 16 block pairs compared together. Blocks of B macroblocks that are
-//! neither intra nor coded take `strength::bs`, which is also the reference this is tested
-//! against (`tests/deblock_batch.rs`).
+//! mask per direction, and motion compared per 8x8 quadrant. Tested against the rules applied
+//! to each pair of 4x4 blocks (`tests/deblock_batch.rs`).
+//!
+//! The motion of a quadrant's four blocks is one (`EdgeMb`), so it differs only across the
+//! macroblock's edge and its middle; the edges at 4 and 12 samples get bS from coefficients
+//! alone.
 
-use super::strength::{self, EdgeMb, Side};
-use crate::inter::BlockMotion;
-
-/// One macroblock as bS reads it: its `EdgeMb` and its slice's lists as picture identities.
-#[derive(Clone, Copy, Debug)]
-pub struct MbSide<'a> {
-    pub mb: &'a EdgeMb,
-    pub refs: &'a [u32],
-    pub refs1: &'a [u32],
-}
+use super::strength::{MbSide, differs};
 
 /// `bs[0][e][k]`: vertical edge e (luma column 4e), segment k (rows 4k..4k + 4);
 /// `bs[1][e][k]`: horizontal edge e (row 4e), segment k (columns 4k..4k + 4).
@@ -26,46 +19,33 @@ pub fn mb_bs(cur: &MbSide, left: Option<&MbSide>, top: Option<&MbSide>) -> MbBs 
     [direction(cur, left, true), direction(cur, top, false)]
 }
 
-/// Raster index of the q block of edge `e`, segment `k`.
-fn q_block(vertical: bool, e: usize, k: usize) -> usize {
-    if vertical { 4 * k + e } else { 4 * e + k }
+/// A 4x4 mask of blocks in raster order, transposed.
+fn transpose(m: u16) -> u16 {
+    let t = (m ^ (m >> 3)) & 0x0A0A;
+    let m = m ^ t ^ (t << 3);
+    let t = (m ^ (m >> 6)) & 0x00CC;
+    m ^ t ^ (t << 6)
 }
 
-/// The p block of q block `i`: in `cur` one block left (up), or in the neighbour.
-fn p_block(vertical: bool, i: usize) -> (bool, usize) {
-    match (vertical, i % 4, i / 4) {
-        (true, 0, _) => (true, i + 3),
-        (true, ..) => (false, i - 1),
-        (false, _, 0) => (true, i + 12),
-        (false, ..) => (false, i - 4),
-    }
+/// The low four bits of `m` as four bytes, 0 or 1, bit k in byte k.
+fn spread(m: u16) -> u32 {
+    (u32::from(m & 0xF) * 0x0020_4081) & 0x0101_0101
 }
 
+/// Masks here have bit 4 * e + k for segment k of edge e.
 fn direction(cur: &MbSide, nb: Option<&MbSide>, vertical: bool) -> [[u8; 4]; 4] {
     let edge0 = |v: u8| if nb.is_some() { [v; 4] } else { [0; 4] };
     if cur.mb.intra {
         return [edge0(4), [3; 4], [3; 4], [3; 4]];
     }
+    let along = |m: u16| if vertical { transpose(m) } else { m };
+    let own = along(cur.mb.coded);
     // The p blocks' coded bits, at their q blocks' positions.
-    let (inner, outer) = if vertical {
-        (
-            (cur.mb.coded << 1) & !0x1111,
-            nb.map_or(0, |n| (n.mb.coded >> 3) & 0x1111),
-        )
-    } else {
-        (cur.mb.coded << 4, nb.map_or(0, |n| n.mb.coded >> 12))
-    };
-    let coded = cur.mb.coded | inner | outer;
-    let moved = if cur.mb.motion1.is_none() && nb.is_none_or(|n| n.mb.motion1.is_none()) {
-        one_list(cur, nb, vertical, coded)
-    } else {
-        two_lists(cur, nb, vertical, coded)
-    };
+    let coded = own | (own << 4) | nb.map_or(0, |n| along(n.mb.coded) >> 12);
+    let moved = moved(cur, nb, vertical);
     let mut out: [[u8; 4]; 4] = core::array::from_fn(|e| {
-        core::array::from_fn(|k| {
-            let i = q_block(vertical, e, k);
-            if coded >> i & 1 == 1 { 2 } else { (moved >> i & 1) as u8 }
-        })
+        let (two, one) = (spread(coded >> (4 * e)), spread((moved & !coded) >> (4 * e)));
+        (2 * two + one).to_le_bytes()
     });
     match nb {
         None => out[0] = [0; 4],
@@ -75,51 +55,21 @@ fn direction(cur: &MbSide, nb: Option<&MbSide>, vertical: bool) -> [[u8; 4]; 4] 
     out
 }
 
-/// Bit i: q block i and its p block use different reference pictures or vectors 4 or
-/// more quarter samples apart (one list on both sides). Blocks in `coded` are not read.
-fn one_list(cur: &MbSide, nb: Option<&MbSide>, vertical: bool, coded: u16) -> u16 {
-    let key = |s: &MbSide, m: BlockMotion| -> (u32, i32, i32) {
-        let r = usize::try_from(m.ref_idx).expect("inter blocks have a reference");
-        (s.refs[r], i32::from(m.mv.x), i32::from(m.mv.y))
-    };
-    let mut moved = 0u16;
-    for i in 0..16 {
-        let (outside, j) = p_block(vertical, i);
-        if coded >> i & 1 == 1 {
-            continue;
+/// The segments of edges 0 and 2 whose two sides' motion gives bS 1 (`differs`), as if no
+/// block were coded. Edge 0 is left out where the neighbour is intra or absent.
+fn moved(cur: &MbSide, nb: Option<&MbSide>, vertical: bool) -> u16 {
+    // The quadrant in half `h` along the edge, before or after the middle.
+    let quadrant = |h: usize, after: usize| if vertical { 2 * h + after } else { 2 * after + h };
+    let mut moved = 0;
+    for h in 0..2 {
+        let (before, after) = (quadrant(h, 0), quadrant(h, 1));
+        if differs(cur, before, cur, after) {
+            moved |= 0x0300 << (2 * h);
         }
-        let p = match (outside, nb) {
-            (true, Some(n)) if !n.mb.intra => key(n, n.mb.motion[j]),
-            (true, _) => continue,
-            (false, _) => key(cur, cur.mb.motion[j]),
-        };
-        let q = key(cur, cur.mb.motion[i]);
-        let far = (p.1 - q.1).abs() >= 4 || (p.2 - q.2).abs() >= 4;
-        moved |= u16::from(p.0 != q.0 || far) << i;
-    }
-    moved
-}
-
-/// `one_list` where a side predicts from two lists: each block pair by `strength::bs`.
-fn two_lists(cur: &MbSide, nb: Option<&MbSide>, vertical: bool, coded: u16) -> u16 {
-    fn side<'a>(s: &MbSide<'a>, i: usize) -> Side<'a> {
-        Side {
-            mb: s.mb,
-            blk: (i % 4, i / 4),
-            refs: s.refs,
-            refs1: s.refs1,
-        }
-    }
-    let mut moved = 0u16;
-    for i in 0..16 {
-        let (outside, j) = p_block(vertical, i);
-        let p = match (outside, nb) {
-            (true, Some(n)) if !n.mb.intra => side(n, j),
-            (true, _) => continue,
-            (false, _) => side(cur, j),
-        };
-        if coded >> i & 1 == 0 {
-            moved |= u16::from(strength::bs(&p, &side(cur, i), false) == 1) << i;
+        if let Some(n) = nb.filter(|n| !n.mb.intra)
+            && differs(n, after, cur, before)
+        {
+            moved |= 0x0003 << (2 * h);
         }
     }
     moved

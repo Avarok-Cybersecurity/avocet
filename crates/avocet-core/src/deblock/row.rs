@@ -1,10 +1,10 @@
 //! The deblocking driver (8.7): macroblocks in address order; per macroblock and component,
 //! vertical edges left to right, then horizontal edges top to bottom, filtering in place.
 
-use super::batch::{self, MbSide};
+use super::batch;
 pub use super::control::SliceFilter;
 use super::filter::Thresholds;
-use super::strength::EdgeMb;
+use super::strength::{EdgeMb, MbSide};
 use crate::analysis::MbRecord;
 use crate::frame::Picture;
 use crate::kernels::Kernels;
