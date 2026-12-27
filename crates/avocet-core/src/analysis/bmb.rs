@@ -60,14 +60,15 @@ pub fn analyse_b_mb(
     let (x0, y0) = ((16 * ctx.mb_x) as isize, (16 * ctx.mb_y) as isize);
     let lists = [bp.l0.refs, bp.l1.refs];
     let direct = spatial(mnb, &bp.col[ctx.addr]);
-    let direct_luma = bpred::luma(lists, x0, y0, &direct, &ap.kernels);
+    // The direct prediction stands in `out.recon` until another mode wins.
+    bpred::luma(lists, x0, y0, &direct, &mut out.recon.y, &ap.kernels);
     let skip_bound = 16 * dc_threshold(qp, DeadZone::Inter);
     let skip = LumaMode::BDirect {
         skip: uniform(&direct),
         motion: direct,
     };
-    if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &direct_luma, 16, 16) < skip_bound {
-        out.recon = bpred::pixels(lists, x0, y0, &direct, direct_luma, &ap.kernels);
+    if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &out.recon.y, 16, 16) < skip_bound {
+        bpred::chroma(lists, x0, y0, &direct, &mut out.recon, &ap.kernels);
         if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
             return head(skip, qp, LevelMap::default(), false, out);
         }
@@ -103,15 +104,14 @@ pub fn analyse_b_mb(
         },
         BiMotion { l0: m0, l1: m1 },
     );
-    // The searches' costs are the distortion plus the vector's bits already; Bi averages their luma.
-    let luma0 = bpred::luma_of(lists, 0, x0, y0, &[only0; 4], &ap.kernels);
-    let luma1 = bpred::luma_of(lists, 1, x0, y0, &[only1; 4], &ap.kernels);
-    let bi_luma = bpred::average(&luma0, &luma1, &ap.kernels);
+    // The searches' costs are the distortion plus the vector's bits already; Bi averages their predictions.
+    let mut bi_luma = [0u8; 256];
+    bpred::luma(lists, x0, y0, &[both; 4], &mut bi_luma, &ap.kernels);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
         (
             None,
-            ap.kernels.distortion_n(ap.metric, &src.y, &direct_luma, 16) + lam * DIRECT_BITS,
+            ap.kernels.distortion_n(ap.metric, &src.y, &out.recon.y, 16) + lam * DIRECT_BITS,
         ),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
@@ -136,13 +136,13 @@ pub fn analyse_b_mb(
             return analyse_mb_with(&nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
-    let luma = match best.0 {
-        None => direct_luma,
-        Some(m) if m == only0 => luma0,
-        Some(m) if m == only1 => luma1,
-        Some(_) => bi_luma,
-    };
-    out.recon = bpred::pixels(lists, x0, y0, &best.0.map_or(direct, |m| [m; 4]), luma, &ap.kernels);
+    let motion = best.0.map_or(direct, |m| [m; 4]);
+    match best.0 {
+        None => {}
+        Some(m) if m == both => out.recon.y = bi_luma,
+        Some(_) => bpred::luma(lists, x0, y0, &motion, &mut out.recon.y, &ap.kernels),
+    }
+    bpred::chroma(lists, x0, y0, &motion, &mut out.recon, &ap.kernels);
     let mode = match best.0 {
         None => LumaMode::BDirect {
             skip: false,
