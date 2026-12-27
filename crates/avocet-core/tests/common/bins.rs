@@ -4,7 +4,8 @@
 use avocet_core::analysis::window::{CtxEntry, EntryKind, flag};
 use avocet_core::analysis::{LumaMode, MbHead, Window};
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
-use avocet_core::entropy::{MbSummary, NbKind, NbMb, SliceKind, SyntaxCtx};
+use avocet_core::entropy::cabac::residual;
+use avocet_core::entropy::{Block, BlockCat, MbSummary, NbKind, NbMb, SliceKind, SyntaxCtx};
 use avocet_core::intra::modes::ModeNb;
 
 #[derive(Debug, Default)]
@@ -116,4 +117,16 @@ fn syntax_ctx_with(a: CtxEntry, b: CtxEntry, counts: &Counts) -> SyntaxCtx<'stat
     };
     let win = Window { a, b, c: b, d: a };
     SyntaxCtx::from_window(SliceKind::I, &win, head, &sum)
+}
+
+/// residual_block_cabac() (7.3.5.3.3) of `b` as the slice writer codes it: coded_block_flag
+/// (ctxIdxInc `inc`) except for an 8x8 block, then the block if it has a non-zero level.
+pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, inc: u16, b: Block) {
+    let coded = b.sig != 0;
+    if cat != BlockCat::Luma8x8 {
+        residual::coded_block_flag(out, cat, inc, coded);
+    }
+    if coded {
+        residual::coded_block(out, cat, b);
+    }
 }

@@ -1,16 +1,15 @@
 //! macroblock_layer() for I, P and B macroblocks (7.3.5, 7.3.5.1, 7.3.5.2, 7.3.5.3) with the
-//! skip signalling of slice_data() (7.3.4), written once for every entropy coder. An 8x8
-//! block goes to the writer as its 64 levels (`Levels::luma`); CABAC codes them as
-//! one block, CAVLC as the four interleaved lists of 7.3.5.3.1.
+//! skip signalling of slice_data() (7.3.4), written once for every entropy coder; the slice coder
+//! hands skipped macroblocks to them itself.
 
 use super::ctx::SyntaxCtx;
+use super::mb_residual::MbResidual;
 use super::summary::MbSummary;
-use super::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
+use super::writer::{EntropyWriter, IntraPredSyntax, MbType, SliceKind};
 use crate::analysis::MbState;
 use crate::analysis::decision::{BPred, InterPred, LumaMode, MbHead};
 use crate::inter::Partition;
 use crate::intra::modes::{block_neighbour_modes, block8_neighbour_modes, mode_syntax, predicted_mode};
-use crate::transform::scan::{ORDER4, ORDER8, interleave};
 
 pub fn intra_pred_syntax(d: &MbHead, ctx: &SyntaxCtx) -> IntraPredSyntax {
     let (left, top) = (ctx.left_modes(), ctx.top_modes());
@@ -67,10 +66,7 @@ pub struct MbLayerCfg {
     pub transform_8x8_mode: bool,
 }
 
-/// ChromaDCLevel's levels are stored in coding order.
-static ORDER_DC: [u8; 4] = [0, 1, 2, 3];
-
-/// Writes one macroblock from its state. `qp_delta` is QPY minus QPY,PRED (7.4.5); the
+/// Writes one macroblock that is not skipped from its state. `qp_delta` is QPY minus QPY,PRED (7.4.5); the
 /// caller keeps QPY,PRED, and a macroblock that codes no mb_qp_delta must have `qp_delta` 0.
 /// `sum` is `MbSummary::of(&mb.head)`.
 pub fn write<W: EntropyWriter>(
@@ -82,19 +78,13 @@ pub fn write<W: EntropyWriter>(
     qp_delta: i8,
     last_in_slice: bool,
 ) {
-    let (d, l) = (&mb.head, &mb.levels);
+    let d = &mb.head;
     assert!(
         cfg.transform_8x8_mode || !d.transform_8x8(),
         "the 8x8 transform needs transform_8x8_mode_flag"
     );
     if ctx.slice != SliceKind::I {
-        let skipped = d.is_skip();
-        w.skip(ctx, skipped);
-        if skipped {
-            assert!(qp_delta == 0, "a skipped macroblock keeps QPY,PRED");
-            w.end_mb(last_in_slice);
-            return;
-        }
+        w.skip(ctx, false);
     }
     let (cbp_l, cbp_c) = (sum.cbp_luma, sum.cbp_chroma);
     let i16 = match d.luma_mode {
@@ -151,57 +141,6 @@ pub fn write<W: EntropyWriter>(
     } else {
         assert!(qp_delta == 0, "a macroblock without mb_qp_delta keeps QPY,PRED");
     }
-    let map = &d.map;
-    let whole = |levels, sig: u16| Block {
-        levels,
-        order: &ORDER4,
-        sig: u64::from(sig),
-    };
-    // Lists whose block has a separate DC start at scan index 1.
-    let ac = |levels, sig: u16| Block {
-        levels,
-        order: &ORDER4[1..],
-        sig: u64::from(sig >> 1),
-    };
-    if i16 {
-        w.residual(ctx, BlockCat::LumaDc, 0, whole(&l.luma_dc, map.luma_dc));
-    }
-    for b8 in (0..4).filter(|b8| cbp_l >> b8 & 1 != 0) {
-        let blocks = 4 * b8..4 * b8 + 4;
-        if d.transform_8x8() {
-            let block = Block {
-                levels: l.luma[blocks.clone()].as_flattened(),
-                order: &ORDER8,
-                sig: interleave(core::array::from_fn(|k| map.luma[4 * b8 + k])),
-            };
-            w.residual(ctx, BlockCat::Luma8x8, b8 as u8, block);
-            continue;
-        }
-        for blk in blocks {
-            let (levels, sig) = (&l.luma[blk], map.luma[blk]);
-            if i16 {
-                w.residual(ctx, BlockCat::LumaAc, blk as u8, ac(levels, sig));
-            } else {
-                w.residual(ctx, BlockCat::Luma4x4, blk as u8, whole(levels, sig));
-            }
-        }
-    }
-    if cbp_c != 0 {
-        for comp in 0..2u8 {
-            let c = usize::from(comp);
-            let block = Block {
-                levels: &l.chroma_dc[c],
-                order: &ORDER_DC,
-                sig: u64::from(map.chroma_dc[c]),
-            };
-            w.residual(ctx, BlockCat::ChromaDc { comp }, 0, block);
-        }
-    }
-    if cbp_c == 2 {
-        for b in 0..8u8 {
-            let (levels, sig) = (&l.chroma[usize::from(b)], map.chroma[usize::from(b)]);
-            w.residual(ctx, BlockCat::ChromaAc { comp: b / 4 }, b % 4, ac(levels, sig));
-        }
-    }
+    w.residual(ctx, &MbResidual { mb, sum });
     w.end_mb(last_in_slice);
 }

@@ -1,13 +1,16 @@
 //! The CABAC implementation of `EntropyWriter`: slice_data() with entropy_coding_mode_flag
 //! 1 (7.3.4) for the macroblocks `mb_layer` hands it.
 
-use super::coder::Coder;
+use super::coded::CodedFlags;
+use super::coder::{Bins, Coder};
 use super::contexts::InitSet;
-use super::{ctxinc, elements, inter, residual};
+use super::{elements, inter, residual};
+use crate::analysis::window::{CtxEntry, flag};
 use crate::bitstream::BitWriter;
 use crate::entropy::ctx::SyntaxCtx;
+use crate::entropy::mb_residual::MbResidual;
 use crate::entropy::nb::{NbKind, NbMb, PartNb};
-use crate::entropy::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
+use crate::entropy::writer::{BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
 use crate::inter::{Mv, Partition};
 use alloc::vec::Vec;
 
@@ -43,6 +46,17 @@ impl Cabac {
         self.coder.bins()
     }
 
+    /// A whole P_Skip or B_Skip macroblock of a slice of kind `slice` beside macroblocks A and
+    /// B: mb_skip_flag and end_of_slice_flag. It codes no mb_qp_delta, so the next one's
+    /// context sees prevMbAddr as skipped (9.3.3.1.1.5).
+    pub(crate) fn skip_mb(&mut self, slice: SliceKind, a: &CtxEntry, b: &CtxEntry, last_in_slice: bool) {
+        self.coder.code(|out| {
+            skip_flag(out, slice, a, b, true);
+            elements::end_of_slice_flag(out, last_in_slice);
+        });
+        self.prev_qp_delta_nonzero = false;
+    }
+
     /// Partitions A and B of partition `part` of the current macroblock (6.4.11.7) as list
     /// `list` sees them.
     fn part_neighbours(&self, ctx: &SyntaxCtx, list: u8, part: u8) -> (PartNb, PartNb) {
@@ -60,24 +74,30 @@ fn b_inc0(ctx: &SyntaxCtx) -> u16 {
 }
 
 /// Macroblock A or B as mb_skip_flag's ctxIdxInc reads it: available, and skipped or not.
-fn mb_nb(n: Option<NbMb>) -> PartNb {
-    match n {
-        None => PartNb::Unavailable,
-        Some(n) if n.kind == NbKind::Skip => PartNb::Skip,
-        Some(_) => PartNb::Intra,
+fn mb_nb(e: &CtxEntry) -> PartNb {
+    if !e.available() {
+        PartNb::Unavailable
+    } else if e.flags & flag::SKIP != 0 {
+        PartNb::Skip
+    } else {
+        PartNb::Intra
     }
+}
+
+/// mb_skip_flag in a slice of kind `slice` beside macroblocks A and B.
+fn skip_flag(out: &mut Bins, slice: SliceKind, a: &CtxEntry, b: &CtxEntry, skipped: bool) {
+    let offset = match slice {
+        SliceKind::B { .. } => inter::MB_SKIP_B,
+        SliceKind::I | SliceKind::P { .. } => inter::MB_SKIP_P,
+    };
+    inter::mb_skip_flag(out, offset, skipped, mb_nb(a), mb_nb(b));
 }
 
 impl EntropyWriter for Cabac {
     /// mb_skip_flag. A skipped macroblock codes no mb_qp_delta, so the next one's context
     /// sees prevMbAddr as P_Skip (9.3.3.1.1.5): `qp_delta_nonzero` stays false for `end_mb`.
     fn skip(&mut self, ctx: &SyntaxCtx, skipped: bool) {
-        let offset = match ctx.slice {
-            SliceKind::B { .. } => inter::MB_SKIP_B,
-            SliceKind::I | SliceKind::P { .. } => inter::MB_SKIP_P,
-        };
-        let (a, b) = (mb_nb(ctx.mb_a()), mb_nb(ctx.mb_b()));
-        self.coder.code(|out| inter::mb_skip_flag(out, offset, skipped, a, b));
+        self.coder.code(|out| skip_flag(out, ctx.slice, ctx.a, ctx.b, skipped));
     }
 
     fn mb_type(&mut self, ctx: &SyntaxCtx, t: MbType) {
@@ -131,12 +151,19 @@ impl EntropyWriter for Cabac {
         self.qp_delta_nonzero = delta != 0;
     }
 
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block) {
-        let inc = match cat {
-            BlockCat::Luma8x8 => 0,
-            _ => ctxinc::coded_block_flag(ctx, cat, blk),
-        };
-        self.coder.code(|out| residual::residual_block(out, cat, inc, block));
+    fn residual(&mut self, ctx: &SyntaxCtx, blocks: &MbResidual) {
+        let flags = CodedFlags::of(ctx);
+        self.coder.code(|out| {
+            blocks.for_each(|cat, blk, block| {
+                let coded = block.sig != 0;
+                if cat != BlockCat::Luma8x8 {
+                    residual::coded_block_flag(out, cat, flags.inc(cat, blk), coded);
+                }
+                if coded {
+                    out.coded_block(cat, block);
+                }
+            })
+        });
     }
 
     fn end_mb(&mut self, last_in_slice: bool) {

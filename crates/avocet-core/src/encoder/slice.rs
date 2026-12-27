@@ -102,13 +102,16 @@ impl SliceCoder {
         (self.qp_pred, self.next) = (mb.head.qp, self.next + 1);
         debug_assert_eq!(self.mbs.span.first_mb + self.next, ctx.addr + 1, "in address order");
         let last = self.next == self.mbs.span.mb_count;
-        match &mut self.w {
-            // A skip in CAVLC is one more in mb_skip_run and reads no neighbour; its entries'
-            // residual fields are zero already.
-            Coder::Cavlc(w) if mb.head.is_skip() => {
-                w.count_skip();
-                MbEntries::of(&mb.head)
+        if mb.head.is_skip() {
+            assert!(delta == 0, "a skipped macroblock keeps QPY,PRED");
+            match &mut self.w {
+                Coder::Cavlc(w) => w.count_skip(),
+                Coder::Cabac(w) => w.skip_mb(self.mbs.kind, win.a, win.b, last),
             }
+            // Its residual fields are zero already.
+            return MbEntries::of(&mb.head);
+        }
+        match &mut self.w {
             Coder::Cavlc(w) => macroblock(w, &self.mbs, win, mb, delta, last),
             Coder::Cabac(w) => macroblock(w, &self.mbs, win, mb, delta, last),
         }

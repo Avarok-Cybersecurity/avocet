@@ -2,6 +2,7 @@
 //! (9.3.3.1), the arithmetic encoding engine (9.3.4) and the `EntropyWriter` built on them.
 
 pub mod binarize;
+pub mod coded;
 pub mod coder;
 pub mod contexts;
 pub mod ctxinc;

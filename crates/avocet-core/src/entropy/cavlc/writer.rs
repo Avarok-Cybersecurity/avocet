@@ -4,6 +4,7 @@
 use super::{cbp, coeff_token, levels, runs, zeros};
 use crate::bitstream::BitWriter;
 use crate::entropy::ctx::{SyntaxCtx, combine};
+use crate::entropy::mb_residual::MbResidual;
 use crate::entropy::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, MbType, SliceKind};
 use crate::inter::Mv;
 use crate::transform::scan::{ORDER8X4, deinterleave};
@@ -78,6 +79,34 @@ impl Cavlc {
     pub(crate) fn count_skip(&mut self) {
         self.skip_run += 1;
     }
+
+    /// `block` has `cat.max_num_coeff()` levels; the 64 of an 8x8 block are coded as its four
+    /// interleaved lists.
+    fn block(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block) {
+        debug_assert_eq!(
+            block.order.len(),
+            cat.max_num_coeff(),
+            "residual block length for {cat:?}"
+        );
+        let nc = match cat {
+            BlockCat::LumaDc => luma_nc(ctx, 0),
+            BlockCat::LumaAc | BlockCat::Luma4x4 => luma_nc(ctx, usize::from(blk)),
+            BlockCat::ChromaDc { .. } => -1,
+            BlockCat::ChromaAc { comp } => chroma_nc(ctx, usize::from(comp), usize::from(blk)),
+            BlockCat::Luma8x8 => {
+                for (k, sig) in deinterleave(block.sig).into_iter().enumerate() {
+                    let list = Block {
+                        order: &ORDER8X4[k],
+                        sig: u64::from(sig),
+                        ..block
+                    };
+                    self.block(ctx, BlockCat::Luma4x4, 4 * blk + k as u8, list);
+                }
+                return;
+            }
+        };
+        residual_block(&mut self.bits, nc, block);
+    }
 }
 
 impl EntropyWriter for Cavlc {
@@ -143,30 +172,8 @@ impl EntropyWriter for Cavlc {
         self.bits.se(i32::from(delta));
     }
 
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block) {
-        debug_assert_eq!(
-            block.order.len(),
-            cat.max_num_coeff(),
-            "residual block length for {cat:?}"
-        );
-        let nc = match cat {
-            BlockCat::LumaDc => luma_nc(ctx, 0),
-            BlockCat::LumaAc | BlockCat::Luma4x4 => luma_nc(ctx, usize::from(blk)),
-            BlockCat::ChromaDc { .. } => -1,
-            BlockCat::ChromaAc { comp } => chroma_nc(ctx, usize::from(comp), usize::from(blk)),
-            BlockCat::Luma8x8 => {
-                for (k, sig) in deinterleave(block.sig).into_iter().enumerate() {
-                    let list = Block {
-                        order: &ORDER8X4[k],
-                        sig: u64::from(sig),
-                        ..block
-                    };
-                    self.residual(ctx, BlockCat::Luma4x4, 4 * blk + k as u8, list);
-                }
-                return;
-            }
-        };
-        residual_block(&mut self.bits, nc, block);
+    fn residual(&mut self, ctx: &SyntaxCtx, blocks: &MbResidual) {
+        blocks.for_each(|cat, blk, block| self.block(ctx, cat, blk, block));
     }
 
     fn end_mb(&mut self, _last_in_slice: bool) {}

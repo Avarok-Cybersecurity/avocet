@@ -29,7 +29,7 @@ pub struct SyntaxCtx<'a> {
 }
 
 /// Where `SyntaxCtx::luma` has the blocks A and B of each luma block (6.4.11.4).
-static LUMA_NB: [[u8; 2]; 16] = {
+pub static LUMA_NB: [[u8; 2]; 16] = {
     let mut out = [[0; 2]; 16];
     let mut blk = 0;
     while blk < 16 {
@@ -45,7 +45,7 @@ static LUMA_NB: [[u8; 2]; 16] = {
 };
 
 /// Where `SyntaxCtx::chroma` has the blocks A and B of each chroma block (6.4.11.5).
-static CHROMA_NB: [[u8; 2]; 8] = {
+pub static CHROMA_NB: [[u8; 2]; 8] = {
     let mut out = [[0; 2]; 8];
     let mut i = 0;
     while i < 8 {
@@ -116,6 +116,13 @@ impl<'a> SyntaxCtx<'a> {
             PartNb::of_entry(self.b, list, bx / 2)
         };
         (a, b)
+    }
+
+    /// TotalCoeff of the current macroblock's own blocks: luma by luma4x4BlkIdx, then Cb's and Cr's.
+    #[inline(always)]
+    pub fn own_counts(&self) -> ([u8; 16], [u8; 8]) {
+        let (luma, chroma) = (self.luma.first_chunk(), self.chroma.first_chunk());
+        (*luma.expect("24 counts"), *chroma.expect("16 counts"))
     }
 
     /// TotalCoeff of the luma blocks A and B of block `blk` (6.4.11.4), with the

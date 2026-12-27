@@ -4,7 +4,9 @@ use super::binarize::{BinCtx, BinSink};
 use super::contexts::{Contexts, InitSet};
 use super::engine::{Engine, Hot};
 use super::output::Output;
+use super::residual;
 use crate::bitstream::BitWriter;
+use crate::entropy::writer::{Block, BlockCat};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -56,6 +58,23 @@ pub struct Bins<'a> {
     hot: Hot,
     out: &'a mut Output,
     ctxs: &'a mut Contexts,
+}
+
+impl Bins<'_> {
+    /// Codes the bins of a block with a non-zero level out of line. The engine's state goes
+    /// there and back by value, so that around the call, where most blocks have only a
+    /// coded_block_flag, it stays in registers.
+    #[inline(always)]
+    pub fn coded_block(&mut self, cat: BlockCat, block: Block) {
+        self.hot = coded_block(self.hot, self.out, self.ctxs, cat, block);
+    }
+}
+
+#[inline(never)]
+fn coded_block(hot: Hot, out: &mut Output, ctxs: &mut Contexts, cat: BlockCat, block: Block) -> Hot {
+    let mut bins = Bins { hot, out, ctxs };
+    residual::coded_block(&mut bins, cat, block);
+    bins.hot
 }
 
 impl BinSink for Bins<'_> {

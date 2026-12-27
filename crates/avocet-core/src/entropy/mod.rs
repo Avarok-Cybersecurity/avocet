@@ -5,6 +5,7 @@ pub mod cabac;
 pub mod cavlc;
 pub mod ctx;
 pub mod mb_layer;
+pub mod mb_residual;
 pub mod nb;
 pub mod summary;
 pub mod writer;

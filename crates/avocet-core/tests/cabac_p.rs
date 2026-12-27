@@ -10,6 +10,7 @@ use avocet_core::inter::weight::PredWeights;
 use avocet_core::analysis::{InterPred, LumaMode, MbCtx, MbHead};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::encoder::CoreEncoder;
+use avocet_core::entropy::cabac::coded::CodedFlags;
 use avocet_core::entropy::cabac::ctxinc;
 use avocet_core::entropy::{BlockCat, MbSummary, NbKind, PartNb, SliceKind, SyntaxCtx};
 use avocet_core::inter::{Mv, Partition};
@@ -98,15 +99,15 @@ fn cabac_init_idc_in_p_slice_headers_only() {
 #[test]
 fn coded_block_flag_unavailable_neighbour_counts_by_current_mb() {
     let mut ctx = syntax_ctx(None, None);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 0), 3, "intra: 1 + 2");
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 0), 3, "intra: 1 + 2");
     ctx.slice = SliceKind::P { num_ref_idx_active: 1 };
     ctx.inter = true;
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 0), 0, "inter: 0 + 0");
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaDc { comp: 1 }, 0), 0);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaAc { comp: 0 }, 3), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 0), 0, "inter: 0 + 0");
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaDc { comp: 1 }, 0), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaAc { comp: 0 }, 3), 0);
     // Block 5 has A inside the macroblock (block 4, count 0) and B unavailable.
     ctx.inter = false;
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 5), 2);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 5), 2);
 }
 
 #[test]

@@ -7,11 +7,11 @@ mod common;
 
 use avocet_core::bitstream::BitWriter;
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
-use avocet_core::entropy::cabac::residual::residual_block;
+use avocet_core::entropy::cabac::coded::CodedFlags;
 use avocet_core::entropy::cabac::tables::SIG_LAST_8X8;
 use avocet_core::entropy::cabac::{Coder, Contexts, InitSet, ctxinc, elements};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, NbKind};
-use common::bins::{ctx_bins, nb, record, syntax_ctx};
+use common::bins::{ctx_bins, nb, record, residual_block, syntax_ctx};
 use common::cabac_decoder::CabacDecoder;
 use common::state::with_block;
 use proptest::prelude::*;
@@ -68,14 +68,14 @@ fn coded_block_flag_beside_an_8x8_macroblock_reads_its_cbp() {
     b.transform_8x8 = true;
     let ctx = syntax_ctx(Some(a), Some(b));
     // Block 0: A is block 5 of A (8x8 block 1, coded); B is block 10 of B (8x8 block 2, not).
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 0), 1);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 0), 1);
     // Block 4 (x 8, y 0): A is inside; B is block 14 of B (8x8 block 3, not coded).
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 4), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 4), 0);
     // Block 8 (x 0, y 8): A is block 13 of A (8x8 block 3, not coded); B is inside.
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 8), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 8), 0);
     a.cbp_luma = 0b1000;
     let ctx = syntax_ctx(Some(a), Some(b));
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 8), 1);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 8), 1);
 }
 
 #[test]

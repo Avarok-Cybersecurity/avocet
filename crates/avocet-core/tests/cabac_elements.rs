@@ -3,8 +3,9 @@
 
 mod common;
 
+use avocet_core::entropy::cabac::coded::CodedFlags;
 use avocet_core::entropy::cabac::inter::PartNb;
-use avocet_core::entropy::cabac::{ctxinc, elements, inter};
+use avocet_core::entropy::cabac::{elements, inter};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, MbType, NbKind};
 use common::bins::{B, Counts, T, ctx_bins, nb, record, syntax_ctx, syntax_ctx_counting};
 
@@ -107,29 +108,29 @@ fn coded_block_flag_neighbours() {
     i16.chroma_dc_coded = [true, false];
     let ctx = syntax_ctx(None, Some(i16));
     assert_eq!(
-        ctxinc::coded_block_flag(&ctx, BlockCat::LumaDc, 0),
+        CodedFlags::of(&ctx).inc(BlockCat::LumaDc, 0),
         1 + 2,
         "unavailable A counts 1"
     );
     let ctx = syntax_ctx(Some(nb(NbKind::I4x4, 15, 0, 0)), Some(i16));
     assert_eq!(
-        ctxinc::coded_block_flag(&ctx, BlockCat::LumaDc, 0),
+        CodedFlags::of(&ctx).inc(BlockCat::LumaDc, 0),
         2,
         "an I_NxN A has no DC block"
     );
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaDc { comp: 0 }, 0), 2);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaDc { comp: 1 }, 0), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaDc { comp: 0 }, 0), 2);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaDc { comp: 1 }, 0), 0);
     let mut counts = Counts::default();
     counts.cur_luma[4] = 2; // block 5's A, inside the macroblock
     counts.luma_top = [0, 0, 0, 1]; // block 5's B, in macroblock B
     counts.cur_chroma[1] = [0, 3, 1, 0];
     let ctx = syntax_ctx_counting(i16, i16, &counts);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::Luma4x4, 5), 3);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::LumaAc, 4), 0);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaAc { comp: 1 }, 3), 1 + 2);
-    assert_eq!(ctxinc::coded_block_flag(&ctx, BlockCat::ChromaAc { comp: 0 }, 3), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::Luma4x4, 5), 3);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::LumaAc, 4), 0);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaAc { comp: 1 }, 3), 1 + 2);
+    assert_eq!(CodedFlags::of(&ctx).inc(BlockCat::ChromaAc { comp: 0 }, 3), 0);
     let edge = syntax_ctx(None, None);
-    assert_eq!(ctxinc::coded_block_flag(&edge, BlockCat::ChromaAc { comp: 0 }, 0), 3);
+    assert_eq!(CodedFlags::of(&edge).inc(BlockCat::ChromaAc { comp: 0 }, 0), 3);
 }
 
 #[test]

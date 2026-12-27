@@ -17,16 +17,23 @@ pub const SIGNIFICANT_COEFF_FLAG_8X8: u16 = 402;
 pub const LAST_SIGNIFICANT_COEFF_FLAG_8X8: u16 = 417;
 pub const COEFF_ABS_LEVEL_MINUS1_8X8: u16 = 426;
 
-/// Codes one block, visiting its set `sig` bits; `cbf_inc` is the ctxIdxInc of its
-/// coded_block_flag (9.3.3.1.1.9), unused for an 8x8 block, which is coded only when its cbp
-/// bit is set and so must hold a non-zero level.
+/// coded_block_flag of a block other than an 8x8 one (which has none in 4:2:0), its ctxIdxInc
+/// `inc` (9.3.3.1.1.9).
 #[inline(always)]
-pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, b: Block) {
+pub fn coded_block_flag(out: &mut impl BinSink, cat: BlockCat, inc: u16, coded: bool) {
+    let [cbf, ..] = BLOCK_CAT_OFFSET[ctxinc::ctx_block_cat(cat)];
+    out.bin(BinCtx::Ctx(CODED_BLOCK_FLAG + cbf + inc), coded);
+}
+
+/// Codes a block that has a non-zero level after its coded_block_flag, visiting its set `sig`
+/// bits.
+#[inline(always)]
+pub fn coded_block(out: &mut impl BinSink, cat: BlockCat, b: Block) {
     assert_eq!(b.order.len(), cat.max_num_coeff(), "residual block length for {cat:?}");
+    assert!(b.sig != 0, "only a block with a non-zero level is coded");
     let c = ctxinc::ctx_block_cat(cat);
-    let [cbf, sig, last, abs] = BLOCK_CAT_OFFSET[c];
+    let [_, sig, last, abs] = BLOCK_CAT_OFFSET[c];
     if c == 5 {
-        assert!(b.sig != 0, "an 8x8 block is coded only with a non-zero level");
         significance_map(out, &b, |i| {
             let (sig, last) = SIG_LAST_8X8[i];
             (
@@ -37,17 +44,14 @@ pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, b: Bl
         levels(out, &b, COEFF_ABS_LEVEL_MINUS1_8X8);
         return;
     }
-    out.bin(BinCtx::Ctx(CODED_BLOCK_FLAG + cbf + cbf_inc), b.sig != 0);
-    if b.sig != 0 {
-        significance_map(out, &b, |i| {
-            let inc = ctxinc::significance(i);
-            (
-                SIGNIFICANT_COEFF_FLAG + sig + inc,
-                LAST_SIGNIFICANT_COEFF_FLAG + last + inc,
-            )
-        });
-        levels(out, &b, COEFF_ABS_LEVEL_MINUS1 + abs);
-    }
+    significance_map(out, &b, |i| {
+        let inc = ctxinc::significance(i);
+        (
+            SIGNIFICANT_COEFF_FLAG + sig + inc,
+            LAST_SIGNIFICANT_COEFF_FLAG + last + inc,
+        )
+    });
+    levels(out, &b, COEFF_ABS_LEVEL_MINUS1 + abs);
 }
 
 /// significant_coeff_flag and last_significant_coeff_flag, their ctxIdx at a levelListIdx

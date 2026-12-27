@@ -2,6 +2,7 @@
 //! CABAC code in the context of ctx.rs.
 
 use super::ctx::SyntaxCtx;
+use super::mb_residual::MbResidual;
 use crate::inter::{Mv, Partition};
 use alloc::vec::Vec;
 
@@ -159,9 +160,9 @@ pub trait EntropyWriter {
     fn intra_pred(&mut self, ctx: &SyntaxCtx, modes: &IntraPredSyntax);
     fn cbp(&mut self, ctx: &SyntaxCtx, luma: u8, chroma: u8);
     fn qp_delta(&mut self, ctx: &SyntaxCtx, delta: i8);
-    /// `block` has `cat.max_num_coeff()` levels. An 8x8 block comes as one
-    /// `BlockCat::Luma8x8` of 64 levels, which CAVLC codes as its four interleaved lists.
-    fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block);
+    /// residual() of the macroblock. CABAC codes an 8x8 block as one, CAVLC as its four
+    /// interleaved lists (7.3.5.3.1).
+    fn residual(&mut self, ctx: &SyntaxCtx, blocks: &MbResidual);
     fn end_mb(&mut self, last_in_slice: bool);
     /// The slice RBSP: slice header and data, with trailing bits.
     fn finish(self) -> Vec<u8>;

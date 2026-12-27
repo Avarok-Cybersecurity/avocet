@@ -2,11 +2,9 @@
 //! and from the position in a residual block (9.3.3.1.3). The derivations only P slices
 //! use (skip, motion) live in `inter.rs`.
 
-use crate::analysis::window::{COUNT_UNAVAILABLE, CtxEntry, flag};
 use crate::entropy::ctx::SyntaxCtx;
 use crate::entropy::nb::{NbKind, NbMb};
 use crate::entropy::writer::BlockCat;
-use crate::intra::modes::block_origin;
 
 fn cond(n: Option<NbMb>, f: impl Fn(&NbMb) -> bool) -> u16 {
     u16::from(n.as_ref().is_some_and(f))
@@ -51,62 +49,6 @@ pub fn cbp_luma(ctx: &SyntaxCtx, cbp_luma: u8, b8: usize) -> u16 {
 pub fn cbp_chroma(ctx: &SyntaxCtx, bin: usize) -> u16 {
     let f = |n: &NbMb| if bin == 0 { n.cbp_chroma != 0 } else { n.cbp_chroma == 2 };
     cond(ctx.mb_a(), f) + 2 * cond(ctx.mb_b(), f) + if bin == 1 { 4 } else { 0 }
-}
-
-/// coded_block_flag (9.3.3.1.1.9): an unavailable neighbour counts 1 for an intra current
-/// macroblock and 0 for an inter one; an available one counts its block's
-/// coded_block_flag, 0 when that block is not coded (skipped macroblocks code none).
-/// Block counts are zero exactly where the neighbour's coded_block_pattern leaves the block
-/// uncoded, so a count above zero is the flag; the flags of DC blocks are zero likewise
-/// (that of an Intra16x16DCLevel block also where the neighbour is not Intra_16x16).
-#[inline(always)]
-pub fn coded_block_flag(ctx: &SyntaxCtx, cat: BlockCat, blk: u8) -> u16 {
-    let unavailable = u16::from(!ctx.inter);
-    let count = |n: u8| match n {
-        COUNT_UNAVAILABLE => unavailable,
-        n => u16::from(n > 0),
-    };
-    let dc = |e: &CtxEntry, coded: u8| {
-        if e.available() {
-            u16::from(e.flags & coded != 0)
-        } else {
-            unavailable
-        }
-    };
-    let (a, b) = match cat {
-        BlockCat::LumaDc => (dc(ctx.a, flag::LUMA_DC), dc(ctx.b, flag::LUMA_DC)),
-        BlockCat::LumaAc | BlockCat::Luma4x4 => {
-            let (a, b) = ctx.luma_neighbours(usize::from(blk));
-            // Beside an 8x8 macroblock transBlockN is its 8x8 block, whose coded_block_flag
-            // is inferred 1 when its cbp bit is set (7.4.5.3.3): block counts do not apply.
-            let (xo, yo) = block_origin(usize::from(blk));
-            let eight = |e: &CtxEntry, n: u8, b8: usize| {
-                if e.flags & flag::TRANSFORM_8X8 != 0 {
-                    u16::from(e.cbp >> b8 & 1)
-                } else {
-                    count(n)
-                }
-            };
-            (
-                if xo == 0 {
-                    eight(ctx.a, a, 2 * (yo / 8) + 1)
-                } else {
-                    count(a)
-                },
-                if yo == 0 { eight(ctx.b, b, 2 + xo / 8) } else { count(b) },
-            )
-        }
-        BlockCat::ChromaDc { comp } => {
-            let coded = [flag::CB_DC, flag::CR_DC][usize::from(comp)];
-            (dc(ctx.a, coded), dc(ctx.b, coded))
-        }
-        BlockCat::ChromaAc { comp } => {
-            let (a, b) = ctx.chroma_neighbours(usize::from(comp), usize::from(blk));
-            (count(a), count(b))
-        }
-        BlockCat::Luma8x8 => unreachable!("an 8x8 block has no coded_block_flag in 4:2:0 (7.3.5.3.3)"),
-    };
-    a + 2 * b
 }
 
 /// ctxBlockCat (Table 9-42) of the 4:2:0 blocks.
