@@ -1,75 +1,92 @@
-//! The lookahead's intra cost of an 8x8 half-resolution block: the least 8x8 SATD of the
-//! block against its DC, vertical and horizontal predictions, from one Hadamard transform
-//! of the block.
+//! The lookahead's intra cost of an 8x8 half-resolution block: the least SATD of the block
+//! against its DC, vertical and horizontal predictions, from one Hadamard transform of the
+//! block.
 //!
-//! The 4x4 Hadamard H is linear, so H(src - pred) = H(src) - H(pred), and each prediction's
-//! transform has few non-zero coefficients: a flat block only W00 = 16 dc; a block whose
-//! columns are constant (vertical) only row 0, 4 H1(top); a block whose rows are constant
-//! (horizontal) only column 0, 4 H1(left), H1 being the 4-point transform. Each SATD is then
-//! the sum of |H(src)| with those few coefficients replaced, halved, which is exactly what
-//! the SATD kernels compute from the residual.
+//! SATD is a sum over 4x4 blocks of |H (src - pred) H^T|, halved. H is linear, and each
+//! prediction's transform has few coefficients that are not zero: DC only the first, 16 dc;
+//! vertical (every row the top edge) only the first row, 4 H top; horizontal only the first
+//! column, 4 H left. So each SATD is the sum of the block's own magnitudes with those few
+//! replaced, and equals the kernels' to the unit.
+//!
+//! Two 4x4 blocks side by side fill eight i16 lanes. A coefficient of samples is at most
+//! 16 * 255, and its difference from a prediction's twice that at most.
 
 const B: usize = 8;
+type Row = [i16; B];
 
-/// The 4-point Hadamard, in the order [x0+x1+x2+x3, x0+x1-x2-x3, x0-x1-x2+x3, x0-x1+x2-x3].
-/// Any fixed order serves: only sums of magnitudes are read.
+/// One butterfly stage within each group of four lanes; lane 0 of a group ends as its sum.
 #[inline(always)]
-fn h4([a, b, c, d]: [i32; 4]) -> [i32; 4] {
-    let (s0, s1, d0, d1) = (a + b, c + d, a - b, c - d);
-    [s0 + s1, s0 - s1, d0 - d1, d0 + d1]
-}
-
-/// H S H of the 4x4 block at (4 bx, 4 by) of `src`, row-major.
-#[inline(always)]
-fn transform(src: &[u8; B * B], bx: usize, by: usize) -> [[i32; 4]; 4] {
-    let rows: [[i32; 4]; 4] = core::array::from_fn(|r| {
-        let at = (4 * by + r) * B + 4 * bx;
-        h4(core::array::from_fn(|c| i32::from(src[at + c])))
-    });
-    let mut out = [[0i32; 4]; 4];
-    for c in 0..4 {
-        let col = h4([rows[0][c], rows[1][c], rows[2][c], rows[3][c]]);
-        for (r, v) in col.into_iter().enumerate() {
-            out[r][c] = v;
+fn butterfly(x: &Row, bit: usize) -> Row {
+    core::array::from_fn(|k| {
+        if k & bit == 0 {
+            x[k] + x[k ^ bit]
+        } else {
+            x[k ^ bit] - x[k]
         }
-    }
-    out
+    })
 }
 
-/// The 4-point transform of four edge samples, times 4: the non-zero row (or column) of the
-/// transform of a block predicted from them.
-fn edge4(e: &[u8]) -> [i32; 4] {
-    h4(core::array::from_fn(|i| i32::from(e[i]))).map(|v| 4 * v)
+/// The 4-point transform of each group of four lanes.
+#[inline(always)]
+fn across(x: &Row) -> Row {
+    butterfly(&butterfly(x, 1), 2)
+}
+
+/// The 4-point transform down four rows, with the order and signs of `across`.
+#[inline(always)]
+fn down(x: [Row; 4]) -> [Row; 4] {
+    let stage = |x: &[Row; 4], bit: usize| -> [Row; 4] {
+        core::array::from_fn(|r| {
+            core::array::from_fn(|k| {
+                if r & bit == 0 {
+                    x[r][k] + x[r ^ bit][k]
+                } else {
+                    x[r ^ bit][k] - x[r][k]
+                }
+            })
+        })
+    };
+    stage(&stage(&x, 1), 2)
+}
+
+#[inline(always)]
+fn magnitudes(x: &Row) -> u32 {
+    x.iter().map(|v| u32::from(v.unsigned_abs())).sum()
+}
+
+/// The first coefficients of a strip's two 4x4 blocks in row `x`, less `p`.
+#[inline(always)]
+fn firsts(x: &Row, p: i16) -> u32 {
+    u32::from((x[0] - p).unsigned_abs()) + u32::from((x[4] - p).unsigned_abs())
 }
 
 /// The least SATD of `src` against its DC prediction `dc` and, where the edges exist, its
 /// vertical (from `top`) and horizontal (from `left`) predictions.
 pub(super) fn intra_cost(src: &[u8; B * B], dc: u8, top: Option<&[u8; B]>, left: Option<&[u8; B]>) -> u32 {
-    let (mut c_dc, mut c_v, mut c_h) = (0u32, 0u32, 0u32);
-    for by in 0..2 {
-        for bx in 0..2 {
-            let t = transform(src, bx, by);
-            let all: u32 = t.iter().flatten().map(|v| v.unsigned_abs()).sum();
-            c_dc += all - t[0][0].unsigned_abs() + (t[0][0] - 16 * i32::from(dc)).unsigned_abs();
-            if let Some(top) = top {
-                let p = edge4(&top[4 * bx..]);
-                let row: u32 = t[0].iter().map(|v| v.unsigned_abs()).sum();
-                let diff: u32 = t[0].iter().zip(p).map(|(&v, q)| (v - q).unsigned_abs()).sum();
-                c_v += all - row + diff;
+    let above = top.map(|t| across(&t.map(i16::from)).map(|v| 4 * v));
+    let beside = left.map(|l| across(&l.map(i16::from)).map(|v| 4 * v));
+    let (mut c_dc, mut c_v, mut c_h) = (0, 0, 0);
+    for y in [0, 4] {
+        let w = down(core::array::from_fn(|r| {
+            across(&core::array::from_fn(|k| i16::from(src[B * (y + r) + k])))
+        }));
+        let all: u32 = w.iter().map(magnitudes).sum();
+        c_dc += all - firsts(&w[0], 0) + firsts(&w[0], 16 * i16::from(dc));
+        if let Some(p) = &above {
+            c_v += all - magnitudes(&w[0]) + magnitudes(&core::array::from_fn(|k| w[0][k] - p[k]));
+        }
+        if let Some(p) = &beside {
+            for (row, &q) in w.iter().zip(&p[y..y + 4]) {
+                c_h += firsts(row, q);
             }
-            if let Some(left) = left {
-                let p = edge4(&left[4 * by..]);
-                let col: u32 = t.iter().map(|r| r[0].unsigned_abs()).sum();
-                let diff: u32 = t.iter().zip(p).map(|(r, q)| (r[0] - q).unsigned_abs()).sum();
-                c_h += all - col + diff;
-            }
+            c_h += all - w.iter().map(|row| firsts(row, 0)).sum::<u32>();
         }
     }
     let mut best = c_dc;
-    if top.is_some() {
+    if above.is_some() {
         best = best.min(c_v);
     }
-    if left.is_some() {
+    if beside.is_some() {
         best = best.min(c_h);
     }
     best / 2
