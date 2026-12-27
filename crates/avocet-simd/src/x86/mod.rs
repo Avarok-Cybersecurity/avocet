@@ -12,6 +12,7 @@ mod dbk_io;
 mod dct8;
 mod halve;
 mod load;
+mod lowres;
 mod sse41;
 mod sse41_px;
 mod sse41_quant;
@@ -27,6 +28,7 @@ pub fn sse41_table() -> Table {
         sad8_x4: Some(sse41::sad8_x4),
         satd: Some(sse41::satd),
         satd4x4: Some(sse41::satd4x4),
+        lowres_intra: Some(lowres::intra),
         mb_sums: Some(sums::mb_sums),
         intra4x4_satd: Some(sse41::intra4x4_satd),
         sub_quant8x8: Some(sse41_px::sub_quant8x8),

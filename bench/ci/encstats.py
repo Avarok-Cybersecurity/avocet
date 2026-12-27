@@ -12,6 +12,8 @@ MB_KINDS = {"i": "intra NxN", "I": "intra 16x16", "A": "intra NxN", "P": "PCM", 
 INTRA = ("i", "I", "A", "P")
 # Its partition character: 16x16 (and intra) is a space.
 PARTS = {" ": "16x16", "+": "8x8", "-": "16x8", "|": "8x16", "?": "other"}
+# The line ffprobe prints before it reads the frames it shows.
+READING = "Processing read interval"
 
 _FRAME = re.compile(r"frame ([IPB]):(\d+)\s+Avg QP:\s*([\d.]+)\s+size:\s*(\d+)")
 _GROUP = re.compile(r"([A-Za-z0-9.]+):\s*((?:[\d.]+%\s*)+)")
@@ -65,9 +67,14 @@ def b_runs(types):
 
 def mb_maps(lines, mb_w, mb_h):
     """[(picture type, [(QP, type char, partition char)] in raster order)] from ffprobe's
-    `-debug mb_type+qp` lines. Each picture must have exactly mb_h rows of mb_w macroblocks."""
+    `-debug mb_type+qp` lines. Each picture must have exactly mb_h rows of mb_w macroblocks.
+    ffprobe decodes the first pictures once more while probing the stream, under the same decoder
+    tag, before it says it reads the interval (READING): only the lines after that are read."""
+    starts = [i for i, l in enumerate(lines) if l.startswith(READING)]
+    if not starts:
+        raise ValueError(f"no {READING!r} line in ffprobe's output")
     pics, cur, header = [], None, False
-    for line in lines:
+    for line in lines[starts[-1] + 1:]:
         body = line.split("] ", 1)[1] if "] " in line else line
         if body.startswith("New frame, type: "):
             if cur is not None:

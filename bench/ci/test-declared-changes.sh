@@ -36,13 +36,16 @@ jq -er --arg id "${path%%/*}" --arg part "$part" '.[$id][$part]' "$RUNS" | jq -r
 STUB
 chmod +x "$tmp/bin/gh"
 PATH="$tmp/bin:$PATH"
-commit() { git -C "$tmp/w" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false commit -qm "$1"; git -C "$tmp/w" rev-parse HEAD; }
+commit() { git -C "$tmp/w" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false commit --allow-empty -qm "$1"; git -C "$tmp/w" rev-parse HEAD; }
 
-# A base, and a head on it with the measured commit's codec sources and one declaration.
+# The codec sources of the measured commit merged into the base.
+merged() { git merge-tree --write-tree --no-messages "$1" "$2" | head -1 || true; }
+
+# A base, and a head on it with the measured commit merged in and one declaration.
 case_of() { # <base> <presets> <run> <measured>
   git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
   git worktree add -q --detach "$tmp/w" "$1"
-  git -C "$tmp/w" checkout -q "$4" -- crates bench/drivers
+  git -C "$tmp/w" checkout -q "$(merged "$1" "$4")" -- crates bench/drivers
   mkdir -p "$tmp/w/stream-changes"
   printf 'presets: %s\nquality-run: %s\nmeasured: %s\n' "$2" "$3" "$4" > "$tmp/w/stream-changes/control.md"
   git -C "$tmp/w" add -A crates bench/drivers stream-changes/control.md
@@ -85,4 +88,35 @@ expect "a run GitHub no longer has" "$GATED_COMMIT" "$head" "run 1 cannot be rea
 base=$(edited_base)
 head=$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")
 expect "a gate that is not the merge base's" "$base" "$head" "is not the merge base's"
+
+# The codec sources. The base has moved since the measured commit left it: pmb.rs is not the same at
+# GATED_COMMIT and at the commit where the two part.
+pmb=crates/avocet-core/src/analysis/pmb.rs presets_rs=crates/avocet-core/src/params/presets.rs
+with() { # <base> <file> <commit>: the accepted head on that base, with that file as in the commit
+  case_of "$1" ultrafast "$GATED_RUN" "$GATED_AFTER" > /dev/null
+  git -C "$tmp/w" checkout -q "$3" -- "$2"
+  commit altered
+}
+on_base() { # <file> <sed script>: GATED_COMMIT with that file edited, or made if it has none
+  git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
+  git worktree add -q --detach "$tmp/w" "$GATED_COMMIT"
+  [ -e "$tmp/w/$1" ] || echo new > "$tmp/w/$1"
+  sed "$2" "$tmp/w/$1" > "$tmp/new"
+  cp "$tmp/new" "$tmp/w/$1"
+  git -C "$tmp/w" add "$1"
+  commit moved
+}
+not="the codec sources are not the measured commit"
+expect "what the base had gained is lost" "$GATED_COMMIT" "$(with "$GATED_COMMIT" "$pmb" "$GATED_AFTER")" "$not"
+expect "part of the measured change is missing" "$GATED_COMMIT" "$(with "$GATED_COMMIT" "$presets_rs" "$GATED_COMMIT")" "$not"
+expect "a codec file that was not measured" "$GATED_COMMIT" "$(with "$GATED_COMMIT" "$presets_rs" "$OLD_AFTER")" "$not"
+base=$(on_base "$pmb" '1s,^,// moved again: ,')
+expect "the base gained a codec change since, taken in whole" "$base" "$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")" "ok: ultrafast"
+base=$(on_base "$presets_rs" 's/Preset::Superfast, CABAC, 1,/Preset::Superfast, CABAC, 2,/')
+git merge-tree --write-tree --no-messages "$base" "$GATED_AFTER" > /dev/null && { echo "FAIL: the conflict's fixture merges cleanly"; fails=1; }
+expect "a conflict resolved to the measured file" "$base" "$(with "$base" "$presets_rs" "$GATED_AFTER")" "$not"
+base=$(on_base stream-changes/other.md 's/new/presets: superfast/')
+expect "another stream change declared since" "$base" "$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")" "streams changed on the base after"
+base=$(on_base stream-changes/README.md '1s/$/ (edited)/')
+expect "only the declarations' README changed since" "$base" "$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")" "ok: ultrafast"
 exit $fails

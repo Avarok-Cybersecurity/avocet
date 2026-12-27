@@ -112,18 +112,17 @@ fn diff8(a: __m128i, b: __m128i) -> __m128i {
 
 #[target_feature(enable = "sse4.1")]
 #[inline]
-fn hsum32(v: __m128i) -> u32 {
+pub fn hsum32(v: __m128i) -> u32 {
     let v = _mm_add_epi32(v, _mm_unpackhi_epi64(v, v));
     let v = _mm_add_epi32(v, _mm_shuffle_epi32::<0b01>(v));
     _mm_cvtsi128_si32(v) as u32
 }
 
-#[target_feature(enable = "sse4.1")]
-fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
-    let (a, b) = (Block::new(a, sa, w, h), Block::new(b, sb, w, h));
-    let mut total = _mm_setzero_si128();
-    for y in (0..h).step_by(4) {
-        let acc = match w {
+/// SATD lanes of the Wx4 strip at row `y` of `a` minus `b`; a macro so that it expands in place.
+macro_rules! strip {
+    ($w:expr, $a:expr, $b:expr, $y:expr) => {{
+        let (a, b, y): (&Block, &Block, usize) = (&$a, &$b, $y);
+        match $w {
             16 => {
                 let lo = pair(core::array::from_fn(|r| diff8(a.x16(y + r), b.x16(y + r))));
                 let hi = pair(core::array::from_fn(|r| {
@@ -133,12 +132,47 @@ fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u3
                 _mm_add_epi32(lo, hi)
             }
             8 => pair(core::array::from_fn(|r| diff8(a.x8(y + r), b.x8(y + r)))),
-            4 => pair(core::array::from_fn(|r| diff8(a.x4(y + r), b.x4(y + r)))),
-            _ => panic!("SATD block width {w}"),
-        };
-        total = _mm_add_epi32(total, acc);
+            _ => pair(core::array::from_fn(|r| diff8(a.x4(y + r), b.x4(y + r)))),
+        }
+    }};
+}
+
+#[target_feature(enable = "sse4.1")]
+fn satd_rows<const W: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
+    let (a, b) = (Block::new(a, sa, W, h), Block::new(b, sb, W, h));
+    let mut total = _mm_setzero_si128();
+    for y in (0..h).step_by(4) {
+        total = _mm_add_epi32(total, strip!(W, a, b, y));
     }
     hsum32(total)
+}
+
+/// `satd_rows` at a height known when compiled: the block's row checks fold away.
+#[target_feature(enable = "sse4.1")]
+fn satd_fixed<const W: usize, const H: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize) -> u32 {
+    let (a, b) = (Block::new(a, sa, W, H), Block::new(b, sb, W, H));
+    let mut total = _mm_setzero_si128();
+    for q in 0..H / 4 {
+        total = _mm_add_epi32(total, strip!(W, a, b, 4 * q));
+    }
+    hsum32(total)
+}
+
+#[target_feature(enable = "sse4.1")]
+fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
+    match (w, h) {
+        (16, 16) => satd_fixed::<16, 16>(a, sa, b, sb),
+        (16, 8) => satd_fixed::<16, 8>(a, sa, b, sb),
+        (8, 16) => satd_fixed::<8, 16>(a, sa, b, sb),
+        (8, 8) => satd_fixed::<8, 8>(a, sa, b, sb),
+        (8, 4) => satd_fixed::<8, 4>(a, sa, b, sb),
+        (4, 8) => satd_fixed::<4, 8>(a, sa, b, sb),
+        (4, 4) => satd_fixed::<4, 4>(a, sa, b, sb),
+        (16, _) => satd_rows::<16>(a, sa, b, sb, h),
+        (8, _) => satd_rows::<8>(a, sa, b, sb, h),
+        (4, _) => satd_rows::<4>(a, sa, b, sb, h),
+        _ => panic!("SATD block width {w}"),
+    }
 }
 
 #[target_feature(enable = "sse4.1")]

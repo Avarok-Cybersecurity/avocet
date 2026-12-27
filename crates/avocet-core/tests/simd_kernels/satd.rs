@@ -84,6 +84,27 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+    /// Every size with a compiled-in height (16x16, 16x8, 8x16, 8x8, 8x4, 4x8, 4x4) and the
+    /// run-time sizes beside them, each on a buffer that ends where the block does.
+    #[test]
+    fn satd_at_each_fixed_size_equals_portable(a in buffer(40 * 32), b in buffer(40 * 32), (sa, sb) in (16usize..40, 16usize..40)) {
+        let r = reference();
+        let sizes = [(16, 16), (16, 8), (8, 16), (8, 8), (8, 4), (4, 8), (4, 4), (16, 4), (16, 12), (16, 32), (8, 12), (4, 16)];
+        let mut wrong = Vec::new();
+        for (name, k) in every_isa() {
+            for (w, h) in sizes {
+                let (x, y) = (&a[..(h - 1) * sa + w], &b[..(h - 1) * sb + w]);
+                if (k.satd)(x, sa, y, sb, w, h) != (r.satd)(x, sa, y, sb, w, h) {
+                    wrong.push(format!("{name} {w}x{h}"));
+                }
+            }
+        }
+        prop_assert!(wrong.is_empty(), "wrong: {}", wrong.join(", "));
+    }
+}
+
 #[test]
 #[cfg_attr(miri, ignore = "exhaustive, too slow under Miri; the exact-fit tests run there")]
 fn satd_of_the_largest_differences() {
@@ -94,11 +115,11 @@ fn satd_of_the_largest_differences() {
     let b: Vec<u8> = a.iter().map(|&v| 255 - v).collect();
     let r = reference();
     for (name, k) in every_isa() {
-        for w in [16, 8, 4] {
+        for (w, h) in [16, 8, 4].into_iter().flat_map(|w| [32, 16, 8, 4].map(|h| (w, h))) {
             assert_eq!(
-                (k.satd)(&a, 64, &b, 64, w, 32),
-                (r.satd)(&a, 64, &b, 64, w, 32),
-                "{name} {w}"
+                (k.satd)(&a, 64, &b, 64, w, h),
+                (r.satd)(&a, 64, &b, 64, w, h),
+                "{name} {w}x{h}"
             );
         }
         let (s, p): ([u8; 16], [u8; 16]) = (a[..16].try_into().unwrap(), b[..16].try_into().unwrap());
