@@ -11,6 +11,7 @@ mod half;
 mod halve;
 mod idct;
 mod load;
+mod lowres;
 mod mc;
 mod quant;
 mod quant16;
@@ -27,6 +28,7 @@ pub fn table() -> Table {
         sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
+        lowres_intra: Some(lowres::intra),
         // The portable form compiles to the widening multiply-adds.
         mb_sums: None,
         intra4x4_satd: Some(satd::intra4x4_satd),

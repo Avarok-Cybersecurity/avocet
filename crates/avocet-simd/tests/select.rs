@@ -90,7 +90,7 @@ fn a_higher_tier_keeps_every_kernel_of_the_tier_below() {
     }
 }
 
-fn slots(isa: Isa) -> [bool; 16] {
+fn slots(isa: Isa) -> [bool; 17] {
     let t = isa.table();
     [
         t.sad16.is_some(),
@@ -99,6 +99,7 @@ fn slots(isa: Isa) -> [bool; 16] {
         t.sad8_x4.is_some(),
         t.satd.is_some(),
         t.satd4x4.is_some(),
+        t.lowres_intra.is_some(),
         t.sub_quant8x8.is_some(),
         t.quant_luma.is_some(),
         t.quant_chroma.is_some(),

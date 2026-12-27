@@ -70,13 +70,22 @@ impl PredWeights {
 
 /// Equation 8-274 in place over the `w` x `h` block at the start of `block` (rows `stride`
 /// apart): Clip1(((p * w0 + 2^(logWD - 1)) >> logWD) + o0), or Clip1(p * w0 + o0) for
-/// logWD 0.
+/// logWD 0. In i16, which 16-bit packed multiplies serve on every target: within the ranges
+/// asserted here (128 is the weight a flag of 0 infers for logWD 7) every step fits, from
+/// 255 * -128 - 128 = -32768 to 255 * 128 + 127 = 32767.
+///
+/// # Panics
+/// If the weight, the offset or logWD is out of range.
 pub fn weigh(block: &mut [u8], stride: usize, w: usize, h: usize, log_wd: u8, wt: Weight) {
-    let (ww, o) = (i32::from(wt.weight), i32::from(wt.offset));
-    let round = (1 << log_wd) >> 1;
+    let (ww, o) = (wt.weight, wt.offset);
+    assert!(
+        (-128..=128).contains(&ww) && (-128..=127).contains(&o) && log_wd <= 7,
+        "{wt:?} with logWD {log_wd}"
+    );
+    let round = (1i16 << log_wd) >> 1;
     for row in block.chunks_mut(stride).take(h) {
         for v in &mut row[..w] {
-            *v = (((i32::from(*v) * ww + round) >> log_wd) + o).clamp(0, 255) as u8;
+            *v = (((i16::from(*v) * ww + round) >> log_wd) + o).clamp(0, 255) as u8;
         }
     }
 }

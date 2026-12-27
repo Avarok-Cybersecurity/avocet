@@ -9,9 +9,20 @@ that alters the streams of some presets on purpose declares it by **adding** one
 presets: ultrafast superfast
 quality-run: <id of the quality-gate run that measured the change>
 measured: <the full SHA that run measured>
+kind: <trade | improvement>
 ```
 
 and any explanation below them.
+
+`kind` is the verdict the run held the presets to, its `AB_GATE_KIND`; without the line it is `trade`.
+
+- **trade**: after is no worse than x264 at the same preset, in every clip and metric.
+- **improvement**: for a preset still behind x264. On the standard clips, after's BD-rate against
+  before improves on the mean in VMAF and in PSNR, no clip is worse in either by more than the noise
+  of the BD-rate, and the speed at equal quality against x264 does not fall on the mean by more than
+  the timing noise (`WORST` and `SLOWER` in `bench/ci/gate_improvement.py`).
+
+The rules:
 
 - Only files this change adds count (`git diff -M --diff-filter=A` against the merge base).
   Files already on the base branch are history and grant nothing; editing or renaming one
@@ -23,9 +34,14 @@ and any explanation below them.
   `bench.yml` run, or a bench-ab run from before the gate, proves nothing.
 - What the gate ran must be the merge base's: `bench/ci/gate.py`, `bdrate.py`, `common.py`,
   `clips.py`, `clips.json`, `bench/wp9.py`, the bench-setup action and bench-ab.yml's gate jobs,
-  byte-equal at the run's commit and at the merge base. If main changes them, measure again.
-- The codec sources (`crates/` and `bench/drivers/`) must be the same at that SHA and at the
-  head. A change to them after the measurement needs a new run and a new SHA in the file.
+  byte-equal at the run's commit and at the merge base. If main changes them, measure again. For an
+  improvement that includes what times the builds (`IMPROVEMENT_FILES` in `declared-changes.sh` and
+  the ab job), and the run's `BEFORE` must hold the codec sources the measured change was built on.
+- The head's codec sources (`crates/` and `bench/drivers/`) must be what merging that SHA into the
+  merge base gives: the measured change, nothing added and nothing lost. Any other change to them,
+  a resolved conflict included, needs a new run and a new SHA in the file. Taking main in needs
+  none, unless another stream change was declared there since: main's other changes keep every
+  stream, so the merged encoder gives the measured ones.
 - The declared presets must still give one stream per cell across 1, 2, 4, 8 and 16 threads
   and every table, and must differ from the base in at least one cell; every other preset must
   equal the base.

@@ -37,6 +37,6 @@ pub use isa::{ENV_VAR, SelectError};
 pub use isa::{Isa, IsaKind};
 pub use table::{
     Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter,
-    HALVE_MIN_WIDTH, HalfRowFn, HalveFn, IdctAddFn, Intra4x4SatdFn, MbSumsFn, Quant4, Quant8, Quant8x8Out, Quant16,
-    QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn, Table,
+    HALVE_MIN_WIDTH, HalfRowFn, HalveFn, IdctAddFn, Intra4x4SatdFn, LowresIntraFn, MbSumsFn, Quant4, Quant8,
+    Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn, Table,
 };
