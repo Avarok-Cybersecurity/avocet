@@ -88,15 +88,15 @@ def run(a):
     import common as c
     d = load(open(a.sweep).read())
     path = c.clip_path(a.clip)
-    _, _, fps = c.y4m_info(path)
+    _, _, clip_fps = c.y4m_info(path)
     with tempfile.TemporaryDirectory() as tmp, open(a.out, "a") as out:
         stream = os.path.join(tmp, "s.264")
         for conf in of_clip(d, a.clip):
             for crf in CRFS:
-                fps, wall, _ = c.encode(conf["encoder"], path, d["preset"], crf, 1, stream, *conf.get("extra", []))
+                own_fps, wall_fps, _ = c.encode(conf["encoder"], path, d["preset"], crf, 1, stream, *conf.get("extra", []))
                 line = {"kind": "sweep", "mode": c.mode(), "clip": a.clip, "config": conf["name"], "crf": crf,
-                        "fps": fps, "wall_fps": wall,
-                        "kbps": c.kbps_of(os.path.getsize(stream), c.FRAMES, fps), "sha256": c.sha256(stream),
+                        "fps": own_fps, "wall_fps": wall_fps,
+                        "kbps": c.kbps_of(os.path.getsize(stream), c.FRAMES, clip_fps), "sha256": c.sha256(stream),
                         **c.score(stream, path, tmp)}
                 out.write(json.dumps(line) + "\n")
                 out.flush()

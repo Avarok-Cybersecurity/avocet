@@ -3,7 +3,8 @@
   python3 -m unittest discover -s bench/ci -p 'test_*.py'
 """
 
-import glob, json, os, sys, unittest
+import argparse, glob, json, os, sys, tempfile, types, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sweep as s  # noqa: E402
@@ -91,6 +92,30 @@ class Cells(unittest.TestCase):
         d = s.load(json.dumps(DEF))
         self.assertEqual([c["name"] for c in s.of_clip(d, "a")], ["x", "v", "x1"])
         self.assertEqual([c["name"] for c in s.of_clip(d, "b")], ["x", "v", "x1", "v2"])
+
+
+class Run(unittest.TestCase):
+    def test_bitrate_comes_from_the_clip_rate_not_the_encoder_speed(self):
+        """`run` with the encoder and scorer replaced (they need x264, FFmpeg and the clip)."""
+        def encode(encoder, path, preset, crf, threads, stream, *extra):
+            with open(stream, "wb") as f:
+                f.write(bytes(1000))
+            return 777.0, 333.0, 1.0
+        fake = types.SimpleNamespace(
+            FRAMES=120, clip_path=lambda clip: clip, y4m_info=lambda path: (16, 16, 25.0), encode=encode,
+            mode=lambda: "psnr", sha256=lambda p: "0", score=lambda *a: {"psnr_y": 40.0},
+            kbps_of=lambda size, frames, fps: size * 8 * fps / frames / 1000)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, {"common": fake}):
+            sweep, out = os.path.join(tmp, "d.json"), os.path.join(tmp, "o.jsonl")
+            with open(sweep, "w") as f:
+                json.dump(DEF, f)
+            s.run(argparse.Namespace(sweep=sweep, clip="a", out=out))
+            with open(out) as f:
+                got = [json.loads(l) for l in f]
+        self.assertEqual(len(got), 3 * len(s.CRFS))
+        for r in got:
+            self.assertAlmostEqual(r["kbps"], 1000 * 8 * 25.0 / 120 / 1000)
+            self.assertEqual((r["fps"], r["wall_fps"]), (777.0, 333.0))
 
 
 if __name__ == "__main__":
