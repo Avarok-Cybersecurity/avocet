@@ -7,6 +7,7 @@
 #   presets: <preset> ...
 #   quality-run: <id of the quality-gate run that measured the change>
 #   measured: <the SHA that run measured>
+#   kind: <trade | improvement>      (optional: trade; the verdict the run held the presets to)
 # It holds only if every preset is ultrafast or superfast; the run is a bench-ab.yml run that concluded
 # success with that SHA as AFTER, AB_SAME_STREAMS "false" and every declared preset in
 # AB_GATE_PRESETS, and its gate-verdict job concluded success; what the gate ran (GATE_FILES and
@@ -15,13 +16,21 @@
 # measured change, nothing added and nothing lost. Codec changes the base gained since the measurement
 # may be in it because the identity gate proved that they keep every stream. A stream change declared
 # in the meantime did not, so after one the measurement counts no more.
+# The kind must be the run's AB_GATE_KIND (trade in runs from before it). An improvement is judged
+# against BEFORE and on the run's timing, so BEFORE's codec sources must be those the measured change
+# was built on, and what timed it (IMPROVEMENT_FILES and bench-ab.yml's ab job) the base's.
 set -euo pipefail
 base=$1 head=$2
 allowed=" ultrafast superfast "
 GATE_FILES=(bench/ci/gate.py bench/ci/bdrate.py bench/ci/common.py bench/ci/clips.py bench/ci/clips.json bench/wp9.py
   .github/actions/bench-setup/action.yml)
-# bench-ab.yml's gate and gate-verdict jobs at a commit (empty if the file has no such jobs).
-gate_jobs() { git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null | awk '/^  [A-Za-z0-9_-]+:/ { p = ($1 == "gate:" || $1 == "gate-verdict:") } p'; }
+IMPROVEMENT_FILES=(bench/ci/gate_improvement.py bench/ci/ab.py bench/ci/ab_report.py bench/ci/bracket.py bench/ci/hull.py
+  bench/ci/nal.py bench/ci/quality.py bench/ci/report.py bench/ci/tables.py bench/ci/timing.py bench/wp9r3_hull.py bench/wp9r3_report.py)
+# The jobs of bench-ab.yml at a commit that decide a kind of gate (empty if the file has none of them).
+gate_jobs() {
+  git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null |
+    awk -v ab="$([ "$2" = improvement ] && echo ab: || true)" '/^  [A-Za-z0-9_-]+:/ { p = ($1 == "gate:" || $1 == "gate-verdict:" || $1 == ab) } p'
+}
 setting() { git show "$1:.github/workflows/bench-ab.yml" | sed -n "s/^  $2: *//p" | head -1 | tr -d '"'; }
 presets=""
 fail=0
@@ -31,7 +40,9 @@ while IFS= read -r f; do
   bad=0
   d=$(mktemp)
   git show "$head:$f" > "$d"
-  ps=$(field presets "$d") run=$(field quality-run "$d") sha=$(field measured "$d")
+  ps=$(field presets "$d") run=$(field quality-run "$d") sha=$(field measured "$d") kind=$(field kind "$d")
+  kind=${kind:-trade}
+  case "$kind" in trade | improvement) ;; *) echo "::error::$f: kind '$kind' is neither trade nor improvement" >&2; bad=1 fail=1 ;; esac
   for p in $ps; do
     case "$allowed" in *" $p "*) ;; *) echo "::error::$f: preset '$p' may not change streams; only$allowed may" >&2; bad=1 fail=1 ;; esac
   done
@@ -78,8 +89,16 @@ while IFS= read -r f; do
     case "$gated" in *" $p "*) ;; *) echo "::error::$f: run $run gated${gated% } only, not $p" >&2; bad=1 fail=1 ;; esac
   done
   [ "$bad" = 0 ] || continue
-  changed=$(git diff --name-only "$base" "$run_sha" -- "${GATE_FILES[@]}")
-  if [ -n "$changed" ] || [ -z "$(gate_jobs "$base")" ] || [ "$(gate_jobs "$base")" != "$(gate_jobs "$run_sha")" ]; then
+  run_kind=$(setting "$run_sha" AB_GATE_KIND)
+  if [ "${run_kind:-trade}" != "$kind" ]; then
+    echo "::error::$f: declared as $kind, but run $run held it to the verdict '${run_kind:-trade}'" >&2
+    bad=1 fail=1
+    continue
+  fi
+  files=("${GATE_FILES[@]}")
+  [ "$kind" = trade ] || files+=("${IMPROVEMENT_FILES[@]}")
+  changed=$(git diff --name-only "$base" "$run_sha" -- "${files[@]}")
+  if [ -n "$changed" ] || [ -z "$(gate_jobs "$base" "$kind")" ] || [ "$(gate_jobs "$base" "$kind")" != "$(gate_jobs "$run_sha" "$kind")" ]; then
     echo "::error::$f: the gate that run $run ran is not the merge base's (bench-ab.yml's gate jobs or: ${changed:-none})" >&2
     bad=1 fail=1
     continue
@@ -97,6 +116,15 @@ while IFS= read -r f; do
     bad=1 fail=1
     continue
   fi
+  if [ "$kind" = improvement ]; then
+    before=$(setting "$run_sha" BEFORE)
+    git cat-file -e "$before^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$before" 2>/dev/null || true
+    if ! git diff --quiet "$before" "$fork" -- crates bench/drivers; then
+      echo "::error::$f: run $run compared with $before, but the measured change was built on $fork" >&2
+      bad=1 fail=1
+      continue
+    fi
+  fi
   since=$(git log -m --format= --diff-filter=A --name-only "$fork..$base" -- stream-changes/ | grep -vx stream-changes/README.md | sort -u || true)
   if [ -n "$since" ]; then
     echo "::error::$f: streams changed on the base after $sha was measured ($(paste -sd ' ' - <<< "$since")): measure again" >&2
@@ -111,7 +139,7 @@ while IFS= read -r f; do
     bad=1 fail=1
     continue
   fi
-  echo "$f: $ps, proven by run $run on $sha" >&2
+  echo "$f: $ps ($kind), proven by run $run on $sha" >&2
   presets="$presets $ps"
 done < <(git diff -M --diff-filter=A --name-only "$base...$head" -- stream-changes/)
 [ "$fail" = 0 ] || exit 1
