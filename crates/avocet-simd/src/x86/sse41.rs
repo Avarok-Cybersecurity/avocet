@@ -131,7 +131,7 @@ macro_rules! strip {
                 }));
                 _mm_add_epi32(lo, hi)
             }
-            8 => pair(core::array::from_fn(|r| diff8(a.x8(y + r), b.x8(y + r)))),
+            8 => pair(core::array::from_fn(|r| diff8(a.x8(y + r), b.x8(y + (r ^ 1))))),
             _ => pair(core::array::from_fn(|r| diff8(a.x4(y + r), b.x4(y + r)))),
         }
     }};
