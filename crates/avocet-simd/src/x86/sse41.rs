@@ -163,7 +163,7 @@ fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u3
         (16, 16) => satd_fixed::<16, 16>(a, sa, b, sb),
         (16, 8) => satd_fixed::<16, 8>(a, sa, b, sb),
         (8, 16) => satd_fixed::<8, 16>(a, sa, b, sb),
-        (8, 8) => satd_fixed::<8, 4>(a, sa, b, sb),
+        (8, 8) => satd_fixed::<8, 8>(a, sa, b, sb),
         (8, 4) => satd_fixed::<8, 4>(a, sa, b, sb),
         (4, 8) => satd_fixed::<4, 8>(a, sa, b, sb),
         (4, 4) => satd_fixed::<4, 4>(a, sa, b, sb),
