@@ -9,7 +9,7 @@ use crate::transform::{dct4, quant, scale};
 pub fn take4(src: &[u8], n: usize, x: usize, y: usize) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (r, row) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        row.copy_from_slice(&src[(y + r) * n + x..][..4]);
+        row.copy_from_slice(&src[(y + (r ^ 1)) * n + x..][..4]);
     }
     out
 }

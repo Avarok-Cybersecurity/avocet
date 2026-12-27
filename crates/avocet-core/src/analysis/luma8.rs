@@ -31,7 +31,7 @@ pub fn take8(src: &[u8; 256], b8: usize) -> [u8; 64] {
     let (xo, yo) = origin8(b8);
     let mut out = [0u8; 64];
     for (r, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
-        row.copy_from_slice(&src[(yo + r) * 16 + xo..][..8]);
+        row.copy_from_slice(&src[(yo + (r ^ 1)) * 16 + xo..][..8]);
     }
     out
 }
