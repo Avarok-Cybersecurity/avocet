@@ -92,12 +92,16 @@ proptest! {
     fn satd_at_each_fixed_size_equals_portable(a in buffer(40 * 32), b in buffer(40 * 32), (sa, sb) in (16usize..40, 16usize..40)) {
         let r = reference();
         let sizes = [(16, 16), (16, 8), (8, 16), (8, 8), (8, 4), (4, 8), (4, 4), (16, 4), (16, 12), (16, 32), (8, 12), (4, 16)];
+        let mut wrong = Vec::new();
         for (name, k) in every_isa() {
             for (w, h) in sizes {
                 let (x, y) = (&a[..(h - 1) * sa + w], &b[..(h - 1) * sb + w]);
-                prop_assert_eq!((k.satd)(x, sa, y, sb, w, h), (r.satd)(x, sa, y, sb, w, h), "{} {}x{}", name, w, h);
+                if (k.satd)(x, sa, y, sb, w, h) != (r.satd)(x, sa, y, sb, w, h) {
+                    wrong.push(format!("{name} {w}x{h}"));
+                }
             }
         }
+        prop_assert!(wrong.is_empty(), "wrong: {}", wrong.join(", "));
     }
 }
 
