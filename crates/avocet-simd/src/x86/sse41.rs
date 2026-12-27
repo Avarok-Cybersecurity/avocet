@@ -158,6 +158,23 @@ fn satd_fixed<const W: usize, const H: usize>(a: &[u8], sa: usize, b: &[u8], sb:
 }
 
 #[target_feature(enable = "sse4.1")]
+fn satd_body(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
+    match (w, h) {
+        (16, 16) => satd_fixed::<16, 16>(a, sa, b, sb),
+        (16, 8) => satd_fixed::<16, 8>(a, sa, b, sb),
+        (8, 16) => satd_fixed::<8, 16>(a, sa, b, sb),
+        (8, 8) => satd_fixed::<8, 8>(a, sa, b, sb),
+        (8, 4) => satd_fixed::<8, 4>(a, sa, b, sb),
+        (4, 8) => satd_fixed::<4, 8>(a, sa, b, sb),
+        (4, 4) => satd_fixed::<4, 4>(a, sa, b, sb),
+        (16, _) => satd_rows::<16>(a, sa, b, sb, h),
+        (8, _) => satd_rows::<8>(a, sa, b, sb, h),
+        (4, _) => satd_rows::<4>(a, sa, b, sb, h),
+        _ => panic!("SATD block width {w}"),
+    }
+}
+
+#[target_feature(enable = "sse4.1")]
 fn satd4x4_body(s: &[u8; 16], p: &[u8; 16]) -> u32 {
     let (s, p) = (Block::new(s, 4, 4, 4), Block::new(p, 4, 4, 4));
     hsum32(pair(core::array::from_fn(|r| diff8(s.x4(r), p.x4(r)))))
@@ -166,21 +183,7 @@ fn satd4x4_body(s: &[u8; 16], p: &[u8; 16]) -> u32 {
 pub fn satd(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
     assert!(h.is_multiple_of(4), "SATD block height {h}");
     // SAFETY: as `sad16`.
-    unsafe {
-        match (w, h) {
-            (16, 16) => satd_fixed::<16, 16>(a, sa, b, sb),
-            (16, 8) => satd_fixed::<16, 8>(a, sa, b, sb),
-            (8, 16) => satd_fixed::<8, 16>(a, sa, b, sb),
-            (8, 8) => satd_fixed::<8, 8>(a, sa, b, sb),
-            (8, 4) => satd_fixed::<8, 4>(a, sa, b, sb),
-            (4, 8) => satd_fixed::<4, 8>(a, sa, b, sb),
-            (4, 4) => satd_fixed::<4, 4>(a, sa, b, sb),
-            (16, _) => satd_rows::<16>(a, sa, b, sb, h),
-            (8, _) => satd_rows::<8>(a, sa, b, sb, h),
-            (4, _) => satd_rows::<4>(a, sa, b, sb, h),
-            _ => panic!("SATD block width {w}"),
-        }
-    }
+    unsafe { satd_body(a, sa, b, sb, w, h) }
 }
 
 pub fn satd4x4(s: &[u8; 16], p: &[u8; 16]) -> u32 {

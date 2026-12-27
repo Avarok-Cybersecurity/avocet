@@ -117,7 +117,7 @@ fn hsum32(v: __m256i) -> u32 {
 }
 
 #[target_feature(enable = "avx2")]
-fn satd16_body(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
+fn satd16_rows(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
     let (a, b) = (Block::new(a, sa, 16, h), Block::new(b, sb, 16, h));
     let mut total = _mm256_setzero_si256();
     for y in (0..h).step_by(4) {
@@ -126,7 +126,7 @@ fn satd16_body(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
     hsum32(total)
 }
 
-/// `satd16_body` at a height known when compiled: the block's row checks fold away.
+/// `satd16_rows` at a height known when compiled: the block's row checks fold away.
 #[target_feature(enable = "avx2")]
 fn satd16_fixed<const H: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize) -> u32 {
     let (a, b) = (Block::new(a, sa, 16, H), Block::new(b, sb, 16, H));
@@ -137,17 +137,20 @@ fn satd16_fixed<const H: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize) -> u32
     hsum32(total)
 }
 
+#[target_feature(enable = "avx2")]
+fn satd16_body(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
+    match h {
+        16 => satd16_fixed::<16>(a, sa, b, sb),
+        8 => satd16_fixed::<8>(a, sa, b, sb),
+        _ => satd16_rows(a, sa, b, sb, h),
+    }
+}
+
 pub fn satd(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
     if w != 16 {
         return super::sse41::satd(a, sa, b, sb, w, h);
     }
     assert!(h.is_multiple_of(4), "SATD block height {h}");
     // SAFETY: as `sad16`.
-    unsafe {
-        match h {
-            16 => satd16_fixed::<16>(a, sa, b, sb),
-            8 => satd16_fixed::<8>(a, sa, b, sb),
-            _ => satd16_body(a, sa, b, sb, h),
-        }
-    }
+    unsafe { satd16_body(a, sa, b, sb, h) }
 }
