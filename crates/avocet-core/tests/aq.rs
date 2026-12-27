@@ -4,6 +4,7 @@
 use avocet_core::analysis::aq::{MAX_OFFSET, log2_q8, offsets};
 use avocet_core::frame::Plane;
 use avocet_core::input::summary::LumaSums;
+use avocet_core::kernels::Kernels;
 use avocet_core::params::Geometry;
 
 #[test]
@@ -34,7 +35,7 @@ fn half_flat(w: usize, h: usize, amp: u32) -> Plane {
 #[test]
 fn flat_gets_lower_qp_than_texture() {
     let geo = Geometry::new(128, 64).expect("size");
-    let off = offsets(&LumaSums::of(&half_flat(128, 64, 60)), &geo, 100);
+    let off = offsets(&LumaSums::of(&half_flat(128, 64, 60), &Kernels::portable()), &geo, 100);
     assert_eq!(off.len(), geo.mb_count());
     for (a, &o) in off.iter().enumerate() {
         let flat = a % geo.mb_width() < geo.mb_width() / 2;
@@ -54,15 +55,17 @@ fn strength_scales_the_offsets() {
     let geo = Geometry::new(128, 64).expect("size");
     let pic = half_flat(128, 64, 30);
     assert!(
-        offsets(&LumaSums::of(&pic), &geo, 0).iter().all(|&o| o == 0),
+        offsets(&LumaSums::of(&pic, &Kernels::portable()), &geo, 0)
+            .iter()
+            .all(|&o| o == 0),
         "strength 0: no AQ"
     );
-    let one = offsets(&LumaSums::of(&pic), &geo, 100);
-    let two = offsets(&LumaSums::of(&pic), &geo, 200);
+    let one = offsets(&LumaSums::of(&pic, &Kernels::portable()), &geo, 100);
+    let two = offsets(&LumaSums::of(&pic, &Kernels::portable()), &geo, 200);
     for (a, b) in one.iter().zip(&two) {
         let want = (2 * i32::from(*a)).clamp(-MAX_OFFSET, MAX_OFFSET);
         assert!((i32::from(*b) - want).abs() <= 1, "strength 1: {a}, strength 2: {b}");
     }
-    let uniform = offsets(&LumaSums::of(&half_flat(128, 64, 0)), &geo, 300);
+    let uniform = offsets(&LumaSums::of(&half_flat(128, 64, 0), &Kernels::portable()), &geo, 300);
     assert!(uniform.iter().all(|&o| o == 0), "a uniform picture has no offsets");
 }

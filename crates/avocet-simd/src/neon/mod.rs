@@ -27,6 +27,8 @@ pub fn table() -> Table {
         sad8_x4: Some(sad::sad8_x4),
         satd: Some(satd::satd),
         satd4x4: Some(satd::satd4x4),
+        // The portable form compiles to the widening multiply-adds.
+        mb_sums: None,
         intra4x4_satd: Some(satd::intra4x4_satd),
         sub_quant8x8: Some(quant::sub_quant8x8),
         quant_luma: Some(quant16::quant_luma),

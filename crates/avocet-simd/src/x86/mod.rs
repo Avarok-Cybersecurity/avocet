@@ -14,6 +14,7 @@ mod load;
 mod sse41;
 mod sse41_px;
 mod sse41_quant;
+mod sums;
 
 use crate::Table;
 
@@ -25,6 +26,7 @@ pub fn sse41_table() -> Table {
         sad8_x4: Some(sse41::sad8_x4),
         satd: Some(sse41::satd),
         satd4x4: Some(sse41::satd4x4),
+        mb_sums: Some(sums::mb_sums),
         intra4x4_satd: Some(sse41::intra4x4_satd),
         sub_quant8x8: Some(sse41_px::sub_quant8x8),
         quant_luma: Some(sse41_quant::quant_luma),

@@ -7,6 +7,7 @@
 use super::csp::Layout;
 use super::layout::{InputError, PlaneRef, SourceFrame, copy_padded, pad_row};
 use crate::frame::{Picture, Plane};
+use crate::kernels::Kernels;
 use crate::params::Geometry;
 
 /// Checks plane count, strides and lengths against `layout` at `width` x `height`.
@@ -85,18 +86,20 @@ fn to_u8(sum: i32, shift: u32, offset: i32) -> u8 {
 }
 
 impl SourceFrame {
-    /// Validates and converts one caller picture of the stream's geometry.
+    /// Validates and converts one caller picture of the stream's geometry, with the portable
+    /// kernels.
     pub fn convert(
         geo: &Geometry,
         layout: Layout,
         flip: bool,
         planes: &[PlaneRef<'_>],
     ) -> Result<SourceFrame, InputError> {
-        SourceFrame::convert_into(Picture::new(geo), geo, layout, flip, planes)
+        SourceFrame::convert_into(Picture::new(geo), geo, layout, flip, planes, &Kernels::portable())
     }
 
     /// `convert` into `storage`, a picture of the geometry's size with any samples (every
-    /// sample is written, padding included): e.g. `CoreEncoder::source_storage`.
+    /// sample is written, padding included): e.g. `CoreEncoder::source_storage`. `kernels` take
+    /// the picture's sums.
     ///
     /// # Panics
     /// If `storage` is not of the geometry's size.
@@ -106,6 +109,7 @@ impl SourceFrame {
         layout: Layout,
         flip: bool,
         planes: &[PlaneRef<'_>],
+        kernels: &Kernels,
     ) -> Result<SourceFrame, InputError> {
         if !layout.encodable() {
             return Err(InputError::Unsupported(layout));
@@ -173,7 +177,7 @@ impl SourceFrame {
                 }
             }
         }
-        Ok(SourceFrame::from_picture(pic))
+        Ok(SourceFrame::from_picture(pic, kernels))
     }
 }
 

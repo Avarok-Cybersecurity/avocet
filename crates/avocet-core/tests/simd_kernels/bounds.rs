@@ -26,6 +26,7 @@ fn every_kernel_refuses_a_short_buffer() {
         let four8 = [&full[..], short8, &full[..], &full[..]];
         refuses(&format!("{name} sad8_x4"), || (k.sad8_x4)(&full, 16, four8, 16, 16));
         refuses(&format!("{name} satd"), || (k.satd)(&short, 16, &full, 16, 16, 16));
+        refuses(&format!("{name} mb_sums"), || (k.mb_sums)(&short, 16));
         let (s8, f8) = (&full[..8 * 7 + 7], &full[..64]);
         refuses(&format!("{name} sub_quant8x8"), || (k.sub_quant8x8)(s8, 8, f8, 8, &q));
         let mut dst = vec![0u8; 16 * 16 - 1];

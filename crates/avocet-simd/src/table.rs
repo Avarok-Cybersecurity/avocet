@@ -17,6 +17,9 @@ pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
 /// prediction whose sample n is `v[taps[mode][n]]` (every index below 48).
 pub type Intra4x4SatdFn = fn(&[u8; 16], &[u8; 48], &[[u8; 16]; 9]) -> [u32; 9];
 
+/// Sum and sum of squares of a 16x16 block: `(block, stride)`.
+pub type MbSumsFn = fn(&[u8], usize) -> [u32; 2];
+
 /// The quantiser of a 4x4 block: MF per raster position (at most 0xFFFF), the rounding
 /// offset `f` (below 2^31), the shift and the largest magnitude. A level is
 /// `min((|W| x MF + f) >> qbits, cap)` with W's sign.
@@ -121,6 +124,7 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub mb_sums: Option<MbSumsFn>,
     pub intra4x4_satd: Option<Intra4x4SatdFn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
     pub quant_luma: Option<QuantLumaFn>,

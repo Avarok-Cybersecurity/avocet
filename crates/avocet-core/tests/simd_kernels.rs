@@ -15,4 +15,5 @@ mod simd_kernels {
     mod quant_mb;
     mod sad;
     mod satd;
+    mod sums;
 }

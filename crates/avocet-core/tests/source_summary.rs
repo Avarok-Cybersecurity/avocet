@@ -2,6 +2,7 @@
 
 use avocet_core::frame::{Picture, Plane};
 use avocet_core::input::summary::{LumaSums, PlaneSums, SourceSummary};
+use avocet_core::kernels::{Isa, Kernels};
 use avocet_core::params::Geometry;
 use proptest::prelude::*;
 
@@ -45,11 +46,14 @@ fn picture(w: usize, h: usize, fill: impl Fn(usize, usize, usize) -> u8) -> Pict
 }
 
 fn check(pic: &Picture) {
-    let s = SourceSummary::of(pic);
-    assert_eq!(s.luma.mbs, mbs_by_definition(&pic.y));
-    assert_eq!(s.luma, LumaSums::of(&pic.y));
-    for (got, p) in s.planes.iter().zip([&pic.y, &pic.cb, &pic.cr]) {
-        assert_eq!(*got, plane_by_definition(p));
+    let luma = mbs_by_definition(&pic.y);
+    let planes = [&pic.y, &pic.cb, &pic.cr].map(plane_by_definition);
+    for isa in Isa::available() {
+        let k = Kernels::new(isa);
+        let s = SourceSummary::of(pic, &k);
+        assert_eq!(s.luma.mbs, luma, "{}", isa.name());
+        assert_eq!(s.luma, LumaSums::of(&pic.y, &k));
+        assert_eq!(s.planes, planes, "{}", isa.name());
     }
 }
 
