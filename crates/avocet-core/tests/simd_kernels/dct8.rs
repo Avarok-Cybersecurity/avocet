@@ -1,6 +1,6 @@
 //! The 8x8 transform path: residual, forward transform and quantiser; scaling, inverse
-//! transform and construction. Every form of the kernels, the portable one included, is
-//! compiled from one source (`avocet_simd::dct8`), so they are held here to the definitions
+//! transform and construction. Every form of the kernels but AVX2's is compiled
+//! from one source (`avocet_simd::dct8`), so all are held here to the definitions
 //! (`common::def8`), which share no code with it.
 
 use super::common::{buffer, every_isa};
@@ -72,6 +72,25 @@ proptest! {
         for (name, k) in every_isa() {
             let got = (k.dct8_recon)(&pred, &levels, &scale8(qp));
             prop_assert_eq!(got, construct(&pred, &levels, qp), "{} qp {}", name, qp);
+        }
+    }
+}
+
+/// The residual whose sign follows each basis function: its coefficient, and the stages on the
+/// way to it, are the largest there are (16-bit lanes hold them only just).
+#[test]
+#[cfg_attr(miri, ignore = "64 patterns by the definitions, too slow under Miri")]
+fn dct8_of_the_largest_coefficients() {
+    use avocet_simd::dct8::FORWARD;
+    for basis in 0..64 {
+        let up = |i: usize| (FORWARD[basis / 8][i / 8] > 0) == (FORWARD[basis % 8][i % 8] > 0);
+        let a: [u8; 64] = core::array::from_fn(|i| if up(i) { 255 } else { 0 });
+        let b = a.map(|v| 255 - v);
+        for (name, k) in every_isa() {
+            for (qp, cap) in [(0, 2063), (0, (1 << 15) - 1), (5, 2063), (30, 2063), (51, 2063)] {
+                check(name, &k, &a, &b, qp, DeadZone::Intra, cap);
+                check(name, &k, &b, &a, qp, DeadZone::Inter, cap);
+            }
         }
     }
 }
