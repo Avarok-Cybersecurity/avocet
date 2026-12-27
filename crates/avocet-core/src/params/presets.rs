@@ -32,6 +32,9 @@ pub struct PresetRow {
     pub lossless_intra4x4: bool,
     pub transform8x8: bool,
     pub intra8x8: bool,
+    /// Whether inter macroblocks choose between the 4x4 and 8x8 transforms (with
+    /// `transform8x8`); otherwise they use the 4x4 transform.
+    pub inter8x8: bool,
     /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
     pub intra_nxn_inter: bool,
     pub decision_metric: Metric,
@@ -132,6 +135,8 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, search: Search) -> Pres
         lossless_intra4x4: !matches!(preset, Preset::Ultrafast),
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
+        // superfast only: the slower rows change streams with it, and have no quality run yet.
+        inter8x8: matches!(preset, Preset::Superfast),
         intra_nxn_inter: true,
         decision_metric: row_metric(preset),
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.

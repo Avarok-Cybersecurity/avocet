@@ -30,6 +30,7 @@ pub use bmb::{BParams, analyse_b_mb};
 pub use ctx::{Avail, MbCtx};
 pub use decide::{AnalysisParams, analyse_mb, search_limit};
 pub use decision::{BPred, InterPred, LumaMode, MbHead, TransformSize};
+pub use inter8::{choose_transform, hadamard8_sum};
 pub use motion::InterParams;
 pub use neighbours::Neighbours;
 pub use pmb::analyse_p_mb;

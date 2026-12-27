@@ -13,6 +13,7 @@ pub mod gather;
 pub mod input;
 pub mod settings;
 pub mod state;
+pub mod strength;
 
 #[derive(Debug)]
 pub struct BitReader<'a> {
