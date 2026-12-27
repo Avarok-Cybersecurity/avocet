@@ -6,6 +6,21 @@
 use super::load::{self, Block};
 use core::arch::aarch64::*;
 
+/// Each 4x4 block of `v` (lanes 0-3 and 4-7 of four vectors) transposed.
+#[target_feature(enable = "neon")]
+#[inline]
+pub fn transpose(v: [int16x8_t; 4]) -> [int16x8_t; 4] {
+    let (a, b) = (vtrnq_s16(v[0], v[1]), vtrnq_s16(v[2], v[3]));
+    let c02 = vtrnq_s32(vreinterpretq_s32_s16(a.0), vreinterpretq_s32_s16(b.0));
+    let c13 = vtrnq_s32(vreinterpretq_s32_s16(a.1), vreinterpretq_s32_s16(b.1));
+    [
+        vreinterpretq_s16_s32(c02.0),
+        vreinterpretq_s16_s32(c13.0),
+        vreinterpretq_s16_s32(c02.1),
+        vreinterpretq_s16_s32(c13.1),
+    ]
+}
+
 /// The SATD of two side-by-side 4x4 blocks given their four rows of differences.
 #[target_feature(enable = "neon")]
 #[inline]
@@ -15,12 +30,7 @@ fn pair(d: [int16x8_t; 4]) -> uint16x8_t {
         let (s23, t23) = (vaddq_s16(d[2], d[3]), vsubq_s16(d[2], d[3]));
         let (v0, v1) = (vaddq_s16(s01, s23), vsubq_s16(s01, s23));
         let (v2, v3) = (vaddq_s16(t01, t23), vsubq_s16(t01, t23));
-        let a = vtrnq_s16(v0, v1);
-        let b = vtrnq_s16(v2, v3);
-        let c02 = vtrnq_s32(vreinterpretq_s32_s16(a.0), vreinterpretq_s32_s16(b.0));
-        let c13 = vtrnq_s32(vreinterpretq_s32_s16(a.1), vreinterpretq_s32_s16(b.1));
-        let (c0, c2) = (vreinterpretq_s16_s32(c02.0), vreinterpretq_s16_s32(c02.1));
-        let (c1, c3) = (vreinterpretq_s16_s32(c13.0), vreinterpretq_s16_s32(c13.1));
+        let [c0, c1, c2, c3] = transpose([v0, v1, v2, v3]);
         let (s, t) = (vaddq_s16(c0, c1), vsubq_s16(c0, c1));
         let (u, w) = (vaddq_s16(c2, c3), vsubq_s16(c2, c3));
         let m0 = vmaxq_u16(vreinterpretq_u16_s16(vabsq_s16(s)), vreinterpretq_u16_s16(vabsq_s16(u)));

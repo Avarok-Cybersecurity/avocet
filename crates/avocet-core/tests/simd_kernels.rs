@@ -13,6 +13,7 @@ mod simd_kernels {
     mod exact;
     mod halve;
     mod idct;
+    mod lowres;
     mod mc;
     mod quant;
     mod quant_mb;
