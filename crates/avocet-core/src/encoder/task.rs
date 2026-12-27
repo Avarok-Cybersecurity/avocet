@@ -50,6 +50,7 @@ impl FrameTask {
         match self.kind {
             FrameKind::Idr | FrameKind::I => FrameType::I,
             FrameKind::P => FrameType::P,
+            FrameKind::B if self.becomes.is_some() => FrameType::BRef,
             FrameKind::B => FrameType::B,
         }
     }

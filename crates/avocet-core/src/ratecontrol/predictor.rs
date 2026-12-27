@@ -32,7 +32,7 @@ impl Predictor {
             FrameType::I => START_COEFF_I,
             // B frames start from the P value: both predict from inter costs, and the start
             // only matters until the first B frame is coded.
-            FrameType::P | FrameType::B => START_COEFF_P,
+            FrameType::P | FrameType::B | FrameType::BRef => START_COEFF_P,
         };
         Predictor { coeff, weight: 0.25 }
     }

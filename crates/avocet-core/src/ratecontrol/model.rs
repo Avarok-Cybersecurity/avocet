@@ -65,7 +65,7 @@ pub const REF_INTER_PER_MB: f64 = 207.0;
 pub fn complexity_weight(ty: FrameType, cost: &FrameCost) -> f64 {
     let (own, reference) = match ty {
         FrameType::I => (cost.intra, REF_INTRA_PER_MB),
-        FrameType::P | FrameType::B => (cost.for_type(ty), REF_INTER_PER_MB),
+        FrameType::P | FrameType::B | FrameType::BRef => (cost.for_type(ty), REF_INTER_PER_MB),
     };
     let per_mb = own.max(1) as f64 / f64::from(cost.mbs.max(1));
     let offset = (6.0 * (1.0 - QCOMP) * log2(per_mb / reference)).clamp(-MAX_COMPLEXITY_QP, MAX_COMPLEXITY_QP);

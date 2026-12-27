@@ -17,6 +17,10 @@ use alloc::collections::VecDeque;
 
 /// Lowest QP a lossy frame or macroblock gets: QP 0 means lossless (spec 05 §1), WP8's path.
 pub const MIN_LOSSY_QP: u8 = 1;
+
+/// The share of the B offset (6 log2 pbratio) a middle reference B picture takes: halfway
+/// between P and B. Guessed, to be swept.
+pub const BREF_SHARE_OF_PB: f64 = 0.5;
 pub(super) const MAX_QP: f64 = 51.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +48,7 @@ pub struct RateController {
     pub(super) qp_max: f64,
     pub(super) qp_step: f64,
     pub(super) aq_strength_x100: Option<u16>,
-    pub(super) predictors: [Predictor; 3],
+    pub(super) predictors: [Predictor; 4],
     pub(super) cpb: Option<Cpb>,
     /// The P-equivalent QP of the last frame: planned (without a VBV, where the planned QP
     /// is the coded one) or accepted (with a VBV, which may raise it).
@@ -63,6 +67,9 @@ pub(super) fn slot(ty: FrameType) -> usize {
         FrameType::I => 0,
         FrameType::P => 1,
         FrameType::B => 2,
+        // Its own: it is coded from references two frames away, but its cost, like every
+        // frame's, is measured against the previous frame in output order.
+        FrameType::BRef => 3,
     }
 }
 
@@ -98,7 +105,7 @@ impl RateController {
             qp_max: f64::from(rc.qp_max.min(51)),
             qp_step: f64::from(rc.qp_step),
             aq_strength_x100,
-            predictors: [FrameType::I, FrameType::P, FrameType::B].map(Predictor::start),
+            predictors: [FrameType::I, FrameType::P, FrameType::B, FrameType::BRef].map(Predictor::start),
             cpb: params.rate.vbv().map(|v| Cpb::new(v, rc.vbv_init, params.fps)),
             last_base: None,
             vbv_violations: 0,
@@ -123,6 +130,7 @@ impl RateController {
             FrameType::I => self.ip_offset,
             FrameType::P => 0.0,
             FrameType::B => -self.pb_offset,
+            FrameType::BRef => -self.pb_offset * BREF_SHARE_OF_PB,
         }
     }
 
@@ -163,7 +171,8 @@ impl RateController {
             return match ty {
                 FrameType::I if qp > 0 => qp.saturating_sub(i_offset).max(MIN_LOSSY_QP),
                 FrameType::B if qp > 0 => qp.saturating_add(b_offset).min(MAX_QP as u8),
-                FrameType::I | FrameType::P | FrameType::B => qp,
+                FrameType::BRef if qp > 0 => qp.saturating_add(round(-self.type_offset(ty)) as u8).min(MAX_QP as u8),
+                FrameType::I | FrameType::P | FrameType::B | FrameType::BRef => qp,
             };
         }
         let mut base = self.wanted_base(ty, cost);

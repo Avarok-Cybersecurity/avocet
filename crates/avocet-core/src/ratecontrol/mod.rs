@@ -6,6 +6,8 @@
 //! bits a frame produced. The encoder decides how a planned frame is coded.
 
 pub mod abr;
+#[cfg(test)]
+mod bref_slots;
 pub mod controller;
 pub mod keyframe;
 mod lag;

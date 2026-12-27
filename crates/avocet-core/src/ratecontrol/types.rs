@@ -3,12 +3,14 @@
 //! coded frame.
 
 /// How a frame is predicted, which is all the rate controller distinguishes. An IDR
-/// picture is an I frame here; B frames are the non-reference B pictures.
+/// picture is an I frame here; B frames are the non-reference B pictures, `BRef` the
+/// middle reference B picture of a run (`Params::b_reference`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FrameType {
     I,
     P,
     B,
+    BRef,
 }
 
 /// Cost estimates of one frame from the half-resolution analysis: sums over macroblocks
@@ -40,7 +42,9 @@ impl FrameCost {
     pub fn for_type(&self, ty: FrameType) -> u64 {
         match ty {
             FrameType::I => self.intra,
-            FrameType::P | FrameType::B => self.inter.expect("an inter frame has a previous frame to predict from"),
+            FrameType::P | FrameType::B | FrameType::BRef => {
+                self.inter.expect("an inter frame has a previous frame to predict from")
+            }
         }
     }
 }
