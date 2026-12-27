@@ -128,6 +128,11 @@ win or a loss that this run can tell apart.
   byte-identical streams for every preset at one and four threads, and identical reconstructions
   at one thread (`bench/ci/driver_identity.py`). It also times both drivers' overhead outside the
   encode loop, interleaved; the report prints that per runner (before/after in 22.7).
+  Since then the driver maps the clip read-only (`bench/drivers/avocet/src/y4m.rs`), as x264
+  does, instead of reading each frame into a buffer: the read cost avocet two copies of every
+  frame that x264 does not make. **This changes the basis of avocet's wall-clock figures.** A
+  ratio measured before the change must not be set beside a later one without saying so; the
+  pull request that made it records the shift, old driver against new in one job.
 - **wasm clock.** In wasm both encoders are timed in-process by `performance.now()`: avocet from
   `createEncoder` to `flush` over frames in memory, ffmpeg.wasm around one `exec()` with the y4m
   already in its in-memory file system (its parsing inside the span). Both inputs are in memory;
