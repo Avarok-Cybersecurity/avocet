@@ -67,8 +67,10 @@ jobs:
 
   # Every test of the workspace (synthetic cells), then the middle-reference conformance and
   # thread tests on the clips, frame hashes printed; then each fault, which they must catch.
+  # The image of ci.yml's check job: the CLI's full-range test needs its FFmpeg (8.0.1);
+  # ubuntu-24.04's 6.1.1 converts full range to limited when it writes yuv420p.
   conformance:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
       AVOCET_SIMD: force
@@ -88,15 +90,17 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Workspace tests (synthetic cells)
-        run: cargo test --workspace --locked -- --test-threads 4
+        run: cargo test --workspace --locked --no-fail-fast -- --test-threads 4
         env:
           AVOCET_ALLOW_NO_MEDIA: "1"
       - name: Clips, under the names the conformance tests read
+        if: ${{ !cancelled() }}
         run: |
           python3 bench/ci/fetch_clips.py /tmp/media --clips pedestrian_area_1080p25_300f,sintel_trailer_1080p24_f480_300f,fourpeople_720p60_300f,parkrun_720p50_300f
           for f in /tmp/media/*_120.y4m; do ln -s "$f" "${f%_120.y4m}.y4m"; done
           ls -l /tmp/media
       - name: Middle-reference conformance and frame threads on the clips
+        if: ${{ !cancelled() }}
         run: cargo test -p avocet-harness --release --locked --test conformance_bref --test frame_threads_bref -- --nocapture --test-threads 2 2>&1 | tee /tmp/bref.txt | grep -E "match|cells|^test |test result|panicked|differ"
         shell: bash
         env:
