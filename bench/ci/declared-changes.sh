@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # The presets whose streams this change declares it changes, each declaration proven.
-# Usage: declared-changes.sh <merge base> <head>
-#        declared-changes.sh <previous tip> <merged commit> merged
-# (in a checkout with both, for "merged" a full one; GH_TOKEN and GITHUB_REPOSITORY set). Prints the
-# presets on one line.
+# Usage: declared-changes.sh <base> <head>   (in a full checkout; GH_TOKEN and GITHUB_REPOSITORY
+# set). base: a pull request's merge base, or main's previous tip. Prints the presets on one line.
 # A declaration is a file under stream-changes/ ADDED by this change (files already on the
 # base are history and grant nothing; edits and renames grant nothing), with the lines
 #   presets: <preset> ...
@@ -13,12 +11,12 @@
 # success with that SHA as AFTER, AB_SAME_STREAMS "false" and every declared preset in
 # AB_GATE_PRESETS, and its gate-verdict job concluded success; what the gate ran (GATE_FILES and
 # bench-ab.yml's gate jobs) is byte-equal at the run's commit and at the merge base; and the
-# codec sources (crates/ and bench/drivers/) are the same at that SHA and at the head. For a merged
-# change, whose branch may have been behind the previous tip, they must instead be what merging that
-# SHA into the previous tip gives: the measured change and nothing else.
+# head's codec sources (crates/ and bench/drivers/) are what merging that SHA into the base gives: the
+# measured change, nothing added and nothing lost. Codec changes the base gained since the measurement
+# may be in it because the identity gate proved that they keep every stream. A stream change declared
+# in the meantime did not, so after one the measurement counts no more.
 set -euo pipefail
-base=$1 head=$2 mode=${3:-change}
-case "$mode" in change | merged) ;; *) echo "::error::unknown mode '$mode'" >&2; exit 1 ;; esac
+base=$1 head=$2
 allowed=" ultrafast superfast "
 GATE_FILES=(bench/ci/gate.py bench/ci/bdrate.py bench/ci/common.py bench/ci/clips.py bench/ci/clips.json bench/wp9.py
   .github/actions/bench-setup/action.yml)
@@ -27,9 +25,6 @@ gate_jobs() { git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null | awk '/^
 setting() { git show "$1:.github/workflows/bench-ab.yml" | sed -n "s/^  $2: *//p" | head -1 | tr -d '"'; }
 presets=""
 fail=0
-# A merge needs the measured commit's history; comparing its files does not.
-depth=(--depth 1)
-[ "$mode" = change ] || depth=(--no-tags)
 field() { sed -n "s/^$1:[[:space:]]*//p" "$2" | head -1; }
 while IFS= read -r f; do
   case "$f" in "" | stream-changes/README.md) continue ;; esac
@@ -90,25 +85,28 @@ while IFS= read -r f; do
     continue
   fi
   # A squash merge leaves the measured commit off the base branch; fetch it by SHA.
-  git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q "${depth[@]}" origin "$sha" 2>/dev/null || true
+  git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q --no-tags origin "$sha" 2>/dev/null || true
   if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
     echo "::error::$f: the measured commit $sha cannot be fetched" >&2
     bad=1 fail=1
     continue
   fi
-  want=$sha
-  if [ "$mode" = merged ]; then
-    # Exit status 1 is a conflict somewhere: in the codec sources it leaves markers no head equals.
-    status=0
-    want=$(git merge-tree --write-tree --name-only "$base" "$sha" | head -1) || status=$?
-    if [ "$status" -gt 1 ] || ! git cat-file -e "$want^{tree}" 2>/dev/null; then
-      echo "::error::$f: the measured commit $sha cannot be merged into $base" >&2
-      bad=1 fail=1
-      continue
-    fi
+  fork=$(git merge-base "$base" "$sha") || fork=""
+  if [ -z "$fork" ]; then
+    echo "::error::$f: the measured commit $sha shares no history with $base" >&2
+    bad=1 fail=1
+    continue
   fi
+  since=$(git log -m --format= --diff-filter=A --name-only "$fork..$base" -- stream-changes/ | grep -vx stream-changes/README.md | sort -u || true)
+  if [ -n "$since" ]; then
+    echo "::error::$f: streams changed on the base after $sha was measured ($(paste -sd ' ' - <<< "$since")): measure again" >&2
+    bad=1 fail=1
+    continue
+  fi
+  # A conflict leaves its markers in the merged file, which no head equals: a resolution is unmeasured.
+  want=$(git merge-tree --write-tree --no-messages "$base" "$sha" | head -1) || true
   if ! git diff --quiet "$want" "$head" -- crates bench/drivers; then
-    echo "::error::$f: the codec sources changed after the measured commit $sha:" >&2
+    echo "::error::$f: the codec sources are not the measured commit $sha merged into $base:" >&2
     git diff --name-only "$want" "$head" -- crates bench/drivers | head -10 >&2 || true
     bad=1 fail=1
     continue

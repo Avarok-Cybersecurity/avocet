@@ -43,9 +43,7 @@ jobs:
         run: |
           base=$(git merge-base "$BASE" HEAD)
           echo "base=$base" >> "$GITHUB_OUTPUT"
-          mode=change
-          if [ "$GITHUB_EVENT_NAME" = push ]; then mode=merged; fi
-          presets=$(bench/ci/declared-changes.sh "$base" "$(git rev-parse HEAD)" "$mode")
+          presets=$(bench/ci/declared-changes.sh "$base" "$(git rev-parse HEAD)")
           echo "base $base, declared: ${presets:-none}"
           echo "presets=$presets" >> "$GITHUB_OUTPUT"
       - name: Rust toolchain from rust-toolchain.toml
