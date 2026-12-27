@@ -112,6 +112,14 @@ const fn motion(
     }
 }
 
+/// ultrafast and superfast compare by SAD, every slower row by SATD.
+const fn row_metric(preset: Preset) -> Metric {
+    match preset {
+        Preset::Ultrafast | Preset::Superfast => Metric::Sad,
+        _ => Metric::Satd,
+    }
+}
+
 /// Every row allows Intra_8x8; it takes effect where the row (or `--8x8dct`) turns the 8x8
 /// transform on. ultrafast keeps it off, so its streams stay Constrained Baseline.
 const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> PresetRow {
@@ -126,7 +134,7 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
         intra_nxn_inter: true,
-        decision_metric: Metric::Satd,
+        decision_metric: row_metric(preset),
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
             Deblock::Off

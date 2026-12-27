@@ -5,14 +5,18 @@
 mod common;
 
 use avocet_core::kernels::{Isa, Kernels};
-use avocet_core::params::{Metric, PRESETS, Params, Partitions, Settings, SubpelRing};
+use avocet_core::params::{Metric, PRESETS, Params, Partitions, Preset, Settings, SubpelRing};
 use common::settings::{buildable, ok};
 
 #[test]
-fn every_row_measures_by_satd_with_inter_nxn() {
+fn the_two_fastest_rows_decide_by_sad_and_every_row_has_inter_nxn() {
     for r in &PRESETS {
+        let decision = match r.preset {
+            Preset::Ultrafast | Preset::Superfast => Metric::Sad,
+            _ => Metric::Satd,
+        };
         let knobs = (r.motion.subpel_metric, r.decision_metric, r.intra_nxn_inter);
-        assert_eq!(knobs, (Metric::Satd, Metric::Satd, true), "{:?}", r.preset);
+        assert_eq!(knobs, (Metric::Satd, decision, true), "{:?}", r.preset);
     }
 }
 
@@ -54,14 +58,14 @@ fn knobs(f: &dyn Fn(&mut Settings)) -> (SubpelRing, Metric, Metric, bool) {
 fn each_setting_overrides_its_own_knob_only() {
     use Metric::{Sad, Satd};
     use SubpelRing::{Cross, Square};
-    assert_eq!(knobs(&|_| {}), (Cross, Satd, Satd, true), "ultrafast's row");
-    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Satd, Satd, true));
-    assert_eq!(knobs(&|s| s.subpel_metric = Some(Sad)), (Cross, Sad, Satd, true));
-    assert_eq!(knobs(&|s| s.decision_metric = Some(Sad)), (Cross, Satd, Sad, true));
-    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Satd, Satd, false));
+    assert_eq!(knobs(&|_| {}), (Cross, Satd, Sad, true), "ultrafast's row");
+    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Satd, Sad, true));
+    assert_eq!(knobs(&|s| s.subpel_metric = Some(Sad)), (Cross, Sad, Sad, true));
+    assert_eq!(knobs(&|s| s.decision_metric = Some(Satd)), (Cross, Satd, Satd, true));
+    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Satd, Sad, false));
     assert_eq!(
         knobs(&|s| s.subme = Some(9)),
-        (Cross, Satd, Satd, true),
+        (Cross, Satd, Sad, true),
         "subme sets the level"
     );
     let both = with(&|s| {
