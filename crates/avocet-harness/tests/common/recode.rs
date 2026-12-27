@@ -69,7 +69,7 @@ impl Recode {
             newest
         };
         let mut by_list = [MbPixels::ZERO, MbPixels::ZERO];
-        for (q, m) in MbRecord::of(h).motion.into_iter().enumerate() {
+        for (q, m) in MbRecord::of(h, true).motion.into_iter().enumerate() {
             let used = [(l0, m.l0), (newest, m.l1)].map(|(r, m)| (m.ref_idx >= 0).then_some((r, m)));
             for (l, out) in by_list.iter_mut().enumerate() {
                 // A list the quadrant does not use repeats the other: their average is it.
@@ -138,7 +138,7 @@ impl Schedule for Recode {
                 job.store(recon, &ctx, &mb.recon);
                 let entries = coder.code(&ctx, &row.window(&ctx), &mut mb);
                 row.store(ctx.mb_x, &entries);
-                *record = MbRecord::of(&mb.head);
+                *record = job.record(&mb.head);
             }
             coded.push(coder.finish());
         }

@@ -182,17 +182,18 @@ pub fn predict_luma(r: &RefPicture, area: Area, mv: Mv, out: &mut [u8], out_stri
 }
 
 /// The samples `predict_luma` would give, with their row stride: where they lie in the
-/// reference if they are one plane's, else averaged into `buf`.
+/// reference if they are one plane's, else averaged into `buf` (cleared at its first use only).
 pub fn luma_samples<'a>(
     r: &'a RefPicture,
     area: Area,
     mv: Mv,
-    buf: &'a mut [u8; 256],
+    buf: &'a mut Option<[u8; 256]>,
     k: &Kernels,
 ) -> (&'a [u8], usize) {
     match luma_source(r, area, mv) {
         (xi, yi, (tap, None)) => (tap_rows(r, xi, yi, tap), r.luma.stride()),
         _ => {
+            let buf = buf.get_or_insert([0; 256]);
             predict_luma(r, area, mv, buf, 16, k);
             (&buf[..], 16)
         }

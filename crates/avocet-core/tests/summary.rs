@@ -120,7 +120,7 @@ proptest! {
             MbHead { inter_8x8, ..h }
         };
         let mut heads: Vec<MbHead> = mbs.iter().map(head).collect();
-        let mut records: Vec<MbRecord> = heads.iter().map(MbRecord::of).collect();
+        let mut records: Vec<MbRecord> = heads.iter().map(|h| MbRecord::of(h, true)).collect();
         for (r, h) in records.iter().zip(&heads) {
             prop_assert_eq!((r.is_intra(), r.is_skip(), r.transform_8x8()), (h.is_intra(), h.is_skip(), h.transform_8x8()));
             for i in 0..16 {
