@@ -131,7 +131,7 @@ fn satd16_rows(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
 fn satd16_fixed<const H: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize) -> u32 {
     let (a, b) = (Block::new(a, sa, 16, H), Block::new(b, sb, 16, H));
     let mut total = _mm256_setzero_si256();
-    for q in 0..H / 4 {
+    for q in 1..H / 4 {
         total = _mm256_add_epi32(total, strip(&a, &b, 4 * q));
     }
     hsum32(total)
