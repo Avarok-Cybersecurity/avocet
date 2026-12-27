@@ -16,7 +16,7 @@ pub use super::pred4x4::{
 /// one line (p′[-1, 7..0], p′[-1, -1], p′[0..15, -1]; `pred4x4::Line` does the same for 4x4) with the two- and
 /// three-tap averages along it, computed once for all nine modes. Every directional sample is
 /// one of those averages, so a mode's rows are slices of them or, for the three modes that
-/// step two samples per column, a fixed gather (`MAPS`).
+/// mix the two, of a short line gathered from them (`LINES`).
 #[derive(Clone, Copy, Debug)]
 pub struct Filtered {
     e: Edge8,
@@ -131,21 +131,42 @@ const fn gather(mode: u8, x: i32, y: i32) -> usize {
     i as usize
 }
 
-const fn map(mode: u8) -> [u8; 64] {
-    let mut m = [0u8; 64];
-    let mut n = 0;
-    while n < 64 {
-        m[n] = gather(mode, (n % 8) as i32, (n / 8) as i32) as u8;
-        n += 1;
+/// Samples on a `line`, and where its row `y` starts: vertical-right moves one sample along
+/// per two rows (even rows on the first eleven samples, odd rows on the rest), the other two
+/// modes two samples per row.
+const LINE: usize = 22;
+
+const fn start(mode: u8, y: usize) -> usize {
+    match mode {
+        VERTICAL_RIGHT => 11 * (y % 2) + 3 - y / 2,
+        HORIZONTAL_DOWN => 14 - 2 * y,
+        _ => 2 * y,
     }
-    m
 }
 
-/// `gather` for vertical-right, horizontal-down and horizontal-up, in that order.
-const MAPS: [[u8; 64]; 3] = [map(VERTICAL_RIGHT), map(HORIZONTAL_DOWN), map(HORIZONTAL_UP)];
+/// The indices into `Filtered::u` of the samples whose windows of eight are the rows of
+/// `mode`. Compiling proves it: every sample of every row must be the one `gather` gives.
+const fn line(mode: u8) -> [u8; LINE] {
+    const UNSET: u8 = u8::MAX;
+    let mut l = [UNSET; LINE];
+    let mut n = 0;
+    while n < 64 {
+        let (at, i) = (
+            start(mode, n / 8) + n % 8,
+            gather(mode, (n % 8) as i32, (n / 8) as i32) as u8,
+        );
+        assert!(l[at] == UNSET || l[at] == i, "the rows are windows of one line");
+        l[at] = i;
+        n += 1;
+    }
+    l
+}
+
+/// `line` for vertical-right, horizontal-down and horizontal-up, in that order.
+const LINES: [[u8; LINE]; 3] = [line(VERTICAL_RIGHT), line(HORIZONTAL_DOWN), line(HORIZONTAL_UP)];
 
 /// Eight rows, row `y` the eight samples of `u` from `start(y)`.
-fn rows(u: &[u8; U], start: impl Fn(usize) -> usize) -> [u8; 64] {
+fn rows<const M: usize>(u: &[u8; M], start: impl Fn(usize) -> usize) -> [u8; 64] {
     let mut out = [0u8; 64];
     for (y, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
         row.copy_from_slice(&u[start(y)..start(y) + 8]);
@@ -186,16 +207,12 @@ pub fn predict(mode: u8, f: &Filtered) -> [u8; 64] {
             }
         }),
         _ => {
-            let m = &MAPS[match mode {
+            let l = &LINES[match mode {
                 VERTICAL_RIGHT => 0,
                 HORIZONTAL_DOWN => 1,
                 _ => 2,
             }];
-            let mut out = [0u8; 64];
-            for (o, &i) in out.iter_mut().zip(m) {
-                *o = u[usize::from(i)];
-            }
-            out
+            rows(&l.map(|i| u[usize::from(i)]), |y| start(mode, y))
         }
     }
 }
