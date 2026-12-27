@@ -11,6 +11,7 @@ mod simd_kernels {
     mod dct8;
     mod deblock;
     mod exact;
+    mod hadamard8;
     mod halve;
     mod idct;
     mod lowres;

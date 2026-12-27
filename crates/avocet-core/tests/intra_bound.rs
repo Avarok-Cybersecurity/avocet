@@ -64,6 +64,7 @@ fn params(k: Kernels, intra8x8: bool) -> AnalysisParams {
         intra4x4: true,
         transform_8x8_mode: intra8x8,
         intra8x8,
+        inter8x8: false,
         intra_nxn_inter: true,
         metric: Metric::Satd,
         chroma_qp_offset: 0,
