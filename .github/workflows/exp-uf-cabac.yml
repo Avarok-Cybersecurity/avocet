@@ -1,0 +1,78 @@
+name: exp-uf-cabac
+
+# One-off measurement on a throwaway branch (never merged): option sets a, b and d of the ultrafast preset
+# on this tree's encoder, against each other and x264 (bench/ci/levers.py). The predictions,
+# written before the run, are in bench/ci/uf-cabac-notes.md, and head the report.
+
+on:
+  push:
+    branches: ["exp/uf-cabac"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  levers:
+    name: levers ${{ matrix.clip }} ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aq, psnr]
+        clip: [pedestrian_area_1080p25_300f, sintel_trailer_1080p24_f480_300f, fourpeople_720p60_300f, johnny_720p60, parkrun_720p50_300f, screen_share_720p30]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BENCH_RUNNER: ubuntu-24.04
+      BENCH_MODE: ${{ matrix.mode }}
+      CLIPS: ${{ matrix.clip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Group of the clip
+        run: |
+          group=$(python3 bench/ci/clips.py groups "$CLIPS" | python3 -c 'import json, sys; g = json.load(sys.stdin); assert len(g) == 1, g; print(g[0])')
+          echo "BENCH_GROUP=$group" | tee -a "$GITHUB_ENV"
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+          group: ${{ env.BENCH_GROUP }}
+      - name: Quality and time
+        run: python3 bench/ci/levers.py run --clip "$CLIPS" --rounds 7 --min-wall-s 2 --out "levers-$CLIPS-$BENCH_MODE.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: levers-${{ matrix.clip }}-${{ matrix.mode }}
+          path: |
+            levers-*.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: levers
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: levers-*
+          path: results
+          merge-multiple: true
+      - name: Tables
+        run: |
+          set -o pipefail
+          { cat bench/ci/uf-cabac-notes.md; echo; echo "# Measured"; echo; python3 bench/ci/levers.py report results; } | tee levers.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: levers-report
+          path: |
+            levers.md
+            results
