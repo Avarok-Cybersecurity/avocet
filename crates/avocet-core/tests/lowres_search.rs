@@ -148,4 +148,36 @@ proptest! {
             }
         }
     }
+
+    /// Half-resolution samples mostly at the extremes: each source 2x2 block is flat, so that
+    /// the average keeps them, and edges and blocks differ by up to 255.
+    #[test]
+    fn intra_costs_hold_on_full_range_noise(seed in any::<u64>()) {
+        let geo = avocet_core::params::Geometry::new(64, 48).expect("size");
+        let mut p = avocet_core::frame::Picture::new(&geo).y;
+        let (w, mut s) = (p.width() / 2, seed);
+        let samples: Vec<u8> = (0..w * p.height() / 2)
+            .map(|_| {
+                s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                match s >> 61 {
+                    0..=2 => 0,
+                    3..=5 => 255,
+                    _ => (s >> 32) as u8,
+                }
+            })
+            .collect();
+        let stride = p.width();
+        for (i, v) in p.data_mut().iter_mut().enumerate() {
+            *v = samples[i / stride / 2 * w + i % stride / 2];
+        }
+        let hc = half(&p);
+        for isa in Isa::available() {
+            let k = Kernels::new(isa);
+            let cur = LowRes::new(&p, false, &k);
+            let (bw, bh) = cur.blocks();
+            for (by, bx) in (0..bh).flat_map(|y| (0..bw).map(move |x| (y, x))) {
+                prop_assert_eq!(block_cost(&cur, None, bx, by, (0, 0), (0, 0), &k), reference(&hc, None, bx, by, (0, 0), (0, 0), &k));
+            }
+        }
+    }
 }

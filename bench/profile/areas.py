@@ -57,7 +57,7 @@ RULES = [
                                        r"clear_page|copy_user|page_fault|do_anonymous_page"),
     # --- avocet, by source file -------------------------------------------------------------
     ("lookahead/rate control", "file", r"avocet-core/src/(kernels/halve|input/summary)\.rs$|avocet-simd/src/halve_rows\.rs$"
-                                       r"|avocet-simd/src/(x86|neon)/(halve|sums)\.rs$"),
+                                       r"|avocet-simd/src/(x86|neon)/(halve|lowres|sums)\.rs$"),
     ("deblock", "file", r"avocet-core/src/deblock/|avocet-simd/src/x86/dbk|avocet-simd/src/neon/(deblock|edges)"
                         r"|avocet/src/pool/deblock\.rs$"),
     ("MC/interpolation", "func", r"\b(avg2|chroma_mc|chroma_body|chroma_h|chroma_v)"),
@@ -89,7 +89,7 @@ RULES = [
     ("mode decision", "func", r"avocet_core::analysis::(pmb|bmb|cost|decision)::"),
     ("entropy", "func", r"avocet_core::(entropy|bitstream)::"),
     ("lookahead/rate control", "func", r"avocet_core::(ratecontrol|analysis::(aq|weights)|kernels::halve|input::summary)::"
-                                       r"|avocet_simd::(\w+::)?(halve|halve_rows|sums)::"),
+                                       r"|avocet_simd::(\w+::)?(halve|halve_rows|lowres|sums)::"),
     ("frame I/O and plumbing", "file", r"avocet-(core|simd)/src/|avocet/src/|bench/drivers/avocet/"),
     # --- x264, by symbol name ---------------------------------------------------------------
     ("lookahead/rate control", "func", r"slicetype|lowres|lookahead|ratecontrol|rc_analyse|x264_8_rc_|"

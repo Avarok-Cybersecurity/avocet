@@ -7,6 +7,7 @@
 
 use super::types::FrameCost;
 use crate::frame::Plane;
+use crate::kernels::satd::satd;
 use crate::kernels::{Kernels, halve};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -97,15 +98,18 @@ impl LowRes {
             (Some(e), None) | (None, Some(e)) => (sum(&e) + 4) >> 3,
             (None, None) => 128,
         } as u8;
-        let mut best = k.satd_n(src, &[dc; B * B], B);
-        if let Some(t) = top {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| t[i % B]), B));
-        }
-        if let Some(l) = left {
-            best = best.min(k.satd_n(src, &core::array::from_fn::<u8, 64, _>(|i| l[i / B]), B));
-        }
-        best
+        k.lowres_intra(src, dc, top.as_ref(), left.as_ref())
     }
+}
+
+/// The least SATD of `src` against its DC prediction and, where the edges exist, its vertical
+/// (from `top`) and horizontal (from `left`) ones: the portable `Kernels::lowres_intra`.
+pub(crate) fn least_satd(src: &[u8; B * B], dc: u8, top: Option<&[u8; B]>, left: Option<&[u8; B]>) -> u32 {
+    let satd_of = |pred: [u8; B * B]| satd(src, B, &pred, B, B, B);
+    let flat = satd_of([dc; B * B]);
+    let vertical = top.map(|t| satd_of(core::array::from_fn(|i| t[i % B])));
+    let horizontal = left.map(|l| satd_of(core::array::from_fn(|i| l[i / B])));
+    [vertical, horizontal].into_iter().flatten().fold(flat, u32::min)
 }
 
 /// Diamond search around the candidates; returns the SATD at the best SAD position. A
