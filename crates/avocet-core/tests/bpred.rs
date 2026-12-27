@@ -31,7 +31,7 @@ fn expected(lists: [&RefPicture; 2], (x0, y0): (isize, isize), motion: &[BiMotio
     let mut one = [MbPixels::ZERO, MbPixels::ZERO];
     let used = [0, 1].map(|l| motion[0].list(l).ref_idx == 0);
     for l in (0..2).filter(|&l| used[l]) {
-        for q in 0..4 {
+        for (q, quadrant) in motion.iter().enumerate() {
             let (qx, qy) = (q % 2, q / 2);
             let area = |s: isize| Area {
                 x: (x0 + 8 * qx as isize) / s,
@@ -39,7 +39,7 @@ fn expected(lists: [&RefPicture; 2], (x0, y0): (isize, isize), motion: &[BiMotio
                 w: 8 / s as usize,
                 h: 8 / s as usize,
             };
-            let (r, mv, p) = (lists[l], motion[q].list(l).mv, &mut one[l]);
+            let (r, mv, p) = (lists[l], quadrant.list(l).mv, &mut one[l]);
             predict_luma(r, area(1), mv, &mut p.y[128 * qy + 8 * qx..], 16, &k);
             predict_chroma(&r.cb, area(2), mv, &mut p.cb[32 * qy + 4 * qx..], 8, &k);
             predict_chroma(&r.cr, area(2), mv, &mut p.cr[32 * qy + 4 * qx..], 8, &k);
