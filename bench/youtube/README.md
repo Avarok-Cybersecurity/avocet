@@ -57,7 +57,7 @@ policy lets it reach only this server.
 
 ## Clips
 
-The first ten seconds of each, except Sintel (frames 480 to 719 of the trailer). Whoever uploads grants
+The first ten seconds of each, except Sintel (frames 480 to 719 of the trailer) and wikipedia (all 130 frames, 4.3 seconds). Whoever uploads grants
 YouTube the licence in its terms, so the first three clips, which carry no conditions, are the simplest.
 
 | clip | why | source | terms | credit |
