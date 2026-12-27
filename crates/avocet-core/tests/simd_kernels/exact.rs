@@ -49,6 +49,18 @@ fn exact_sad_and_satd() {
 }
 
 #[test]
+fn exact_mb_sums() {
+    for stride in [16, 19] {
+        let p = exact(16, stride, 16, 10);
+        let rows = || p.chunks(stride).flat_map(|r| &r[..16]).map(|&v| u32::from(v));
+        let want = [rows().sum::<u32>(), rows().map(|v| v * v).sum::<u32>()];
+        for (name, k) in every_isa() {
+            assert_eq!((k.mb_sums)(&p, stride), want, "{name} stride {stride}");
+        }
+    }
+}
+
+#[test]
 fn exact_pixel_kernels() {
     let r = reference();
     let q = quant4(20, DeadZone::Intra, 15);
@@ -133,6 +145,25 @@ fn exact_half_row() {
         };
         for (name, k) in every_isa() {
             assert_eq!(run(k.half_row), run(r.half_row), "{name} {n}");
+        }
+    }
+}
+
+/// Rows of every kind the native forms take: one 16-wide step, a step and one, one short of
+/// a 32-wide step, one such step, a step and one, and more.
+#[test]
+fn exact_halve() {
+    let r = reference();
+    for (w, h) in [(16, 3), (17, 2), (31, 1), (32, 2), (33, 3), (40, 1)] {
+        let (ss, ds) = (2 * w + 1, w + 2);
+        let src = exact(2 * w, ss, 2 * h, 11);
+        let run = |f: avocet_simd::HalveFn| {
+            let mut dst = vec![7; (h - 1) * ds + w];
+            f(&mut dst, ds, &src, ss, w, h);
+            dst
+        };
+        for (name, k) in every_isa() {
+            assert_eq!(run(k.halve), run(r.halve), "{name} {w}x{h}");
         }
     }
 }

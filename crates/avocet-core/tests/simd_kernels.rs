@@ -11,10 +11,12 @@ mod simd_kernels {
     mod dct8;
     mod deblock;
     mod exact;
+    mod halve;
     mod idct;
     mod mc;
     mod quant;
     mod quant_mb;
     mod sad;
     mod satd;
+    mod sums;
 }

@@ -3,13 +3,13 @@
 //! ISA's kernel where it has one, else the portable code of this module, which is also the
 //! reference every SIMD kernel is tested against.
 
-use super::{mc, sad, satd};
+use super::{halve, mc, sad, satd};
 use crate::deblock::edge;
 use crate::params::Metric;
 use avocet_simd::{
     Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter, HalfRowFn,
-    IdctAddFn, Intra4x4SatdFn, Isa, Quant4, Quant8, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn,
-    Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn,
+    HalveFn, IdctAddFn, Intra4x4SatdFn, Isa, MbSumsFn, Quant4, Quant8, Quant8x8Out, Quant16, QuantChromaFn,
+    QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn,
 };
 
 /// Whether this target can have native kernels. Where it cannot (wasm32), every call goes
@@ -53,6 +53,8 @@ slots! {
     sad8_x4: Sad4Fn = sad::sad_x4::<8>, fn(a: &[u8], sa: usize, b: [&[u8]; 4], sb: usize, h: usize) -> [u32; 4];
     satd: SatdFn = satd::satd, fn(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32;
     satd4x4: Satd4x4Fn = crate::analysis::cost::satd4x4_of, fn(s: &[u8; 16], p: &[u8; 16]) -> u32;
+    /// Sum and sum of squares of a macroblock's samples.
+    mb_sums: MbSumsFn = crate::input::summary::mb_sums, fn(p: &[u8], stride: usize) -> [u32; 2];
     intra4x4_satd: Intra4x4SatdFn = crate::intra::pred4x4::satd_all,
         fn(s: &[u8; 16], v: &[u8; 48], taps: &[[u8; 16]; 9]) -> [u32; 9];
     sub_quant8x8: SubQuant8x8Fn = crate::transform::quant::sub_quant8x8_portable,
@@ -68,6 +70,9 @@ slots! {
         fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize, xf: u8, yf: u8);
     half_row: HalfRowFn = mc::half_row,
         fn(h: &mut [u8], v: &mut [u8], c: &mut [u8], mid: &mut [i16], rows: [&[u8]; 6]);
+    /// Widths of `HALVE_MIN_WIDTH` and up (`halve::halve` takes any, and is called for
+    /// narrower directly).
+    halve: HalveFn = halve::halve, fn(dst: &mut [u8], ds: usize, src: &[u8], ss: usize, w: usize, h: usize);
     idct4x4_add: IdctAddFn = crate::analysis::block::idct4x4_add,
         fn(dst: &mut [u8], ds: usize, pred: &[u8], ps: usize, d: &[i32; 16]);
     dct8_quant: Dct8QuantFn = avocet_simd::dct8::quant, fn(src: &[u8; 64], pred: &[u8; 64], q: &Quant8) -> [i32; 64];
