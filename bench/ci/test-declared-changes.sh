@@ -36,7 +36,7 @@ jq -er --arg id "${path%%/*}" --arg part "$part" '.[$id][$part]' "$RUNS" | jq -r
 STUB
 chmod +x "$tmp/bin/gh"
 PATH="$tmp/bin:$PATH"
-commit() { git -C "$tmp/w" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false commit -qm "$1"; git -C "$tmp/w" rev-parse HEAD; }
+commit() { git -C "$tmp/w" -c user.name=control -c user.email=control@invalid -c commit.gpgsign=false commit --allow-empty -qm "$1"; git -C "$tmp/w" rev-parse HEAD; }
 
 # A base, and a head on it with the measured commit's codec sources and one declaration.
 case_of() { # <base> <presets> <run> <measured>
@@ -58,9 +58,9 @@ edited_base() {
 }
 
 fails=0
-expect() { # <name> <base> <head> <"ok: presets" | error text>
+expect() { # <name> <base> <head> <"ok: presets" | error text> [merged]
   local out code=0
-  out=$("$here/declared-changes.sh" "$2" "$3" 2>&1) || code=$?
+  out=$("$here/declared-changes.sh" "$2" "$3" "${@:5}" 2>&1) || code=$?
   local errors
   errors=$(grep -c '::error::' <<< "$out" || true)
   case "$4" in
@@ -85,4 +85,24 @@ expect "a run GitHub no longer has" "$GATED_COMMIT" "$head" "run 1 cannot be rea
 base=$(edited_base)
 head=$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")
 expect "a gate that is not the merge base's" "$base" "$head" "is not the merge base's"
+
+# After the merge. The base has moved since the measured commit left it: pmb.rs differs between their
+# merge base and GATED_COMMIT.
+squash() { # [<file> <commit>]: the measured change merged into the base, that file then taken from the commit
+  case_of "$GATED_COMMIT" ultrafast "$GATED_RUN" "$GATED_AFTER" > /dev/null
+  git -C "$tmp/w" checkout -q "$(git merge-tree --write-tree "$GATED_COMMIT" "$GATED_AFTER" | head -1)" -- crates bench/drivers
+  [ $# = 0 ] || git -C "$tmp/w" checkout -q "$2" -- "$1"
+  commit squash
+}
+pmb=crates/avocet-core/src/analysis/pmb.rs presets_rs=crates/avocet-core/src/params/presets.rs
+head=$(squash)
+expect "merged behind the tip, the measured change alone" "$GATED_COMMIT" "$head" "ok: ultrafast" merged
+expect "the same commit judged as a change" "$GATED_COMMIT" "$head" "the codec sources changed after"
+head=$(squash "$pmb" "$GATED_AFTER")
+expect "merged, undoing what main had gained" "$GATED_COMMIT" "$head" "the codec sources changed after" merged
+head=$(squash "$presets_rs" "$GATED_COMMIT")
+expect "merged, part of the measured change missing" "$GATED_COMMIT" "$head" "the codec sources changed after" merged
+head=$(squash "$presets_rs" "$OLD_AFTER")
+expect "merged, a codec file that was not measured" "$GATED_COMMIT" "$head" "the codec sources changed after" merged
+expect "an unknown mode" "$GATED_COMMIT" "$head" "unknown mode" squashed
 exit $fails

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The presets whose streams this change declares it changes, each declaration proven.
-# Usage: declared-changes.sh <merge base> <head>   (in a checkout with both; GH_TOKEN and
-# GITHUB_REPOSITORY set). Prints the presets on one line.
+# Usage: declared-changes.sh <merge base> <head>
+#        declared-changes.sh <previous tip> <merged commit> merged
+# (in a checkout with both, for "merged" a full one; GH_TOKEN and GITHUB_REPOSITORY set). Prints the
+# presets on one line.
 # A declaration is a file under stream-changes/ ADDED by this change (files already on the
 # base are history and grant nothing; edits and renames grant nothing), with the lines
 #   presets: <preset> ...
@@ -11,9 +13,12 @@
 # success with that SHA as AFTER, AB_SAME_STREAMS "false" and every declared preset in
 # AB_GATE_PRESETS, and its gate-verdict job concluded success; what the gate ran (GATE_FILES and
 # bench-ab.yml's gate jobs) is byte-equal at the run's commit and at the merge base; and the
-# codec sources (crates/ and bench/drivers/) are the same at that SHA and at the head.
+# codec sources (crates/ and bench/drivers/) are the same at that SHA and at the head. For a merged
+# change, whose branch may have been behind the previous tip, they must instead be what merging that
+# SHA into the previous tip gives: the measured change and nothing else.
 set -euo pipefail
-base=$1 head=$2
+base=$1 head=$2 mode=${3:-change}
+case "$mode" in change | merged) ;; *) echo "::error::unknown mode '$mode'" >&2; exit 1 ;; esac
 allowed=" ultrafast superfast "
 GATE_FILES=(bench/ci/gate.py bench/ci/bdrate.py bench/ci/common.py bench/ci/clips.py bench/ci/clips.json bench/wp9.py
   .github/actions/bench-setup/action.yml)
@@ -22,6 +27,9 @@ gate_jobs() { git show "$1:.github/workflows/bench-ab.yml" 2>/dev/null | awk '/^
 setting() { git show "$1:.github/workflows/bench-ab.yml" | sed -n "s/^  $2: *//p" | head -1 | tr -d '"'; }
 presets=""
 fail=0
+# A merge needs the measured commit's history; comparing its files does not.
+depth=(--depth 1)
+[ "$mode" = change ] || depth=(--no-tags)
 field() { sed -n "s/^$1:[[:space:]]*//p" "$2" | head -1; }
 while IFS= read -r f; do
   case "$f" in "" | stream-changes/README.md) continue ;; esac
@@ -82,15 +90,26 @@ while IFS= read -r f; do
     continue
   fi
   # A squash merge leaves the measured commit off the base branch; fetch it by SHA.
-  git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q --depth 1 origin "$sha" 2>/dev/null || true
+  git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q "${depth[@]}" origin "$sha" 2>/dev/null || true
   if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
     echo "::error::$f: the measured commit $sha cannot be fetched" >&2
     bad=1 fail=1
     continue
   fi
-  if ! git diff --quiet "$sha" "$head" -- crates bench/drivers; then
+  want=$sha
+  if [ "$mode" = merged ]; then
+    # Exit status 1 is a conflict somewhere: in the codec sources it leaves markers no head equals.
+    status=0
+    want=$(git merge-tree --write-tree --name-only "$base" "$sha" | head -1) || status=$?
+    if [ "$status" -gt 1 ] || ! git cat-file -e "$want^{tree}" 2>/dev/null; then
+      echo "::error::$f: the measured commit $sha cannot be merged into $base" >&2
+      bad=1 fail=1
+      continue
+    fi
+  fi
+  if ! git diff --quiet "$want" "$head" -- crates bench/drivers; then
     echo "::error::$f: the codec sources changed after the measured commit $sha:" >&2
-    git diff --name-only "$sha" "$head" -- crates bench/drivers | head -10 >&2 || true
+    git diff --name-only "$want" "$head" -- crates bench/drivers | head -10 >&2 || true
     bad=1 fail=1
     continue
   fi

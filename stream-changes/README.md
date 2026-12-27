@@ -25,7 +25,9 @@ and any explanation below them.
   `clips.py`, `clips.json`, `bench/wp9.py`, the bench-setup action and bench-ab.yml's gate jobs,
   byte-equal at the run's commit and at the merge base. If main changes them, measure again.
 - The codec sources (`crates/` and `bench/drivers/`) must be the same at that SHA and at the
-  head. A change to them after the measurement needs a new run and a new SHA in the file.
+  head. A change to them after the measurement needs a new run and a new SHA in the file. After the
+  merge, on main, they must be what merging that SHA into the previous tip gives, so other changes
+  merged in the meantime do not count against it.
 - The declared presets must still give one stream per cell across 1, 2, 4, 8 and 16 threads
   and every table, and must differ from the base in at least one cell; every other preset must
   equal the base.
