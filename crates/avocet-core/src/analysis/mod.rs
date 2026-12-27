@@ -5,7 +5,7 @@
 pub mod aq;
 pub mod block;
 pub mod bmb;
-mod bpred;
+pub mod bpred;
 pub mod chroma;
 pub mod cost;
 pub mod ctx;

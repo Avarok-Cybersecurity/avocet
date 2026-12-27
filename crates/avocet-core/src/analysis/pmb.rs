@@ -2,6 +2,7 @@
 //! to code, otherwise the cheapest of the searched partitionings and Intra, then the residual.
 
 use super::cost::{I16X16_MB_BITS, lambda};
+use super::ctx::MbCtx;
 use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
 use super::decision::{InterPred, LumaMode, MbHead};
 use super::inter_code;
@@ -147,15 +148,17 @@ pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, inter_8x8: bool, 
     };
 }
 
+/// `edges` gathers the macroblock's intra neighbours, which only an intra trial reads: most
+/// macroblocks are decided without one.
 pub fn analyse_p_mb(
-    nb: &Neighbours,
+    ctx: &MbCtx,
+    edges: impl FnOnce() -> Neighbours,
     mnb: &MotionNb,
     src: &SourceMb,
     ip: &InterParams,
     ap: &AnalysisParams,
     out: &mut MbState,
 ) {
-    let ctx = &nb.ctx;
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
     let (x0, y0) = ((16 * ctx.mb_x) as isize, (16 * ctx.mb_y) as isize);
@@ -217,9 +220,10 @@ pub fn analyse_p_mb(
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).
     if best.cost > skip_bound {
-        let i16 = luma16::choose(nb, &src.y, ap.metric, k);
+        let nb = edges();
+        let i16 = luma16::choose(&nb, &src.y, ap.metric, k);
         if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
-            return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
+            return analyse_mb_with(&nb, src, &ap.in_inter_picture(), i16, out);
         }
     }
     let p = best.pred;

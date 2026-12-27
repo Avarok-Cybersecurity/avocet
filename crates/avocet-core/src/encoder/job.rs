@@ -118,7 +118,9 @@ impl PictureJob<'_> {
         (l0, l1): (&[&RefPicture], &[&RefPicture]),
         out: &mut MbState,
     ) {
-        let nb = Neighbours::from_window(recon, win, ctx);
+        // The intra neighbours, gathered only where intra is tried (`recon` does not change
+        // while the macroblock is analysed).
+        let edges = || Neighbours::from_window(recon, win, ctx);
         let mb = source_mb(self.src.picture(), ctx);
         assert_eq!(
             self.weighted.is_some(),
@@ -147,8 +149,16 @@ impl PictureJob<'_> {
             },
         );
         match self.kind {
-            FrameKind::Idr | FrameKind::I => analyse_mb(&nb, &mb, self.analysis, out),
-            FrameKind::P => analyse_p_mb(&nb, &MotionNb::from_window(win, 0), &mb, &inter, self.analysis, out),
+            FrameKind::Idr | FrameKind::I => analyse_mb(&edges(), &mb, self.analysis, out),
+            FrameKind::P => analyse_p_mb(
+                ctx,
+                edges,
+                &MotionNb::from_window(win, 0),
+                &mb,
+                &inter,
+                self.analysis,
+                out,
+            ),
             FrameKind::B => {
                 let mnb = [0, 1].map(|l| MotionNb::from_window(win, l));
                 // The co-located motion of the lent RefPicList1[0] (a driver lends it by rows).
@@ -158,7 +168,7 @@ impl PictureJob<'_> {
                     l1: inter1,
                     col,
                 };
-                analyse_b_mb(&nb, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis, out)
+                analyse_b_mb(ctx, edges, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis, out)
             }
         }
     }
