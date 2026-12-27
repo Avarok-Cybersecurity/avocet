@@ -19,10 +19,11 @@ P
   if grep -q "test result: FAILED" m.log; then echo "caught   $1: $(grep -m1 "^test .*FAILED" m.log)"; else echo "SURVIVED OR UNBUILT $1"; tail -20 m.log; bad=1; fi
   git checkout -q -- "$2"; touch "$2"
 }
-# shellcheck disable=SC2086
-cargo test --locked $unit 2>&1 | grep -E "test result|error|panicked"
-# shellcheck disable=SC2086
-cargo test --locked $conf 2>&1 | grep -E "test result|error|panicked"
+for t in "$unit" "$conf"; do
+  # shellcheck disable=SC2086
+  cargo test --locked $t > m.log 2>&1 || { echo "BASELINE RED: $t"; tail -30 m.log; exit 1; }
+  echo "unmutated, green: $t: $(grep "test result" m.log)"
+done
 try "luma averages list 0 with itself" $F "$unit" "s0, stride0, s1, stride1" "s0, stride0, s0, stride0"
 try "luma strides swapped" $F "$unit" "s0, stride0, s1, stride1" "s0, stride1, s1, stride0"
 try "Cr from Cb" $F "$unit" "p.map(|p| &p.cr)" "p.map(|p| &p.cb)"
