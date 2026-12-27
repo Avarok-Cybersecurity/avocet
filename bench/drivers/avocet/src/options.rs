@@ -55,6 +55,13 @@ pub fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
                     _ => fail("--intra-nxn-inter 0|1"),
                 })
             }
+            "--intra-trial" => {
+                s.intra_trial = Some(match it.next().map(String::as_str) {
+                    Some("1") => true,
+                    Some("0") => false,
+                    _ => fail("--intra-trial 0|1"),
+                })
+            }
             "--weightp" => s.weighted_pred = Some(num(it.next()) != 0),
             "--pbratio" => s.pbratio = Some(real(it.next(), "--pbratio")),
             "--aq-strength" => s.aq_strength = Some(real(it.next(), "--aq-strength")),

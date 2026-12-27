@@ -65,6 +65,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
             subpel_metric: Metric::Satd,
             partitions: false,
             early_skip: true,
+            intra_trial: false,
         },
         limits: MvLimits {
             x: (-8192, 8191),

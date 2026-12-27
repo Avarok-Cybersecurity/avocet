@@ -107,6 +107,7 @@ const fn motion(subpel_metric: Metric, (method, (subpel, subpel_ring), partition
         subpel_metric,
         partitions,
         early_skip,
+        intra_trial: false,
     }
 }
 

@@ -2,7 +2,7 @@
 //! to code, otherwise the cheapest of the searched partitionings and Intra, then the residual.
 
 use super::cost::{I16X16_MB_BITS, lambda};
-use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
+use super::decide::{AnalysisParams, analyse_mb_below, analyse_mb_with, inter_transform};
 use super::decision::{InterPred, LumaMode, MbHead};
 use super::inter_code;
 use super::luma16;
@@ -218,7 +218,13 @@ pub fn analyse_p_mb(
     // quantisation; below that, intra cannot win (a heuristic, not normative).
     if best.cost > skip_bound {
         let i16 = luma16::choose(nb, &src.y, ap.metric, k);
-        if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
+        if ip.motion.intra_trial {
+            // Every intra mode against the inter cost, with the same mb_type overhead.
+            let bound = best.cost.saturating_sub(lam * (INTRA_IN_P_BITS - I16X16_MB_BITS));
+            if analyse_mb_below(nb, src, &ap.in_inter_picture(), i16, bound, out) {
+                return;
+            }
+        } else if i16.1 + lam * INTRA_IN_P_BITS < best.cost {
             return analyse_mb_with(nb, src, &ap.in_inter_picture(), i16, out);
         }
     }

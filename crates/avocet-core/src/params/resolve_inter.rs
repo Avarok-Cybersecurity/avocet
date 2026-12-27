@@ -51,5 +51,6 @@ pub fn apply(s: &Settings, p: &mut Params) {
     m.subpel_metric = s.subpel_metric.unwrap_or(m.subpel_metric);
     m.partitions = s.partitions.map_or(m.partitions, |parts| parts.p8x8);
     m.early_skip = s.fast_pskip.unwrap_or(m.early_skip);
+    m.intra_trial = s.intra_trial.unwrap_or(m.intra_trial);
     p.weighted_pred = s.weighted_pred.unwrap_or(p.weighted_pred);
 }

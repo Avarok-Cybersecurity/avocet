@@ -84,13 +84,28 @@ pub fn analyse_mb(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, out: &mu
 
 /// `analyse_mb` with the Intra_16x16 choice (mode, SATD) already made by `luma16::choose`.
 pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16: (u8, u32), out: &mut MbState) {
+    analyse_mb_below(nb, src, ap, i16, u32::MAX, out);
+}
+
+/// `analyse_mb_with` if the cheapest intra mode costs less than `bound` (each search stops once
+/// it cannot get below it); otherwise false, and `out` is left as it was.
+pub fn analyse_mb_below(
+    nb: &Neighbours,
+    src: &SourceMb,
+    ap: &AnalysisParams,
+    i16: (u8, u32),
+    bound: u32,
+    out: &mut MbState,
+) -> bool {
     if ap.transform_bypass {
-        return lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8, out);
+        lossless::analyse(nb, src, ap.intra4x4, ap.intra8x8, out);
+        return true;
     }
     let qp = nb.ctx.qp;
     let lam = lambda(qp);
     let (mode16, satd16) = i16;
     let cost16 = satd16 + lam * I16X16_MB_BITS;
+    let below = cost16.min(bound);
     // Each search stops once it cannot be chosen: Intra_4x4 needs cost4 < cost16, and
     // Intra_8x8 needs cost8 < cost16 and cost8 <= cost4.
     let i4 = ap
@@ -103,17 +118,20 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
                 ap.max_level,
                 ap.metric,
                 &ap.kernels,
-                search_limit(cost16, false, lam * I4X4_MB_BITS),
+                search_limit(below, false, lam * I4X4_MB_BITS),
             )
         })
         .flatten();
     let cost4 = i4.as_ref().map_or(u32::MAX, |i4| i4.cost + lam * I4X4_MB_BITS);
-    let limit8 = search_limit(cost16, false, lam * I8X8_MB_BITS).min(search_limit(cost4, true, lam * I8X8_MB_BITS));
+    let limit8 = search_limit(below, false, lam * I8X8_MB_BITS).min(search_limit(cost4, true, lam * I8X8_MB_BITS));
     let i8 = ap
         .intra8x8
         .then(|| luma8::encode(nb, &src.y, lam, ap.max_level, ap.metric, &ap.kernels, limit8))
         .flatten();
     let cost8 = i8.as_ref().map_or(u32::MAX, |i8| i8.cost + lam * I8X8_MB_BITS);
+    if cost16.min(cost4).min(cost8) >= bound {
+        return false;
+    }
     let csrc = [&src.cb, &src.cr];
     let cmode = chroma::choose(nb, csrc, lam, ap.metric, &ap.kernels);
     let qpc = chroma_qp(qp, ap.chroma_qp_offset);
@@ -130,6 +148,7 @@ pub fn analyse_mb_with(nb: &Neighbours, src: &SourceMb, ap: &AnalysisParams, i16
         _ => luma16::encode(nb, &src.y, mode16, ap.max_level, &ap.kernels, out),
     }
     chroma::encode(nb, csrc, cmode, &ChromaQuant::new(qpc, ap, (DeadZone::Intra, 0)), out);
+    true
 }
 
 /// The running cost at which an intra search stops: the least sum of block costs whose

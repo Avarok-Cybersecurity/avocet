@@ -36,6 +36,9 @@ pub struct Motion {
     pub partitions: bool,
     /// Whether a macroblock whose P_Skip prediction leaves no coded residual stops there.
     pub early_skip: bool,
+    /// Whether an intra trial in a P macroblock also searches Intra_4x4 and Intra_8x8 against
+    /// the best inter cost, instead of only when Intra_16x16 has already beaten it.
+    pub intra_trial: bool,
 }
 
 /// How mode decision or sub-sample refinement measures a prediction's distortion.

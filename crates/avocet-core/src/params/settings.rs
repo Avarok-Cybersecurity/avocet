@@ -143,6 +143,8 @@ pub struct Settings {
     pub partitions: Option<Partitions>,
     pub dct8x8: Option<bool>,
     pub fast_pskip: Option<bool>,
+    /// The P intra trial searches Intra_NxN against the inter cost (`Motion::intra_trial`).
+    pub intra_trial: Option<bool>,
     /// avocet's own, with no x264 option: the neighbours each sub-sample refinement step
     /// tries (`--subme` sets only how many steps).
     pub subpel_ring: Option<SubpelRing>,
@@ -211,6 +213,7 @@ impl Settings {
             partitions: None,
             dct8x8: None,
             fast_pskip: None,
+            intra_trial: None,
             subpel_ring: None,
             subpel_metric: None,
             decision_metric: None,
