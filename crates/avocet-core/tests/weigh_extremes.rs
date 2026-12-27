@@ -1,14 +1,18 @@
-//! `inter::weight::weigh` at the ends of its ranges, where its 16-bit steps are largest, and
-//! outside them, where it must refuse.
+//! `inter::weight::weigh` on every input it accepts, against Equation 8-274 in 64 bits, and
+//! outside its ranges, where it must refuse.
 
 use avocet_core::inter::weight::{Weight, weigh};
 
+/// Every legal input: each sample, weight (-128..=127, and 128, which a flag of 0 infers at
+/// logWD 7), offset and logWD, against the equation in 64 bits.
 #[test]
-fn every_sample_at_the_extremes_follows_equation_8_274() {
+#[cfg_attr(miri, ignore = "134 million samples, too slow under Miri")]
+fn every_legal_input_follows_equation_8_274() {
     let samples: Vec<u8> = (0..=255).collect();
+    let mut wrong = 0u64;
     for log_wd in 0..=7u8 {
-        for weight in [-128i16, -127, -1, 0, 1, 64, 126, 127, 128] {
-            for offset in [-128i16, -127, 0, 126, 127] {
+        for weight in -128i16..=128 {
+            for offset in -128i16..=127 {
                 let mut got = samples.clone();
                 weigh(&mut got, 256, 256, 1, log_wd, Weight { weight, offset });
                 for (&p, &g) in samples.iter().zip(&got) {
@@ -19,11 +23,17 @@ fn every_sample_at_the_extremes_follows_equation_8_274() {
                         (product + (1 << (log_wd - 1))).div_euclid(1 << log_wd)
                     };
                     let want = (scaled + i64::from(offset)).clamp(0, 255) as u8;
-                    assert_eq!(g, want, "sample {p}, weight {weight}, offset {offset}, logWD {log_wd}");
+                    if g != want {
+                        if wrong == 0 {
+                            eprintln!("first wrong: sample {p}, weight {weight}, offset {offset}, logWD {log_wd}");
+                        }
+                        wrong += 1;
+                    }
                 }
             }
         }
     }
+    assert_eq!(wrong, 0, "samples weighted wrongly");
 }
 
 #[test]
