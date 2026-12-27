@@ -5,7 +5,9 @@
 //! what makes those calls sound.
 
 mod avx2;
+mod avx2_dct8;
 mod avx2_half;
+mod avx2_idct8;
 mod avx2_quant;
 mod dbk;
 mod dbk_io;
@@ -58,8 +60,8 @@ pub fn avx2_table() -> Table {
         halve: Some(halve::halve_avx2),
         quant_luma: Some(avx2_quant::quant_luma),
         quant_chroma: Some(avx2_quant::quant_chroma),
-        dct8_quant: Some(dct8::quant_avx2),
-        dct8_recon: Some(dct8::recon_avx2),
+        dct8_quant: Some(avx2_dct8::quant),
+        dct8_recon: Some(avx2_idct8::recon),
         ..sse41_table()
     }
 }
