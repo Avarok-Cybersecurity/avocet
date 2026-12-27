@@ -138,7 +138,7 @@ pub fn code(src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, size: Transfor
             }
         }
         TransformSize::T8x8 => {
-            head.map.luma = inter8::code(&src.y, qp, ap.max_level, &mut levels.luma, &mut recon.y);
+            head.map.luma = inter8::code(k, &src.y, qp, ap.max_level, &mut levels.luma, &mut recon.y);
             head.inter_8x8 = head.map.luma != [0; 16];
         }
     }

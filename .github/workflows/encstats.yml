@@ -1,0 +1,86 @@
+name: encstats
+
+# What x264 and avocet do with the same clip at the same bitrate (bench/ci/encstats_run.py): per
+# picture type the count, byte share and mean QP, the macroblock kinds and inter partitions as
+# FFmpeg's decoder reads them from both streams, and x264's own end-of-encode report and options
+# string. The run fails where the decoder's view of x264's stream disagrees with x264's report.
+# Branches named encstats/** run it on push: the standard clips, ultrafast and superfast, both modes.
+
+on:
+  push:
+    branches: ["encstats/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      clips: ${{ steps.p.outputs.clips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: p
+        run: echo "clips=$(python3 bench/ci/clips.py standard-ids | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read().strip().split(",")))')" >> "$GITHUB_OUTPUT"
+
+  encstats:
+    name: encstats ${{ matrix.clip }} ${{ matrix.mode }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        clip: ${{ fromJSON(needs.plan.outputs.clips) }}
+        mode: [psnr, aq]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      BENCH_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: python3 -m unittest discover -s bench/ci -p 'test_encstats.py'
+      - name: x264 and FFmpeg
+        run: bench/ci/install-tools.sh
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bench/drivers/avocet -> target
+          key: encstats
+      - name: Build the avocet bench driver
+        run: cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: clips
+          key: clips-120-${{ matrix.clip }}-${{ hashFiles('bench/ci/clips.json') }}
+      - name: Fetch the clip into RAM
+        env:
+          CLIP: ${{ matrix.clip }}
+        run: |
+          python3 bench/ci/fetch_clips.py clips --clips "$CLIP"
+          mkdir -p /dev/shm/c && cp clips/*.y4m /dev/shm/c/
+          echo "BENCH_CLIPS=/dev/shm/c" >> "$GITHUB_ENV"
+      - name: Statistics at the clip's target bitrate
+        env:
+          CLIP: ${{ matrix.clip }}
+        run: |
+          python3 bench/ci/encstats_run.py --clips "$CLIP" --presets ultrafast,superfast \
+            --out "encstats-$CLIP-$BENCH_MODE.jsonl" --md encstats.md
+          cat encstats.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: encstats-${{ matrix.clip }}-${{ matrix.mode }}
+          path: |
+            encstats-*.jsonl
+            encstats.md
+          if-no-files-found: error

@@ -49,6 +49,18 @@ fn exact_sad_and_satd() {
 }
 
 #[test]
+fn exact_mb_sums() {
+    for stride in [16, 19] {
+        let p = exact(16, stride, 16, 10);
+        let rows = || p.chunks(stride).flat_map(|r| &r[..16]).map(|&v| u32::from(v));
+        let want = [rows().sum::<u32>(), rows().map(|v| v * v).sum::<u32>()];
+        for (name, k) in every_isa() {
+            assert_eq!((k.mb_sums)(&p, stride), want, "{name} stride {stride}");
+        }
+    }
+}
+
+#[test]
 fn exact_pixel_kernels() {
     let r = reference();
     let q = quant4(20, DeadZone::Intra, 15);
@@ -79,6 +91,24 @@ fn exact_pixel_kernels() {
         (k.idct4x4_add)(&mut got, 5, &pred, 6, &d);
         (r.idct4x4_add)(&mut want, 5, &pred, 6, &d);
         assert_eq!(got, want, "{name} idct");
+    }
+}
+
+/// The 8x8 transform path, there and back, at the ends of both scaling branches.
+#[test]
+fn exact_dct8() {
+    let all = exact(128, 128, 1, 10);
+    let block = |half: &[u8]| -> Box<[u8; 64]> { half.to_vec().try_into().expect("64 samples") };
+    let (src, pred) = (block(&all[..64]), block(&all[64..]));
+    for (name, k) in every_isa() {
+        for (qp, dz) in [
+            (0, DeadZone::Intra),
+            (35, DeadZone::Inter),
+            (36, DeadZone::Intra),
+            (51, DeadZone::Inter),
+        ] {
+            super::dct8::check(name, &k, &src, &pred, qp, dz, 2063);
+        }
     }
 }
 

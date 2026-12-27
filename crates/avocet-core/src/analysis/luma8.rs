@@ -2,7 +2,6 @@
 //! quantisation and reconstruction of each block before the next is predicted from it (8.3.2,
 //! 8.5.3, 8.5.13).
 
-use super::block::{construct, residual};
 use super::cost::i4x4_mode_bits;
 use super::neighbours::Neighbours;
 use super::state::level16;
@@ -10,7 +9,8 @@ use crate::intra::modes::{block8_neighbour_modes, predicted_mode};
 use crate::intra::pred8x8::{self, Edge8};
 use crate::kernels::Kernels;
 use crate::params::Metric;
-use crate::transform::{dct8, quant, scale, scan};
+use crate::transform::quant::{DeadZone, quant8};
+use crate::transform::{scale::scale8, scan};
 
 #[derive(Clone, Debug)]
 pub struct Intra8x8 {
@@ -29,7 +29,11 @@ pub const fn origin8(b8: usize) -> (usize, usize) {
 
 pub fn take8(src: &[u8; 256], b8: usize) -> [u8; 64] {
     let (xo, yo) = origin8(b8);
-    core::array::from_fn(|k| src[(yo + k / 8) * 16 + xo + k % 8])
+    let mut out = [0u8; 64];
+    for (r, row) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        row.copy_from_slice(&src[(yo + r) * 16 + xo..][..8]);
+    }
+    out
 }
 
 pub fn put8(dst: &mut [u8; 256], b8: usize, blk: &[u8; 64]) {
@@ -95,7 +99,7 @@ pub fn encode(
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra8x8> {
-    let qp = nb.ctx.qp;
+    let (q, scaling) = (quant8(nb.ctx.qp, DeadZone::Intra, max_level), scale8(nb.ctx.qp));
     let mut out = Intra8x8 {
         cost: 0,
         modes: [0; 4],
@@ -117,9 +121,8 @@ pub fn encode(
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }
         }
-        let levels = quant::quant8x8(&dct8::forward8x8(&residual(&s, &best_pred)), qp, max_level);
-        let r = dct8::inverse8x8(&scale::scale8x8(&levels, qp));
-        put8(&mut out.recon, b8, &construct(&best_pred, &r));
+        let levels = k.dct8_quant(&s, &best_pred, &q);
+        put8(&mut out.recon, b8, &k.dct8_recon(&best_pred, &levels, &scaling));
         out.modes[b8] = best;
         let levels = levels.map(level16);
         out.levels.as_flattened_mut()[64 * b8..64 * b8 + 64].copy_from_slice(&levels);
@@ -130,4 +133,29 @@ pub fn encode(
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::take8;
+    use crate::analysis::block::take4;
+
+    #[test]
+    fn an_8x8_block_is_its_samples_in_raster_order() {
+        let src: [u8; 256] = core::array::from_fn(|i| i as u8);
+        for b8 in 0..4 {
+            let (x, y) = (8 * (b8 % 2), 8 * (b8 / 2));
+            let want: [u8; 64] = core::array::from_fn(|k| (16 * (y + k / 8) + x + k % 8) as u8);
+            assert_eq!(take8(&src, b8), want, "8x8 block {b8}");
+        }
+    }
+
+    #[test]
+    fn a_4x4_block_is_its_samples_in_raster_order() {
+        let src: [u8; 256] = core::array::from_fn(|i| i as u8);
+        for (n, x, y) in [(16, 0, 0), (16, 12, 12), (16, 4, 8), (8, 4, 4), (4, 0, 0)] {
+            let want: [u8; 16] = core::array::from_fn(|k| (n * (y + k / 4) + x + k % 4) as u8);
+            assert_eq!(take4(&src, n, x, y), want, "4x4 at ({x}, {y}) of width {n}");
+        }
+    }
 }

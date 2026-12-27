@@ -56,16 +56,18 @@ RULES = [
     ("frame I/O and plumbing", "func", r"^(__)?mem(cpy|move|set)|_memcpy|_memset|__memcpy|__memset|"
                                        r"clear_page|copy_user|page_fault|do_anonymous_page"),
     # --- avocet, by source file -------------------------------------------------------------
+    ("lookahead/rate control", "file", r"avocet-core/src/(kernels/halve|input/summary)\.rs$|avocet-simd/src/halve_rows\.rs$"
+                                       r"|avocet-simd/src/(x86|neon)/(halve|sums)\.rs$"),
     ("deblock", "file", r"avocet-core/src/deblock/|avocet-simd/src/x86/dbk|avocet-simd/src/neon/(deblock|edges)"
                         r"|avocet/src/pool/deblock\.rs$"),
     ("MC/interpolation", "func", r"\b(avg2|chroma_mc|chroma_body|chroma_h|chroma_v)"),
-    ("transform/quant", "file", r"avocet-simd/src/x86/(sse41_px|sse41_quant|avx2_quant)\.rs$"
+    ("transform/quant", "file", r"avocet-simd/src/x86/(sse41_px|sse41_quant|avx2_quant|dct8)\.rs$|avocet-simd/src/dct8"
                                 r"|avocet-simd/src/neon/(idct|quant|quant16)\.rs$|avocet-core/src/transform/"
-                                r"|avocet-core/src/analysis/(block|inter_code|lossless)\.rs$|avocet-core/src/inter/skip\.rs$"),
+                                r"|avocet-core/src/analysis/(block|inter_code|inter8|lossless)\.rs$|avocet-core/src/inter/skip\.rs$"),
     ("SATD/SAD", "file", r"avocet-core/src/kernels/(sad|satd|simd128)\.rs$|avocet-simd/src/x86/(sse41|avx2)\.rs$"
                          r"|avocet-simd/src/neon/(sad|satd)\.rs$"),
     ("MC/interpolation", "file", r"avocet-core/src/kernels/mc\.rs$|avocet-core/src/inter/(interp|chroma_mc|weight|bpred)\.rs$"
-                                 r"|avocet-simd/src/neon/mc\.rs$|avocet/src/pool/halfpel\.rs$|avocet-core/src/analysis/bpred\.rs$"),
+                                 r"|avocet-simd/src/(neon/(mc|half)|x86/avx2_half)\.rs$|avocet/src/pool/halfpel\.rs$|avocet-core/src/analysis/bpred\.rs$"),
     ("sub-pel", "file", r"avocet-core/src/inter/refine\.rs$"),
     ("integer ME", "file", r"avocet-core/src/inter/(search|mvpred|direct)\.rs$|avocet-core/src/analysis/motion\.rs$"),
     ("intra decision", "file", r"avocet-core/src/intra/|avocet-core/src/analysis/(luma4|luma8|luma16|decide|chroma)\.rs$"),
@@ -77,15 +79,17 @@ RULES = [
     ("SATD/SAD", "file", r"avocet-core/src/kernels/mod\.rs$"),
     # avocet functions by module path, for frames whose file is a library helper.
     ("deblock", "func", r"avocet_(core::deblock|simd::\w+::(dbk|dbk_io|deblock|edges))::"),
-    ("MC/interpolation", "func", r"avocet_simd::\w+::sse41_px::(avg2|chroma)|avocet_core::(inter::(interp|chroma_mc|weight)|kernels::mc)::"),
-    ("transform/quant", "func", r"avocet_(core::transform|simd::\w+::(avx2_quant|sse41_quant|sse41_px|idct|quant))"),
+    ("MC/interpolation", "func", r"avocet_simd::\w+::(sse41_px::(avg2|chroma)|(avx2_half|half|mc)::)"
+                                 r"|avocet_core::(inter::(interp|chroma_mc|weight)|kernels::mc)::"),
+    ("transform/quant", "func", r"avocet_(core::transform|simd::(\w+::)?(avx2_quant|sse41_quant|sse41_px|idct|quant|dct8))"),
     ("SATD/SAD", "func", r"avocet_(simd::\w+::(sse41|avx2|sad|satd)|core::kernels::(sad|satd|simd128))::"),
     ("sub-pel", "func", r"avocet_core::inter::refine::"),
     ("integer ME", "func", r"avocet_core::(inter::(search|mvpred|direct)|analysis::motion)::"),
     ("intra decision", "func", r"avocet_core::(intra|analysis::(luma4|luma8|luma16|decide|chroma))::"),
     ("mode decision", "func", r"avocet_core::analysis::(pmb|bmb|cost|decision)::"),
     ("entropy", "func", r"avocet_core::(entropy|bitstream)::"),
-    ("lookahead/rate control", "func", r"avocet_core::(ratecontrol|analysis::(aq|weights))::"),
+    ("lookahead/rate control", "func", r"avocet_core::(ratecontrol|analysis::(aq|weights)|kernels::halve|input::summary)::"
+                                       r"|avocet_simd::(\w+::)?(halve|halve_rows|sums)::"),
     ("frame I/O and plumbing", "file", r"avocet-(core|simd)/src/|avocet/src/|bench/drivers/avocet/"),
     # --- x264, by symbol name ---------------------------------------------------------------
     ("lookahead/rate control", "func", r"slicetype|lowres|lookahead|ratecontrol|rc_analyse|x264_8_rc_|"

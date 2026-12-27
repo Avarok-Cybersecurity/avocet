@@ -10,6 +10,7 @@ use avocet_core::bitstream::BitWriter;
 use avocet_core::frame::{Picture, RefPicture};
 use avocet_core::input::SourceFrame;
 use avocet_core::inter::weight::{PredWeights, Weight, weigh};
+use avocet_core::kernels::Kernels;
 use avocet_core::params::Geometry;
 use common::BitReader;
 use proptest::prelude::*;
@@ -99,7 +100,7 @@ fn faded(pic: &Picture, num: i32) -> Picture {
 }
 
 fn source(pic: Picture) -> SourceFrame {
-    SourceFrame::from_picture(pic)
+    SourceFrame::from_picture(pic, &Kernels::portable())
 }
 
 fn reference(pic: &Picture) -> RefPicture {
