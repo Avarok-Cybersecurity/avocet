@@ -61,7 +61,6 @@ impl Encoder {
         encoding: Encoding,
     ) -> std::result::Result<Encoder, ConfigError> {
         let size = resolved.params.size;
-        let resolved_reorders = resolved.params.bframes > 0;
         // The kernels: the best instruction set the CPU has, unless `AVOCET_SIMD` says
         // otherwise. Chosen once; the stream is the same whichever runs.
         let isa = avocet_simd::Isa::from_env().map_err(ConfigError::Simd)?;
@@ -76,6 +75,7 @@ impl Encoder {
         let core = CoreEncoder::new(resolved.params, kernels, recon).map_err(ConfigError::Core)?;
         let zero_latency = setup.settings.tune.zerolatency;
         let threads = Threading::of(&core, setup.threads, zero_latency);
+        let reorders = u64::from(core.seq_params().vui.max_num_reorder_frames);
         Ok(Encoder {
             core,
             encoding,
@@ -89,7 +89,7 @@ impl Encoder {
             threads,
             out: NalBuffer::new(),
             ready: VecDeque::new(),
-            times: Times::new(resolved_reorders),
+            times: Times::new(reorders),
             recon: None,
         })
     }

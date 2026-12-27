@@ -1,14 +1,14 @@
 //! Timestamps of coded frames. Without B pictures decoding order is output order and the
-//! dts is the pts. With them the k-th frame in decoding order gets the pts of the (k-1)-th
-//! frame in output order as its dts (the first gets its pts minus 1): a frame is decoded no
-//! later than shown, since the frame at decoding position k is at output position k - 1 or
-//! later, and dts grows with k.
+//! dts is the pts. With r frames of reordering (max_num_reorder_frames) the k-th frame in
+//! decoding order gets the pts of the (k-r)-th frame in output order as its dts (the first
+//! r get the first pts minus r - k): a frame is decoded no later than shown, since the frame
+//! at decoding position k is at output position k - r or later, and dts grows with k.
 
 use std::collections::VecDeque;
 
 #[derive(Debug)]
 pub struct Times {
-    reorders: bool,
+    reorders: u64,
     /// The pts of the frames given from output position `base` on.
     given: VecDeque<i64>,
     base: u64,
@@ -17,7 +17,7 @@ pub struct Times {
 }
 
 impl Times {
-    pub fn new(reorders: bool) -> Times {
+    pub fn new(reorders: u64) -> Times {
         Times {
             reorders,
             given: VecDeque::new(),
@@ -37,13 +37,15 @@ impl Times {
         let pts = at(self, display);
         let k = self.coded;
         self.coded += 1;
-        let dts = match (self.reorders, k) {
-            (false, _) => pts,
-            (true, 0) => pts - 1,
-            (true, k) => at(self, k - 1),
+        let r = self.reorders;
+        let dts = match k.checked_sub(r) {
+            _ if r == 0 => pts,
+            Some(from) => at(self, from),
+            None => at(self, 0) - (r - k) as i64,
         };
-        // Later frames are at output position k or later, and later dts are pts from k on.
-        while self.base < k {
+        // Later frames are at output position k + 1 - r or later, and later dts are pts from
+        // there on.
+        while self.base + r < k + 1 {
             self.given.pop_front();
             self.base += 1;
         }

@@ -54,7 +54,7 @@ fn cell(k: usize, entropy: avocet_core::params::Entropy) -> Cell {
         deblock: [Deblock::On { alpha: 0, beta: 0 }, Deblock::Off][(k / 3) % 2],
         // 7 and 6 put an IDR picture where frames wait, cutting a run short.
         keyint: [Keyint::Infinite, keyint(7), keyint(6), keyint(9)][(k / 4) % 4],
-        partitions: k % 3 == 0,
+        partitions: k.is_multiple_of(3),
         content: match k % 3 {
             0 | 1 => Content::Clip(clips[(k / 3) % 2]),
             _ => Content::Synthetic(Pattern::Gradient),
