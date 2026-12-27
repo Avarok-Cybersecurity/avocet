@@ -25,6 +25,14 @@ fn every_kernel_refuses_a_short_buffer() {
         refuses(&format!("{name} sad16_x4"), || (k.sad16_x4)(&full, 16, four, 16, 16));
         let four8 = [&full[..], short8, &full[..], &full[..]];
         refuses(&format!("{name} sad8_x4"), || (k.sad8_x4)(&full, 16, four8, 16, 16));
+        let pairs = [[&full[..]; 2], [&full[..], &short[..]], [&full[..]; 2], [&full[..]; 2]];
+        refuses(&format!("{name} sad_avg16_x4"), || {
+            (k.sad_avg16_x4)(&full, 16, pairs, 16, 16)
+        });
+        let pairs8 = [[&full[..]; 2], [&full[..]; 2], [&full[..]; 2], [short8, &full[..]]];
+        refuses(&format!("{name} sad_avg8_x4"), || {
+            (k.sad_avg8_x4)(&full, 16, pairs8, 16, 16)
+        });
         refuses(&format!("{name} satd"), || (k.satd)(&short, 16, &full, 16, 16, 16));
         refuses(&format!("{name} mb_sums"), || (k.mb_sums)(&short, 16));
         let (s8, f8) = (&full[..8 * 7 + 7], &full[..64]);

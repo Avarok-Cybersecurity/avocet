@@ -38,6 +38,6 @@ pub use isa::{Isa, IsaKind};
 pub use table::{
     Avg2Fn, BlockMask, ChromaMcFn, Dct8QuantFn, Dct8ReconFn, DeblockChromaFn, DeblockLumaFn, EdgeFilter,
     HALVE_MIN_WIDTH, Hadamard8SumFn, HalfRowFn, HalveFn, IdctAddFn, Intra4x4SatdFn, LowresIntraFn, MbSumsFn, Quant4,
-    Quant8, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8, SubQuant8x8Fn,
-    Table,
+    Quant8, Quant8x8Out, Quant16, QuantChromaFn, QuantLumaFn, Sad4Fn, SadAvg4Fn, SadFn, Satd4x4Fn, SatdFn, Scale8,
+    SubQuant8x8Fn, Table,
 };
