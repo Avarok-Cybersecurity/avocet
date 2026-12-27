@@ -3,7 +3,9 @@
 
 mod common;
 
-use avocet_core::params::{Entropy, Fps, FrameSize, Params, Preset, Profile, RateControl, Settings, presets};
+use avocet_core::params::{
+    Entropy, Fps, FrameSize, Params, Preset, Profile, ProfileCap, RateControl, Settings, presets,
+};
 use common::settings::{buildable, ok};
 
 fn params(entropy: Entropy) -> Params {
@@ -54,7 +56,8 @@ fn every_preset_row_follows_its_tools() {
     }
 }
 
-/// ultrafast codes CABAC and is Main; under zerolatency, or by hand, it codes CAVLC.
+/// ultrafast codes CABAC and is Main. Under zerolatency, for a Baseline profile or by hand it
+/// codes CAVLC, with the tools its CAVLC streams always had.
 #[test]
 fn ultrafast_entropy_coder_and_profile() {
     let of = |f: &dyn Fn(&mut Settings)| {
@@ -65,9 +68,11 @@ fn ultrafast_entropy_coder_and_profile() {
         (p.entropy, p.intra_nxn_inter, Profile::for_params(&p))
     };
     assert_eq!(of(&|_| ()), (presets::CABAC, false, Profile::Main));
-    assert_eq!(of(&|s| s.cabac = Some(false)), (Entropy::Cavlc, false, Profile::Main));
+    assert_eq!(of(&|s| s.cabac = Some(false)), (Entropy::Cavlc, true, Profile::Main));
     let zero = |s: &mut Settings| s.tune.zerolatency = true;
     assert_eq!(of(&zero), (Entropy::Cavlc, true, Profile::ConstrainedBaseline));
+    let capped = |s: &mut Settings| s.profile = Some(ProfileCap::Baseline);
+    assert_eq!(of(&capped), (Entropy::Cavlc, true, Profile::ConstrainedBaseline));
     let chosen = |s: &mut Settings| (s.tune.zerolatency, s.cabac) = (true, Some(true));
     assert_eq!(of(&chosen).0, presets::CABAC, "--cabac wins over the tune");
 }

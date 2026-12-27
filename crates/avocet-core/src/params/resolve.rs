@@ -145,8 +145,8 @@ pub fn resolve(
         if d.cavlc {
             p.entropy = Entropy::Cavlc;
         }
-        if t == tunes::Tune::ZeroLatency && presets::lookup(s.preset).zerolatency_baseline {
-            (p.entropy, p.intra_nxn_inter) = (Entropy::Cavlc, true);
+        if t == tunes::Tune::ZeroLatency && presets::lookup(s.preset).zerolatency_cavlc {
+            p.entropy = Entropy::Cavlc;
         }
         p.bframes = match d.bframes {
             tunes::TuneB::Keep => p.bframes,
@@ -157,6 +157,12 @@ pub fn resolve(
     p.entropy = s
         .cabac
         .map_or(p.entropy, |on| if on { presets::CABAC } else { Entropy::Cavlc });
+    if s.profile == Some(ProfileCap::Baseline) {
+        p.entropy = Entropy::Cavlc;
+    }
+    if p.entropy == Entropy::Cavlc {
+        p.intra_nxn_inter = presets::lookup(s.preset).cavlc_intra_nxn_inter;
+    }
     p.deblock = match s.deblock {
         None => p.deblock,
         Some(DeblockSetting::Off) => Deblock::Off,
@@ -176,9 +182,6 @@ pub fn resolve(
     p.decision_metric = s.decision_metric.unwrap_or(p.decision_metric);
     p.intra8x8 = s.partitions.map_or(p.intra8x8, |parts| parts.i8x8);
     p.transform8x8 = s.dct8x8.unwrap_or(p.transform8x8);
-    if s.profile == Some(ProfileCap::Baseline) {
-        p.entropy = Entropy::Cavlc;
-    }
     if matches!(s.profile, Some(ProfileCap::Baseline | ProfileCap::Main)) {
         p.transform8x8 = false;
     }

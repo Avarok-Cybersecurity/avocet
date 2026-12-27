@@ -42,8 +42,8 @@ All notable changes to this project are documented here. The format follows
 - `ultrafast` codes CABAC instead of CAVLC and no longer tries Intra 4x4 in P and B pictures;
   its streams change. x264's ultrafast codes CAVLC. The profile stays Main, except where B
   pictures are turned off by hand (`--bframes 0`, keyint 1): those streams were Constrained
-  Baseline and are Main now. `--no-cabac` selects CAVLC, `--profile baseline` and
-  `--tune fastdecode` still imply it, and `--tune zerolatency` streams are unchanged.
+  Baseline and are Main now. `--no-cabac`, `--profile baseline`,
+  `--tune fastdecode` and `--tune zerolatency` give CAVLC and the same streams as before.
 - Pictures no other picture predicts from (B pictures; every picture at keyint 1) are deblocked
   only when the reconstruction is read: `ext` `Setup::reconstruction(true)`, PSNR or SSIM, or
   the CLI's `--dump-yuv`. The stream is unchanged. `Encoder::reconstruction()` and

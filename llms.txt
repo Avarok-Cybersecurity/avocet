@@ -33,6 +33,8 @@ return `Err` from `build`; preset and tune values are avocet's own.
 - Profiles: Constrained Baseline and Main; High (8x8 transform) and lossless (High 4:4:4
   Predictive) are planned after the first release.
 - Coding: I and P frames, CAVLC and CABAC, deblocking, slices.
+- Every preset codes CABAC, `ultrafast` too (Main profile); x264's ultrafast codes CAVLC. `--no-cabac`,
+  `--profile baseline`, `--tune fastdecode` and, at ultrafast, `--tune zerolatency` give CAVLC.
 - Rate control: CQP, CRF, ABR, VBV; automatic profile and level.
 - Not in scope: B-frames, interlaced coding, 4:2:2 and 4:4:4 lossy, high bit depth, two-pass,
   container output (write Annex B and mux with another tool).

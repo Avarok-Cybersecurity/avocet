@@ -37,9 +37,11 @@ pub struct PresetRow {
     pub inter8x8: bool,
     /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
     pub intra_nxn_inter: bool,
-    /// Under `--tune zerolatency` the row codes CAVLC and tries `intra_nxn_inter` instead of
-    /// its own values: without B pictures its stream is then Constrained Baseline.
-    pub zerolatency_baseline: bool,
+    /// The same where the caller has the row code CAVLC.
+    pub cavlc_intra_nxn_inter: bool,
+    /// Whether the row codes CAVLC under `--tune zerolatency`: without B pictures its stream
+    /// is then Constrained Baseline.
+    pub zerolatency_cavlc: bool,
     pub decision_metric: Metric,
     pub deblock: Deblock,
     pub slices: NonZeroU16,
@@ -142,7 +144,8 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         inter8x8: matches!(preset, Preset::Superfast),
         // ultrafast: Intra_16x16 only there, which pays for CABAC's time (hosted run 52155341463).
         intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
-        zerolatency_baseline: matches!(preset, Preset::Ultrafast),
+        cavlc_intra_nxn_inter: true,
+        zerolatency_cavlc: matches!(preset, Preset::Ultrafast),
         decision_metric: row_metric(preset),
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
