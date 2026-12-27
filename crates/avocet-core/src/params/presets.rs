@@ -95,26 +95,33 @@ const RC_ULTRAFAST: RcKnobs = RcKnobs { aq: Aq::Off, ..RC };
 /// 1080p and 2160p) at ultrafast to veryfast, for no more instructions per macroblock.
 const SEARCH_RANGE: u16 = 32;
 
-const fn motion(
-    method: SearchPattern,
-    (subpel, subpel_ring): (u8, SubpelRing),
-    partitions: bool,
-    early_skip: bool,
-) -> Motion {
+/// A row's search pattern, (refinement level, ring), partitions and early skip.
+type Search = (SearchPattern, (u8, SubpelRing), bool, bool);
+
+const fn motion(subpel_metric: Metric, (method, (subpel, subpel_ring), partitions, early_skip): Search) -> Motion {
     Motion {
         method,
         range: SEARCH_RANGE,
         subpel,
         subpel_ring,
-        subpel_metric: Metric::Satd,
+        subpel_metric,
         partitions,
         early_skip,
     }
 }
 
+/// How a row measures, in mode decision and in sub-sample refinement: ultrafast by SAD, which
+/// trades some quality for speed, every slower row by SATD.
+const fn row_metric(preset: Preset) -> Metric {
+    match preset {
+        Preset::Ultrafast => Metric::Sad,
+        _ => Metric::Satd,
+    }
+}
+
 /// Every row allows Intra_8x8; it takes effect where the row (or `--8x8dct`) turns the 8x8
 /// transform on. ultrafast keeps it off, so its streams stay Constrained Baseline.
-const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> PresetRow {
+const fn row(preset: Preset, entropy: Entropy, refs: u8, search: Search) -> PresetRow {
     let scenecut = if matches!(preset, Preset::Ultrafast) { 0 } else { 40 };
     PresetRow {
         preset,
@@ -126,7 +133,7 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
         intra_nxn_inter: true,
-        decision_metric: Metric::Satd,
+        decision_metric: row_metric(preset),
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
             Deblock::Off
@@ -146,7 +153,7 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, motion: Motion) -> Pres
         },
         keyint: KEYINT_250,
         scenecut,
-        motion,
+        motion: motion(row_metric(preset), search),
         rc: if matches!(preset, Preset::Ultrafast) {
             RC_ULTRAFAST
         } else {
@@ -164,16 +171,16 @@ use SubpelRing::{Cross, Square};
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
 /// codes without AQ or deblocking (`row`).
 pub const PRESETS: [PresetRow; 10] = [
-    row(Preset::Ultrafast, Cavlc, 1, motion(Diamond, (2, Cross), false, true)),
-    row(Preset::Superfast, CABAC, 1, motion(Diamond, (2, Square), false, true)),
-    row(Preset::Veryfast, CABAC, 1, motion(Hexagon, (2, Square), true, true)),
-    row(Preset::Faster, CABAC, 2, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Fast, CABAC, 2, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, CABAC, 3, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Slow, CABAC, 5, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Slower, CABAC, 8, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Veryslow, CABAC, 16, motion(Hexagon, (3, Square), true, true)),
-    row(Preset::Placebo, CABAC, 16, motion(Hexagon, (3, Square), true, false)),
+    row(Preset::Ultrafast, Cavlc, 1, (Diamond, (2, Cross), false, true)),
+    row(Preset::Superfast, CABAC, 1, (Diamond, (2, Square), false, true)),
+    row(Preset::Veryfast, CABAC, 1, (Hexagon, (2, Square), true, true)),
+    row(Preset::Faster, CABAC, 2, (Hexagon, (3, Square), true, true)),
+    row(Preset::Fast, CABAC, 2, (Hexagon, (3, Square), true, true)),
+    row(Preset::Medium, CABAC, 3, (Hexagon, (3, Square), true, true)),
+    row(Preset::Slow, CABAC, 5, (Hexagon, (3, Square), true, true)),
+    row(Preset::Slower, CABAC, 8, (Hexagon, (3, Square), true, true)),
+    row(Preset::Veryslow, CABAC, 16, (Hexagon, (3, Square), true, true)),
+    row(Preset::Placebo, CABAC, 16, (Hexagon, (3, Square), true, false)),
 ];
 
 pub fn lookup(preset: Preset) -> &'static PresetRow {

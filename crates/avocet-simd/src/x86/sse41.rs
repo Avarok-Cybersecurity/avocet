@@ -112,7 +112,7 @@ fn diff8(a: __m128i, b: __m128i) -> __m128i {
 
 #[target_feature(enable = "sse4.1")]
 #[inline]
-fn hsum32(v: __m128i) -> u32 {
+pub fn hsum32(v: __m128i) -> u32 {
     let v = _mm_add_epi32(v, _mm_unpackhi_epi64(v, v));
     let v = _mm_add_epi32(v, _mm_shuffle_epi32::<0b01>(v));
     _mm_cvtsi128_si32(v) as u32

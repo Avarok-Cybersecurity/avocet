@@ -64,20 +64,27 @@ fn fit(st: Stats) -> Option<Weight> {
     })
 }
 
-/// Co-located absolute differences over every `ROW_STEP`-th row: unweighted, then weighted.
-fn differences(src: &Plane, r: &Plane, wt: Weight) -> (u64, u64) {
+/// The samples weighted at a time: a row of up to so many is one run.
+const RUN: usize = 4096;
+
+/// Sum of absolute differences of at most `RUN` samples. In u32, not the picture's u64: the
+/// sum of bytes in 32 bits is the form that compiles to a packed SAD instruction.
+fn run_sad(a: &[u8], b: &[u8]) -> u32 {
+    a.iter().zip(b).map(|(&x, &y)| u32::from(x.abs_diff(y))).sum()
+}
+
+/// Co-located absolute differences over every `ROW_STEP`-th row: unweighted, then with the
+/// reference weighted by `wt` (in 1/64).
+pub fn differences(src: &Plane, r: &Plane, wt: Weight) -> (u64, u64) {
     let (mut plain, mut weighted) = (0u64, 0u64);
-    let mut row = [0u8; 4096];
+    let mut row = [0u8; RUN];
     for y in (0..src.height()).step_by(ROW_STEP) {
-        let (a, b) = (src.row(y), r.row(y));
-        for (chunk_a, chunk_b) in a.chunks(row.len()).zip(b.chunks(row.len())) {
-            let wrow = &mut row[..chunk_b.len()];
-            wrow.copy_from_slice(chunk_b);
-            weigh(wrow, chunk_b.len(), chunk_b.len(), 1, DENOM, wt);
-            for ((&x, &p), &q) in chunk_a.iter().zip(chunk_b).zip(wrow.iter()) {
-                plain += u64::from(x.abs_diff(p));
-                weighted += u64::from(x.abs_diff(q));
-            }
+        for (a, b) in src.row(y).chunks(RUN).zip(r.row(y).chunks(RUN)) {
+            let w = &mut row[..b.len()];
+            w.copy_from_slice(b);
+            weigh(w, b.len(), b.len(), 1, DENOM, wt);
+            plain += u64::from(run_sad(a, b));
+            weighted += u64::from(run_sad(a, w));
         }
     }
     (plain, weighted)

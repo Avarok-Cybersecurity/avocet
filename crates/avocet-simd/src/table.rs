@@ -17,6 +17,11 @@ pub type Satd4x4Fn = fn(&[u8; 16], &[u8; 16]) -> u32;
 /// prediction whose sample n is `v[taps[mode][n]]` (every index below 48).
 pub type Intra4x4SatdFn = fn(&[u8; 16], &[u8; 48], &[[u8; 16]; 9]) -> [u32; 9];
 
+/// The least SATD of an 8x8 block against its DC, vertical and horizontal predictions:
+/// `(block, DC value, the row above, the column to the left)`, a prediction whose edge is
+/// missing left out.
+pub type LowresIntraFn = fn(&[u8; 64], u8, Option<&[u8; 8]>, Option<&[u8; 8]>) -> u32;
+
 /// Sum and sum of squares of a 16x16 block: `(block, stride)`.
 pub type MbSumsFn = fn(&[u8], usize) -> [u32; 2];
 
@@ -148,6 +153,7 @@ pub struct Table {
     pub sad8_x4: Option<Sad4Fn>,
     pub satd: Option<SatdFn>,
     pub satd4x4: Option<Satd4x4Fn>,
+    pub lowres_intra: Option<LowresIntraFn>,
     pub mb_sums: Option<MbSumsFn>,
     pub intra4x4_satd: Option<Intra4x4SatdFn>,
     pub sub_quant8x8: Option<SubQuant8x8Fn>,
