@@ -13,6 +13,10 @@ pub fn preset(name: &str) -> Preset {
         "faster" => Preset::Faster,
         "fast" => Preset::Fast,
         "medium" => Preset::Medium,
+        "slow" => Preset::Slow,
+        "slower" => Preset::Slower,
+        "veryslow" => Preset::Veryslow,
+        "placebo" => Preset::Placebo,
         _ => fail(&format!("unknown preset {name}")),
     }
 }
