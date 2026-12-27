@@ -4,7 +4,7 @@ name: exp-bavg
 
 on:
   push:
-    branches: ["exp/bavg-control"]
+    branches: ["exp/bavg-control-2"]
 
 permissions:
   contents: read
@@ -13,11 +13,12 @@ env:
   CARGO_BUILD_JOBS: "4"
   CARGO_TERM_COLOR: never
   PYTHONDONTWRITEBYTECODE: "1"
+  AVOCET_ALLOW_NO_MEDIA: "1"
   BEFORE: 9940539466c13cd5d19cc7c144eed716249fd636
 
 jobs:
   mutants:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
