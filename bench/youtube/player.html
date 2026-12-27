@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One YouTube video and our file</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif; }
+  body { margin: 16px; display: grid; gap: 24px; align-items: start; }
+  @media (min-width: 1000px) { body { grid-template-columns: minmax(0, 1fr) 420px; } }
+  iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; }
+  section { min-width: 0; }
+  h2 { font-size: 1rem; margin: 0 0 8px; }
+  label { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 6px 0; }
+  input { width: 10rem; font: inherit; padding: 8px; box-sizing: border-box; }
+  #ours { margin-top: 20px; overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid #8886; }
+  th:first-child, td:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<iframe id="player" title="YouTube video" allow="fullscreen; encrypted-media"
+        referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<section>
+  <h2>YouTube, read by hand</h2>
+  <label>Codec <input id="codec" placeholder="avc1…" autocomplete="off"></label>
+  <label>Resolution <input id="size" placeholder="1920x1080" autocomplete="off"></label>
+  <label>Frames per second <input id="fps" type="number" min="0" step="any"></label>
+  <label>Video data, MB <input id="mb" type="number" min="0" step="any"></label>
+  <label>Length, seconds <input id="seconds" type="number" min="0" step="any"></label>
+  <p id="rate" role="status"></p>
+  <div id="ours"></div>
+</section>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const query = new URLSearchParams(location.search);
+  const video = query.get("v") ?? "";
+  const clip = query.get("clip") ?? "";
+
+  if (/^[A-Za-z0-9_-]{11}$/.test(video)) byId("player").src = `https://www.youtube.com/embed/${video}`;
+  else byId("rate").textContent = "Add the video's id to the address: ?v=<11 characters>";
+
+  function showRate() {
+    const mb = Number(byId("mb").value), seconds = Number(byId("seconds").value);
+    const notes = [];
+    if (mb > 0 && seconds > 0) notes.push(`${Math.round((mb * 8000) / seconds)} kbit/s on average.`);
+    const codec = byId("codec").value.trim();
+    if (codec && !/^(avc1|h\.?264)/i.test(codec)) notes.push("This is not H.264, so it does not compare with the files below.");
+    byId("rate").textContent = notes.join(" ");
+  }
+  for (const id of ["codec", "mb", "seconds"]) byId(id).addEventListener("input", showRate);
+
+  function row(cells, tag) {
+    const tr = document.createElement("tr");
+    for (const text of cells) tr.appendChild(document.createElement(tag)).textContent = text;
+    return tr;
+  }
+
+  async function showOurs() {
+    const box = byId("ours");
+    if (!/^[A-Za-z0-9_-]+$/.test(clip)) {
+      box.textContent = "Add &clip=<source name> to see our files.";
+      return;
+    }
+    const answer = await fetch(`/results/${clip}.json`);
+    if (!answer.ok) {
+      box.textContent = `No result for ${clip} yet: run compare.py first.`;
+      return;
+    }
+    for (const file of (await answer.json()).files) {
+      const title = document.createElement("h2");
+      title.textContent = `${clip}, ${file.width}x${file.height}, ${file.frames_compared} frames`;
+      const table = document.createElement("table");
+      table.append(row(["file", "MB", "kbit/s", "VMAF", "PSNR-Y"], "th"));
+      const line = (name, bytes, f) =>
+        table.append(row([name, (bytes / 1e6).toFixed(2), f.kbps.toFixed(0), f.vmaf.toFixed(1), f.psnr_y.toFixed(2)], "td"));
+      line("YouTube", (file.kbps * 125 * file.frames_compared) / file.fps, file);
+      for (const [name, ours] of Object.entries(file.ours)) line(name, ours.same_bitrate.bytes, ours.same_bitrate);
+      box.append(title, table);
+    }
+  }
+  showOurs().catch((error) => { byId("ours").textContent = `The result cannot be read: ${error.message}`; });
+</script>
+</body>
+</html>

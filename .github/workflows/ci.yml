@@ -172,11 +172,11 @@ jobs:
 
       # The benchmark and profile workflows run these only inside their measuring jobs, which
       # pull requests never start.
-      - name: bench/profile
-        run: python3 -m unittest discover -s bench/profile -p 'test_*.py'
-
-      - name: bench/ci
-        run: python3 -m unittest discover -s bench/ci -p 'test_*.py'
+      - name: bench/profile, bench/ci and bench/youtube
+        run: |
+          python3 -m unittest discover -s bench/profile -p 'test_*.py'
+          python3 -m unittest discover -s bench/ci -p 'test_*.py'
+          python3 -m unittest discover -s bench/youtube -p 'test_*.py'
 
   miri:
     name: miri (kernels, portable and x86 SIMD)
