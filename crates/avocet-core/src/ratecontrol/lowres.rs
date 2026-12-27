@@ -18,6 +18,8 @@ const B: usize = 8;
 const RANGE: i32 = 8;
 /// Diamond steps per block.
 const STEPS: usize = 8;
+/// A step's positions around its centre, in the order they are compared (`LowRes::ring`).
+const AROUND: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LowRes {
@@ -89,6 +91,18 @@ impl LowRes {
         Some(y * self.w + x)
     }
 
+    /// The blocks one sample right, left, down and up of (x0 + mv.0, y0 + mv.1), if all four
+    /// are in the picture and the search range.
+    fn ring(&self, x0: usize, y0: usize, mv: (i32, i32)) -> Option<[&[u8]; 4]> {
+        let (x, y) = (x0 as i32 + mv.0, y0 as i32 + mv.1);
+        let room = |v: i32, n: usize| v >= 1 && v as usize + B < n;
+        let inside = mv.0.abs() < RANGE && mv.1.abs() < RANGE && room(x, self.w) && room(y, self.h);
+        inside.then(|| {
+            let at = y as usize * self.w + x as usize;
+            [at + 1, at - 1, at + self.w, at - self.w].map(|at| &self.px[at..])
+        })
+    }
+
     fn intra_cost(&self, x0: usize, y0: usize, src: &[u8; B * B], k: &Kernels) -> u32 {
         let top: Option<[u8; B]> = (y0 > 0).then(|| core::array::from_fn(|i| self.at(x0 + i, y0 - 1)));
         let left: Option<[u8; B]> = (x0 > 0).then(|| core::array::from_fn(|i| self.at(x0 - 1, y0 + i)));
@@ -112,8 +126,9 @@ pub(crate) fn least_satd(src: &[u8; B * B], dc: u8, top: Option<&[u8; B]>, left:
     [vertical, horizontal].into_iter().flatten().fold(flat, u32::min)
 }
 
-/// Diamond search around the candidates; returns the SATD at the best SAD position. A
-/// position already probed is not probed again (its SAD did not win then and cannot now).
+/// Diamond search around the candidates; returns the SATD at the best SAD position. The
+/// position a step came from cannot win again: away from the edges its SAD is taken with the
+/// other three, at them it is left out.
 fn inter_cost(
     prev: &LowRes,
     x0: usize,
@@ -138,13 +153,21 @@ fn inter_cost(
     let mut from = None;
     for _ in 0..STEPS {
         let centre = best.1;
-        for d in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let mv = (centre.0 + d.0, centre.1 + d.1);
-            if mv.0.abs() > RANGE || mv.1.abs() > RANGE || Some(mv) == from {
-                continue;
+        let around = AROUND.map(|d| (centre.0 + d.0, centre.1 + d.1));
+        if let Some(ring) = prev.ring(x0, y0, centre) {
+            for (s, mv) in k.sad8_x4(src, B, ring, prev.w, B).into_iter().zip(around) {
+                if s < best.0 {
+                    best = (s, mv);
+                }
             }
-            if let Some(s) = probe(mv).filter(|&s| s < best.0) {
-                best = (s, mv);
+        } else {
+            for mv in around {
+                if mv.0.abs() > RANGE || mv.1.abs() > RANGE || Some(mv) == from {
+                    continue;
+                }
+                if let Some(s) = probe(mv).filter(|&s| s < best.0) {
+                    best = (s, mv);
+                }
             }
         }
         if best.1 == centre {

@@ -180,4 +180,41 @@ proptest! {
             }
         }
     }
+
+    /// Few sample values, so that positions often tie, and any start: the search must take the
+    /// same position as the description at the picture's edges, at the range's and inside both.
+    #[test]
+    fn searches_settle_ties_and_edges_in_order(seed in any::<u64>(), mask in 0u8..4, starts in proptest::array::uniform4(-8i32..=8)) {
+        let geo = avocet_core::params::Geometry::new(64, 48).expect("size");
+        let mut s = seed;
+        let mut flat_pairs = || {
+            let mut p = avocet_core::frame::Picture::new(&geo).y;
+            let (stride, w) = (p.width(), p.width() / 2);
+            let samples: Vec<u8> = (0..w * p.height() / 2)
+                .map(|_| {
+                    s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                    100 + ((s >> 61) as u8 & mask)
+                })
+                .collect();
+            for (i, v) in p.data_mut().iter_mut().enumerate() {
+                *v = samples[i / stride / 2 * w + i % stride / 2];
+            }
+            p
+        };
+        let (cur_p, prev_p) = (flat_pairs(), flat_pairs());
+        let (hc, hp) = (half(&cur_p), half(&prev_p));
+        let (left, top) = ((starts[0], starts[1]), (starts[2], starts[3]));
+        for isa in Isa::available() {
+            let k = Kernels::new(isa);
+            let (cur, prev) = (LowRes::new(&cur_p, true, &k), LowRes::new(&prev_p, true, &k));
+            let (bw, bh) = cur.blocks();
+            for (by, bx) in (0..bh).flat_map(|y| (0..bw).map(move |x| (y, x))) {
+                prop_assert_eq!(
+                    block_cost(&cur, Some(&prev), bx, by, left, top, &k),
+                    reference(&hc, Some(&hp), bx, by, left, top, &k),
+                    "block ({}, {})", bx, by
+                );
+            }
+        }
+    }
 }

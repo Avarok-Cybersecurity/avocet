@@ -1,0 +1,100 @@
+name: sweep
+
+# Named configurations of x264 and avocet, each swept over CRF 18 to 34 and scored, in one run
+# (bench/ci/sweep.py). SWEEP names the definition (bench/ci/sweeps/*.json): its preset, clips,
+# configurations (encoder and options), comparisons, and the predictions written before the run,
+# which head the report. Branches named sweep/** run it on push.
+
+on:
+  push:
+    branches: ["sweep/**"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+  SWEEP: bench/ci/sweeps/sf-gap.json
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      clips: ${{ steps.p.outputs.clips }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: python3 -m unittest discover -s bench/ci -p 'test_sweep.py'
+      - id: p
+        run: echo "clips=$(python3 -c 'import json, sys; sys.path.insert(0, "bench/ci"); import sweep; print(json.dumps(sweep.load(open(sys.argv[1]).read())["clips"]))' "$SWEEP")" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    name: sweep ${{ matrix.clip }} ${{ matrix.mode }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        clip: ${{ fromJSON(needs.plan.outputs.clips) }}
+        mode: [psnr, aq]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BENCH_MODE: ${{ matrix.mode }}
+      CLIPS: ${{ matrix.clip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: x264 and FFmpeg
+        run: bench/ci/install-tools.sh
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bench/drivers/avocet -> target
+          key: sweep
+      - name: Build the avocet bench driver
+        run: cargo build --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: clips
+          key: clips-120-${{ matrix.clip }}-${{ hashFiles('bench/ci/clips.json') }}
+      - name: Fetch the clip into RAM
+        run: |
+          python3 bench/ci/fetch_clips.py clips --clips "$CLIPS"
+          mkdir -p /dev/shm/c && cp clips/*.y4m /dev/shm/c/
+          echo "BENCH_CLIPS=/dev/shm/c" >> "$GITHUB_ENV"
+      - name: Encode and score every configuration of the clip
+        run: python3 bench/ci/sweep.py run "$SWEEP" --clip "$CLIPS" --out "sweep-$CLIPS-$BENCH_MODE.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sweep-${{ matrix.clip }}-${{ matrix.mode }}
+          path: sweep-*.jsonl
+          if-no-files-found: error
+
+  report:
+    needs: sweep
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sweep-*
+          path: sweep
+          merge-multiple: true
+      - name: BD-rate of every comparison
+        run: python3 bench/ci/sweep.py report "$SWEEP" sweep | tee -a "$GITHUB_STEP_SUMMARY" sweep.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sweep-report
+          path: sweep.md
+          if-no-files-found: error
