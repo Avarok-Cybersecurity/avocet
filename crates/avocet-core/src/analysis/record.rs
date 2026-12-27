@@ -31,7 +31,8 @@ impl MbRecord {
         motion: [BiMotion::INTRA; 4],
     };
 
-    pub fn of(h: &MbHead) -> MbRecord {
+    /// The record of `h`; `coded` is left 0 unless the picture is `deblocked`.
+    pub fn of(h: &MbHead, deblocked: bool) -> MbRecord {
         let mut flags = 0;
         if h.codes_qp_delta() {
             flags |= CODES_QP_DELTA;
@@ -71,7 +72,11 @@ impl MbRecord {
         MbRecord {
             flags,
             qp: h.qp,
-            coded: raster_coded(&h.map.luma, h.transform_8x8()),
+            coded: if deblocked {
+                raster_coded(&h.map.luma, h.transform_8x8())
+            } else {
+                0
+            },
             motion,
         }
     }

@@ -138,7 +138,7 @@ fn spatial_direct_8_4_1_2_2() {
 
 fn b_mb(motion: BiMotion) -> MbRecord {
     let mvd = [Mv::ZERO; 2];
-    MbRecord::of(&head(LumaMode::BInter(BPred { motion, mvd })))
+    MbRecord::of(&head(LumaMode::BInter(BPred { motion, mvd })), true)
 }
 
 /// bS across a macroblock edge by the reference, which the encoder's must equal.

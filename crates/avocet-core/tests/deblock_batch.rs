@@ -78,7 +78,7 @@ fn record(bi: bool) -> impl Strategy<Value = MbRecord> {
     };
     let inter = (coded(), motion).prop_map(|(coded, motion)| of_parts(MbRecord::BLANK, coded, motion));
     let intra = coded().prop_map(|coded| {
-        let intra = MbRecord::of(&head(LumaMode::I16x16 { mode: 2 }));
+        let intra = MbRecord::of(&head(LumaMode::I16x16 { mode: 2 }), true);
         of_parts(intra, coded, intra.motion)
     });
     prop_oneof![1 => intra, 5 => inter]

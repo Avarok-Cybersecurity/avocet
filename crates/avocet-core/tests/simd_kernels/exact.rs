@@ -29,6 +29,9 @@ fn exact_sad_and_satd() {
                 let x4 = if w == 16 { k.sad16_x4 } else { k.sad8_x4 };
                 let want = r.sad_wh(w, &a, w + 3, &b, w + 5, h);
                 assert_eq!(x4(&a, w + 3, four, w + 5, h), [want; 4], "{name} sad x4 {w}x{h}");
+                // The average of a block with itself is the block.
+                let same = k.sad_avg_wh_x4(w, &a, w + 3, [[&b[..]; 2]; 4], w + 5, h);
+                assert_eq!(same, [want; 4], "{name} sad avg x4 {w}x{h}");
             }
             assert_eq!(
                 (k.satd)(&a, w + 3, &b, w + 5, w, h),
