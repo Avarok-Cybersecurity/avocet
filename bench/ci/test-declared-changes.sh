@@ -119,4 +119,46 @@ base=$(on_base stream-changes/other.md 's/new/presets: superfast/')
 expect "another stream change declared since" "$base" "$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")" "streams changed on the base after"
 base=$(on_base stream-changes/README.md '1s/$/ (edited)/')
 expect "only the declarations' README changed since" "$base" "$(case_of "$base" ultrafast "$GATED_RUN" "$GATED_AFTER")" "ok: ultrafast"
+
+# The kind of verdict. No recorded run has AB_GATE_KIND, so these are GATED_COMMIT with it set, served
+# as runs of their own; each is also the base, whose gate then is the run's.
+run_of() { # <id> <kind> <BEFORE>: a run that held ultrafast to that verdict, compared with that commit
+  git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
+  git worktree add -q --detach "$tmp/w" "$GATED_COMMIT"
+  sed -i.bak -e "s/^  AB_GATE_PRESETS:.*/&\\n  AB_GATE_KIND: \"$2\"/" -e "s/^  BEFORE:.*/  BEFORE: $3/" "$tmp/w/.github/workflows/bench-ab.yml"
+  git -C "$tmp/w" add .github/workflows/bench-ab.yml
+  local made
+  made=$(commit "run $1")
+  jq --arg id "$1" --arg sha "$made" --arg from "$GATED_RUN" '.[$id] = .[$from] | .[$id].run.head_sha = $sha' "$RUNS" > "$tmp/runs.json"
+  mv "$tmp/runs.json" "$tmp/kinds.json"
+  RUNS="$tmp/kinds.json"
+  echo "$made" > "$tmp/made"
+}
+kind_case() { # <base> <run id> [<kind>]
+  case_of "$1" ultrafast "$2" "$GATED_AFTER" > /dev/null
+  [ $# = 2 ] || echo "kind: $3" >> "$tmp/w/stream-changes/control.md"
+  git -C "$tmp/w" add stream-changes/control.md
+  commit "kind"
+}
+run_of 1001 improvement "$(git merge-base "$GATED_COMMIT" "$GATED_AFTER")"
+base=$(cat "$tmp/made")
+expect "an improvement run declared as one" "$base" "$(kind_case "$base" 1001 improvement)" "ok: ultrafast"
+expect "an improvement run declared without a kind" "$base" "$(kind_case "$base" 1001)" "declared as trade, but run 1001 held it to the verdict 'improvement'"
+expect "an unknown kind" "$base" "$(kind_case "$base" 1001 better)" "kind 'better' is neither trade nor improvement"
+expect "a run from before the kinds declared as an improvement" "$GATED_COMMIT" "$(kind_case "$GATED_COMMIT" "$GATED_RUN" improvement)" \
+  "declared as improvement, but run $GATED_RUN held it to the verdict 'trade'"
+retimed() { # <base> <file> <sed expression>: the base with that file edited
+  git worktree remove --force "$tmp/w" >/dev/null 2>&1 || true
+  git worktree add -q --detach "$tmp/w" "$1"
+  sed -i.bak "$3" "$tmp/w/$2"
+  git -C "$tmp/w" add "$2"
+  commit retimed
+}
+for edit in 'bench/ci/ab.py 1s/$/ /' '.github/workflows/bench-ab.yml s/--rounds/--rounds  /'; do
+  moved=$(retimed "$base" "${edit%% *}" "${edit#* }")
+  expect "an improvement timed by another ${edit%% *}" "$moved" "$(kind_case "$moved" 1001 improvement)" "is not the merge base's"
+done
+run_of 1002 improvement "$GATED_COMMIT"
+base=$(cat "$tmp/made")
+expect "an improvement over another build than it was made on" "$base" "$(kind_case "$base" 1002 improvement)" "but the measured change was built on"
 exit $fails

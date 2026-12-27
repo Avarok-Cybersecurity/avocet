@@ -12,8 +12,10 @@ name: bench-ab
 # whatever the branch's group: AFTER against x264 at each preset in AB_GATE_PRESETS (the presets the
 # change declares, stream-changes/README.md), BD-rate over CRF 18 to 34 for every metric each mode
 # judges. Any value above 0, a missing cell, or a preset other than ultrafast and superfast fails the
-# run, so a green run is a passed gate. The gate decides quality only: whether the change is fast
-# enough is a merge judgement on this run's timing (the ab jobs).
+# run, so a green run is a passed gate. That is AB_GATE_KIND "trade": it decides quality only, and
+# whether the change is fast enough is a merge judgement on this run's timing (the ab jobs). With
+# AB_GATE_KIND "improvement", for presets still behind x264, the gate compares AFTER with BEFORE and
+# also judges the speed at equal quality of the ab jobs (bench/ci/gate_improvement.py).
 
 on:
   push:
@@ -37,6 +39,8 @@ env:
   AB_SAME_STREAMS: "false"
   # With AB_SAME_STREAMS "false": the presets whose streams the change alters, e.g. "ultrafast".
   AB_GATE_PRESETS: ""
+  # The verdict those presets are held to, "trade" or "improvement"; the declaration must name the same.
+  AB_GATE_KIND: "trade"
   ROUNDS: "7"
 
 jobs:
@@ -126,13 +130,15 @@ jobs:
       - name: Build the after driver (AFTER's tree)
         if: env.AB_SAME_STREAMS == 'false'
         run: |
-          git fetch -q --depth 1 origin "$AFTER"
+          git fetch -q --depth 1 origin "$BEFORE" "$AFTER"
+          git diff --quiet "$BEFORE" HEAD -- crates bench/drivers Cargo.toml Cargo.lock ||
+            { echo "this tree's encoder or driver is not BEFORE's"; exit 1; }
           git worktree add -q "$RUNNER_TEMP/after" "$AFTER"
           cargo build --release --locked --manifest-path "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml"
           echo "AB_AFTER_DRIVER=$RUNNER_TEMP/after/bench/drivers/avocet/target/release/avocet-bench-driver" >> "$GITHUB_ENV"
-      - name: Encode and score, x264 and after, CRF 18 to 34
+      - name: Encode and score, x264 and after (and before, for an improvement), CRF 18 to 34
         if: env.AB_SAME_STREAMS == 'false'
-        run: python3 bench/ci/gate.py run --presets "$AB_GATE_PRESETS" --out "gate-${BENCH_MODE}.jsonl"
+        run: python3 bench/ci/gate.py run --presets "$AB_GATE_PRESETS" --kind "$AB_GATE_KIND" --out "gate-${BENCH_MODE}.jsonl"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.AB_SAME_STREAMS == 'false'
         with:
@@ -141,7 +147,7 @@ jobs:
           if-no-files-found: error
 
   gate-verdict:
-    needs: gate
+    needs: [gate, ab]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -155,11 +161,17 @@ jobs:
           pattern: gate-*
           path: gate
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.AB_SAME_STREAMS == 'false' && env.AB_GATE_KIND == 'improvement'
+        with:
+          pattern: ci-ab-*
+          path: timing
+          merge-multiple: true
       - name: Quality gate
         if: env.AB_SAME_STREAMS == 'false'
         run: |
           set -o pipefail
-          python3 bench/ci/gate.py verdict gate --presets "$AB_GATE_PRESETS" | tee gate.md >> "$GITHUB_STEP_SUMMARY"
+          python3 bench/ci/gate.py verdict gate --presets "$AB_GATE_PRESETS" --kind "$AB_GATE_KIND" --timing timing | tee gate.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && env.AB_SAME_STREAMS == 'false'
         with:

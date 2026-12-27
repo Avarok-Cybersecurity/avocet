@@ -31,7 +31,7 @@ def verdict(lines, presets):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
-                g.verdict(SimpleNamespace(dir=d, presets=presets))
+                g.verdict(SimpleNamespace(dir=d, presets=presets, kind="trade", timing=None))
                 return True, out.getvalue()
             except SystemExit as e:
                 return e.code in (None, 0), out.getvalue()
