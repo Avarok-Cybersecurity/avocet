@@ -24,8 +24,11 @@ and any explanation below them.
 - What the gate ran must be the merge base's: `bench/ci/gate.py`, `bdrate.py`, `common.py`,
   `clips.py`, `clips.json`, `bench/wp9.py`, the bench-setup action and bench-ab.yml's gate jobs,
   byte-equal at the run's commit and at the merge base. If main changes them, measure again.
-- The codec sources (`crates/` and `bench/drivers/`) must be the same at that SHA and at the
-  head. A change to them after the measurement needs a new run and a new SHA in the file.
+- The head's codec sources (`crates/` and `bench/drivers/`) must be what merging that SHA into the
+  merge base gives: the measured change, nothing added and nothing lost. Any other change to them,
+  a resolved conflict included, needs a new run and a new SHA in the file. Taking main in needs
+  none, unless another stream change was declared there since: main's other changes keep every
+  stream, so the merged encoder gives the measured ones.
 - The declared presets must still give one stream per cell across 1, 2, 4, 8 and 16 threads
   and every table, and must differ from the base in at least one cell; every other preset must
   equal the base.
