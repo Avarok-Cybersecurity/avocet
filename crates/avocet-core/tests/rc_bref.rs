@@ -51,3 +51,18 @@ fn bref_qp_lies_between_p_and_b() {
     assert_eq!(qps(RateControl::Cqp { qp: 26 }, 160, &cost(900)), [26, 28, 30]);
     assert_eq!(qps(RateControl::Cqp { qp: 0 }, 160, &cost(900)), [0, 0, 0], "lossless");
 }
+
+/// The experimental share: 1.0 plans the middle picture as a B picture, 0.0 as a P picture;
+/// above 1.0 is refused.
+#[test]
+fn bref_share_moves_it_between_p_and_b() {
+    let c = cost(900);
+    for (share, want) in [(100, 30), (0, 26), (50, 28)] {
+        let mut p = params(RateControl::Cqp { qp: 26 }, 25);
+        (p.rc.pb_ratio_x100, p.b_ref_share_x100) = (160, share);
+        assert_eq!(RateController::new(&p).plan(FrameType::BRef, &c), want, "share {share}");
+    }
+    let mut p = params(RateControl::Cqp { qp: 26 }, 25);
+    p.b_ref_share_x100 = 101;
+    assert!(p.validate().is_err(), "a share above 1 is refused");
+}

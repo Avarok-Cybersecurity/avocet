@@ -7,7 +7,7 @@
 //! `--no-8x8dct`, `--ref <n>`, `--me <dia | hex>`, `--scenecut <n>`, `--fast-pskip`,
 //! `--no-fast-pskip`, `--weightp <n>` (0 off, else on); and avocet's own `--subpel-ring
 //! <cross|square>`, `--subpel-metric <satd|sad>`, `--decision-metric <satd|sad>`,
-//! `--intra-nxn-inter <0|1>`, `--b-ref <0|1>` (experimental). Each sets one `Settings`
+//! `--intra-nxn-inter <0|1>`, `--b-ref <0|1>`, `--b-ref-share <x>` (experimental). Each sets one `Settings`
 //! field; an option not given leaves the row's value.
 //!
 //! Streams `frames` 4:2:0 frames of the clip, as x264 does: each frame is read into one reused

@@ -62,6 +62,7 @@ pub fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
                     _ => fail("--b-ref 0|1"),
                 })
             }
+            "--b-ref-share" => s.b_ref_share = Some(real(it.next(), "--b-ref-share")),
             "--weightp" => s.weighted_pred = Some(num(it.next()) != 0),
             "--pbratio" => s.pbratio = Some(real(it.next(), "--pbratio")),
             "--aq-strength" => s.aq_strength = Some(real(it.next(), "--aq-strength")),

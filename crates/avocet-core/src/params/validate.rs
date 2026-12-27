@@ -65,6 +65,14 @@ impl Params {
                 max: i64::from(max),
             });
         }
+        if self.b_ref_share_x100 > 100 {
+            return Err(ConfigError::OutOfRange {
+                what: "b_ref_share (hundredths)",
+                value: i64::from(self.b_ref_share_x100),
+                min: 0,
+                max: 100,
+            });
+        }
         if self.b_reference && !matches!(self.bframes, 0 | 3) {
             return Err(ConfigError::OutOfRange {
                 what: "bframes with b_reference",

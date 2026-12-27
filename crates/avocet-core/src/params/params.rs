@@ -148,6 +148,9 @@ pub struct Params {
     /// Whether the middle picture of each full run of three B pictures is a reference that
     /// the other two predict from (`middle_reference`). Experimental, off in every preset.
     pub b_reference: bool,
+    /// The middle reference B picture's share of the B QP offset, in hundredths, 0..=100.
+    /// Experimental, for sweeping it; `ratecontrol::BREF_SHARE_OF_PB_X100` in every preset.
+    pub b_ref_share_x100: u16,
     pub keyint: Keyint,
     pub min_keyint: MinKeyint,
     /// Scene-cut threshold; 0 turns detection off (an IDR exactly every keyint frames).
@@ -186,6 +189,7 @@ impl Params {
             refs: row.refs,
             bframes: row.bframes,
             b_reference: false,
+            b_ref_share_x100: crate::ratecontrol::BREF_SHARE_OF_PB_X100,
             keyint: row.keyint,
             min_keyint: MinKeyint::Auto,
             scenecut: row.scenecut,

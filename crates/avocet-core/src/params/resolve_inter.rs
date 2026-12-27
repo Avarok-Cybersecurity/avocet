@@ -40,6 +40,8 @@ pub fn apply(s: &Settings, p: &mut Params) {
         p.bframes = 0;
     }
     p.b_reference = s.b_reference.unwrap_or(p.b_reference);
+    // Saturating: a share above 1 fails validation, never clamps.
+    p.b_ref_share_x100 = s.b_ref_share.map_or(p.b_ref_share_x100, |v| (v * 100.0 + 0.5) as u16);
     let m = &mut p.motion;
     m.method = match s.me {
         None => m.method,

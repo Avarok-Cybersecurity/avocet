@@ -131,7 +131,11 @@ proptest! {
                 let of = if h.transform_8x8() { 4 * b8..4 * b8 + 4 } else { b..b + 1 };
                 prop_assert_eq!(r.coded >> i & 1 != 0, h.map.luma[of].iter().any(|&sig| sig != 0));
             }
-            let corner = |x, y| common::state::bi_motion(h, x, y).l0;
+            // 8.4.1.2.1: list 0's motion where the block uses list 0, else list 1's.
+            let corner = |x, y| {
+                let m = common::state::bi_motion(h, x, y);
+                if m.l0.ref_idx >= 0 { m.l0 } else { m.l1 }
+            };
             prop_assert_eq!(r.corners(), [corner(0, 0), corner(3, 0), corner(0, 3), corner(3, 3)]);
         }
         MbRecord::settle(&mut records, first);

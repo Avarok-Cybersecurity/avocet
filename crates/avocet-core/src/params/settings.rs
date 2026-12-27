@@ -133,6 +133,9 @@ pub struct Settings {
     /// avocet's own, experimental: a reference B picture in the middle of each run of three
     /// (`Params::b_reference`; needs `bframes` 3).
     pub b_reference: Option<bool>,
+    /// avocet's own, experimental: the middle reference B picture's share of the B QP offset,
+    /// 0..=1 (`Params::b_ref_share_x100`).
+    pub b_ref_share: Option<f32>,
     pub cabac: Option<bool>,
     pub deblock: Option<DeblockSetting>,
     pub slices: Option<i32>,
@@ -202,6 +205,7 @@ impl Settings {
             refs: None,
             bframes: None,
             b_reference: None,
+            b_ref_share: None,
             cabac: None,
             deblock: None,
             slices: None,

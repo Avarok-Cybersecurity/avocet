@@ -18,7 +18,7 @@ pub mod predictor;
 pub mod types;
 pub mod vbv;
 
-pub use controller::{MIN_LOSSY_QP, RateController};
+pub use controller::{BREF_SHARE_OF_PB_X100, MIN_LOSSY_QP, RateController};
 pub use keyframe::{KeyframePlanner, is_scene_cut};
 pub use lag::ABR_LAG;
 pub use lowres::{BlockCost, LowRes, block_cost, frame_cost};

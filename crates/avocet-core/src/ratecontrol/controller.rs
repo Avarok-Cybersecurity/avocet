@@ -18,9 +18,10 @@ use alloc::collections::VecDeque;
 /// Lowest QP a lossy frame or macroblock gets: QP 0 means lossless (spec 05 §1), WP8's path.
 pub const MIN_LOSSY_QP: u8 = 1;
 
-/// The share of the B offset (6 log2 pbratio) a middle reference B picture takes: halfway
-/// between P and B. Guessed, to be swept.
-pub const BREF_SHARE_OF_PB: f64 = 0.5;
+/// The share of the B offset (6 log2 pbratio) a middle reference B picture takes, in
+/// hundredths: halfway between P and B. Guessed, to be swept (`Params::b_ref_share_x100`,
+/// experimental, overrides it).
+pub const BREF_SHARE_OF_PB_X100: u16 = 50;
 pub(super) const MAX_QP: f64 = 51.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,6 +45,8 @@ pub struct RateController {
     pub(super) ip_offset: f64,
     /// B frames are this much above P frames: 6 · log2(pbratio) (spec 05 §1, §3).
     pub(super) pb_offset: f64,
+    /// The middle reference B picture's: its share of `pb_offset`.
+    pub(super) bref_offset: f64,
     pub(super) qp_min: f64,
     pub(super) qp_max: f64,
     pub(super) qp_step: f64,
@@ -101,6 +104,7 @@ impl RateController {
             mode,
             ip_offset: 6.0 * log2(f64::from(rc.ip_ratio_x100) / 100.0),
             pb_offset: 6.0 * log2(f64::from(rc.pb_ratio_x100) / 100.0),
+            bref_offset: 6.0 * log2(f64::from(rc.pb_ratio_x100) / 100.0) * f64::from(params.b_ref_share_x100) / 100.0,
             qp_min: f64::from(rc.qp_min.min(51)),
             qp_max: f64::from(rc.qp_max.min(51)),
             qp_step: f64::from(rc.qp_step),
@@ -130,7 +134,7 @@ impl RateController {
             FrameType::I => self.ip_offset,
             FrameType::P => 0.0,
             FrameType::B => -self.pb_offset,
-            FrameType::BRef => -self.pb_offset * BREF_SHARE_OF_PB,
+            FrameType::BRef => -self.bref_offset,
         }
     }
 

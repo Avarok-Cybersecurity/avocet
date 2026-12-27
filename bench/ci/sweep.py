@@ -56,8 +56,20 @@ def points(rows, mode, clip, name):
     return pts if [p["crf"] for p in pts] == CRFS else None
 
 
+def speed(t, r):
+    """Wall-clock speed of `t` against `r` in percent: the geometric mean over the CRFs of the
+    ratio of their wall-clock fps, minus one; None where a point has no time."""
+    if any("wall_fps" not in p for p in t + r):
+        return None
+    prod = 1.0
+    for a, b in zip(t, r):
+        prod *= a["wall_fps"] / b["wall_fps"]
+    return 100 * (prod ** (1 / len(t)) - 1)
+
+
 def cells(d, rows, metrics):
-    """[(mode, clip, metric, label, BD-rate or None)]: each comparison the sweep defines."""
+    """[(mode, clip, metric, label, BD-rate or None, speed or None)]: each comparison the sweep
+    defines; speed (`speed`) at the same CRFs, not at equal quality."""
     out = []
     for mode in sorted({r["mode"] for r in rows}):
         for clip in d["clips"]:
@@ -67,8 +79,8 @@ def cells(d, rows, metrics):
             for metric in metrics[mode]:
                 for test, ref in comps:
                     t, r = points(rows, mode, clip, test), points(rows, mode, clip, ref)
-                    bd = bd_rate(r, t, metric) if t and r else None
-                    out.append((mode, clip, metric, f"{test} vs {ref}", bd))
+                    bd, sp = (bd_rate(r, t, metric), speed(t, r)) if t and r else (None, None)
+                    out.append((mode, clip, metric, f"{test} vs {ref}", bd, sp))
     return out
 
 
@@ -76,14 +88,15 @@ def run(a):
     import common as c
     d = load(open(a.sweep).read())
     path = c.clip_path(a.clip)
-    _, _, fps = c.y4m_info(path)
+    _, _, clip_fps = c.y4m_info(path)
     with tempfile.TemporaryDirectory() as tmp, open(a.out, "a") as out:
         stream = os.path.join(tmp, "s.264")
         for conf in of_clip(d, a.clip):
             for crf in CRFS:
-                c.encode(conf["encoder"], path, d["preset"], crf, 1, stream, *conf.get("extra", []))
+                own_fps, wall_fps, _ = c.encode(conf["encoder"], path, d["preset"], crf, 1, stream, *conf.get("extra", []))
                 line = {"kind": "sweep", "mode": c.mode(), "clip": a.clip, "config": conf["name"], "crf": crf,
-                        "kbps": c.kbps_of(os.path.getsize(stream), c.FRAMES, fps), "sha256": c.sha256(stream),
+                        "fps": own_fps, "wall_fps": wall_fps,
+                        "kbps": c.kbps_of(os.path.getsize(stream), c.FRAMES, clip_fps), "sha256": c.sha256(stream),
                         **c.score(stream, path, tmp)}
                 out.write(json.dumps(line) + "\n")
                 out.flush()
@@ -99,9 +112,11 @@ def report(a):
             rows += [r for r in map(json.loads, f) if r.get("kind") == "sweep"]
     metrics = {m: c.MODES[m]["metrics"] for m in c.MODES}
     print(f"## Sweep at {d['preset']}: BD-rate (negative: fewer bits at equal quality)\n\n{d['notes']}\n")
-    print("| mode | clip | metric | comparison | BD-rate |\n|---|---|---|---|---:|")
-    for mode, clip, metric, label, bd in cells(d, rows, metrics):
-        print(f"| {mode} | {clip} | {metric} | {label} | {'missing' if bd is None else f'{bd:+.2f} %'} |")
+    print("Speed: wall-clock fps of one thread at the same CRFs (geometric mean), not at equal quality.\n")
+    print("| mode | clip | metric | comparison | BD-rate | speed |\n|---|---|---|---|---:|---:|")
+    show = lambda v: "missing" if v is None else f"{v:+.2f} %"
+    for mode, clip, metric, label, bd, sp in cells(d, rows, metrics):
+        print(f"| {mode} | {clip} | {metric} | {label} | {show(bd)} | {show(sp)} |")
 
 
 def main():

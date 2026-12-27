@@ -58,6 +58,7 @@ fn check_ranges(s: &Settings) -> Result<(), ConfigError> {
     opt_range("qpstep", s.qpstep, 0, 81)?;
     finite("ipratio", s.ipratio, 0.0)?;
     finite("pbratio", s.pbratio, 0.0)?;
+    finite("b_ref_share", s.b_ref_share, 0.0)?;
     opt_range("bframes", s.bframes, 0, i64::from(i32::MAX))?;
     finite("ratetol", s.ratetol, 0.0)?;
     opt_range("min-keyint", s.min_keyint, 0, max)?;
