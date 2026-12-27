@@ -26,9 +26,10 @@ x264 [info]: kb/s:170.48
 
 # ffprobe -debug mb_type+qp for three 2x2-macroblock pictures, in its layout: a frame line, the
 # column labels, then per row its label and five characters per macroblock (QP, type,
-# partition, interlace mark).
+# partition, interlace mark). The picture before the read-interval line is the probing decode.
 P = "[h264 @ 0x7785060380] "
-MAP = [P + "New frame, type: I", P + "    0         ", P + "  0 27i  27I  ", P + " 16 27I  27I  ",
+PROBED = [P + "New frame, type: I", P + "    0         ", P + "  0 27i  27I  ", P + " 16 27I  27I  "]
+MAP = PROBED + ["Processing read interval id:0 start:N/A end:N/A", P + "New frame, type: I", P + "    0         ", P + "  0 27i  27I  ", P + " 16 27I  27I  ",
        "[h264 @ 0x1] unrelated line", P + "New frame, type: P", P + "    0         ",
        P + "  0 30>  30S  ", P + " 16 30S   8>+ ",
        P + "New frame, type: B", P + "    0         ", P + "  0 33d  33D  ", P + " 16 33<  33X  "]
@@ -76,6 +77,10 @@ class Map(unittest.TestCase):
         self.assertEqual(s["P"]["qp"], 24.5)
         self.assertEqual(s["B"]["kinds"], {"B direct": 25.0, "B skip": 25.0, "L1": 25.0, "bi": 25.0})
         self.assertEqual(s["I"]["byte_share"], 50.0)
+
+    def test_without_the_read_interval_line_is_an_error(self):
+        with self.assertRaises(ValueError):
+            e.mb_maps([l for l in MAP if not l.startswith("Processing")], 2, 2)
 
     def test_a_short_row_is_an_error(self):
         with self.assertRaises(ValueError):
