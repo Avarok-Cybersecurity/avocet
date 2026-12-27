@@ -60,7 +60,7 @@ fn intra_body(src: &[u8; 64], dc: u8, top: Option<&[u8; 8]>, left: Option<&[u8; 
     let (upper, lower) = (vget_low_s16(beside), vget_high_s16(beside));
     let beside = [vcombine_s16(upper, upper), vcombine_s16(lower, lower)];
     let (mut d, mut v, mut h) = (vdupq_n_s32(0), vdupq_n_s32(0), vdupq_n_s32(0));
-    for y in 0..2 {
+    for (y, side) in beside.into_iter().enumerate() {
         // `x[c]` holds coefficient (r, c) of the strip's two blocks in lanes r and 4 + r.
         let x = hadamard(transpose(hadamard([
             widen(s.d(4 * y)),
@@ -70,7 +70,7 @@ fn intra_body(src: &[u8; 64], dc: u8, top: Option<&[u8; 8]>, left: Option<&[u8; 
         ])));
         let rest = vaddq_s16(vaddq_s16(vabsq_s16(x[1]), vabsq_s16(x[2])), vabsq_s16(x[3]));
         d = vpadalq_s16(d, vabaq_s16(rest, x[0], flat));
-        h = vpadalq_s16(h, vabaq_s16(rest, x[0], beside[y]));
+        h = vpadalq_s16(h, vabaq_s16(rest, x[0], side));
         let v01 = vabaq_s16(vabdq_s16(x[0], above[0]), x[1], above[1]);
         v = vpadalq_s16(v, vabaq_s16(vabaq_s16(v01, x[2], above[2]), x[3], above[3]));
     }

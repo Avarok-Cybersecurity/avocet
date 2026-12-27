@@ -71,7 +71,7 @@ fn intra_body(src: &[u8; 64], dc: u8, top: Option<&[u8; 8]>, left: Option<&[u8; 
     };
     let beside = [_mm_unpacklo_epi64(beside, beside), _mm_unpackhi_epi64(beside, beside)];
     let (mut d, mut v, mut h) = (zero, zero, zero);
-    for y in 0..2 {
+    for (y, side) in beside.into_iter().enumerate() {
         // `x[c]` holds coefficient (r, c) of the strip's two blocks in lanes r and 4 + r.
         let x = hadamard(transpose(hadamard([
             _mm_cvtepu8_epi16(s.x8(4 * y)),
@@ -84,7 +84,7 @@ fn intra_body(src: &[u8; 64], dc: u8, top: Option<&[u8; 8]>, left: Option<&[u8; 
             _mm_abs_epi16(x[3]),
         );
         d = _mm_add_epi32(d, wide(_mm_add_epi16(rest, off(x[0], flat))));
-        h = _mm_add_epi32(h, wide(_mm_add_epi16(rest, off(x[0], beside[y]))));
+        h = _mm_add_epi32(h, wide(_mm_add_epi16(rest, off(x[0], side))));
         let v01 = _mm_add_epi16(off(x[0], above[0]), off(x[1], above[1]));
         let v23 = _mm_add_epi16(off(x[2], above[2]), off(x[3], above[3]));
         v = _mm_add_epi32(v, wide(_mm_add_epi16(v01, v23)));
