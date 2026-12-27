@@ -57,7 +57,7 @@ fn block_sum(s: &[u8; 64], p: &[u8; 64]) -> u32 {
 }
 
 /// The sum of absolute 8x8 Hadamard coefficients of the residual `src - pred`, over the four
-/// 8x8 blocks of a macroblock.
+/// 8x8 blocks of a macroblock: the portable form of the `hadamard8_sum` slot.
 pub fn hadamard8_sum(src: &[u8; 256], pred: &[u8; 256]) -> u32 {
     (0..4).map(|b8| block_sum(&take8(src, b8), &take8(pred, b8))).sum()
 }
@@ -67,7 +67,7 @@ pub fn hadamard8_sum(src: &[u8; 256], pred: &[u8; 256]) -> u32 {
 /// 4x4 on a tie. `satd` gives the 4x4 sum halved, so 8x8 wins when its sum is under
 /// four times that. Not normative.
 pub fn choose_transform(k: &Kernels, src: &[u8; 256], pred: &[u8; 256]) -> TransformSize {
-    if hadamard8_sum(src, pred) < 4 * k.satd(src, 16, pred, 16, 16, 16) {
+    if k.hadamard8_sum(src, pred) < 4 * k.satd(src, 16, pred, 16, 16, 16) {
         TransformSize::T8x8
     } else {
         TransformSize::T4x4

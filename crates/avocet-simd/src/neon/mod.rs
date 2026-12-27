@@ -7,6 +7,7 @@
 
 mod deblock;
 mod edges;
+mod hadamard8;
 mod half;
 mod halve;
 mod idct;
@@ -43,6 +44,7 @@ pub fn table() -> Table {
         // The portable form is compiled for NEON already, the target's baseline.
         dct8_quant: None,
         dct8_recon: None,
+        hadamard8_sum: Some(hadamard8::sum),
         deblock_luma_h: Some(edges::luma_h),
         deblock_luma_v: Some(edges::luma_v),
         deblock_chroma_h: Some(edges::chroma_h),

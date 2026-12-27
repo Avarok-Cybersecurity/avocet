@@ -12,6 +12,7 @@ mod avx2_quant;
 mod dbk;
 mod dbk_io;
 mod dct8;
+mod hadamard8;
 mod halve;
 mod load;
 mod lowres;
@@ -43,6 +44,7 @@ pub fn sse41_table() -> Table {
         idct4x4_add: Some(sse41_px::idct4x4_add),
         dct8_quant: Some(dct8::quant_sse41),
         dct8_recon: Some(dct8::recon_sse41),
+        hadamard8_sum: Some(hadamard8::sum_sse41),
         deblock_luma_h: Some(dbk_io::luma_h),
         deblock_luma_v: Some(dbk_io::luma_v),
         deblock_chroma_h: Some(dbk_io::chroma_h),
@@ -62,6 +64,7 @@ pub fn avx2_table() -> Table {
         quant_chroma: Some(avx2_quant::quant_chroma),
         dct8_quant: Some(avx2_dct8::quant),
         dct8_recon: Some(avx2_idct8::recon),
+        hadamard8_sum: Some(hadamard8::sum_avx2),
         ..sse41_table()
     }
 }

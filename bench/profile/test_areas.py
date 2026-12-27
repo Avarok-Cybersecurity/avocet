@@ -24,6 +24,8 @@ NEWLY_MAPPED = (
     ("avocet-simd/src/dct8/lanes.rs", "transform/quant"),
     ("avocet-simd/src/x86/dct8.rs", "transform/quant"),
     ("avocet-core/src/analysis/inter8.rs", "transform/quant"),
+    ("avocet-simd/src/x86/hadamard8.rs", "transform/quant"),
+    ("avocet-simd/src/neon/hadamard8.rs", "transform/quant"),
 )
 
 
@@ -61,6 +63,7 @@ class Areas(unittest.TestCase):
             ("avocet_simd::x86::avx2_half::half_row", "MC/interpolation"),
             ("avocet_simd::x86::dct8::quant_avx2", "transform/quant"),
             ("avocet_simd::dct8::quant", "transform/quant"),
+            ("avocet_simd::x86::hadamard8::body_avx2", "transform/quant"),
         ):
             self.assertEqual(areas.classify([(function, core)]), area, function)
 
