@@ -92,6 +92,9 @@ jobs:
               c = CLIPS[clip]
               fetch(c["url"], c["width"], c["height"], c["first_frame"], n, f"{sys.argv[1]}/{clip}_{n}.y4m")
           PY
+          # Fades use weighted prediction, which none of the three contains.
+          ffmpeg -v error -i "$RUNNER_TEMP/train/johnny_720p60_24.y4m" -vf "fade=in:0:20" -pix_fmt yuv420p "$RUNNER_TEMP/train/fadein_24.y4m"
+          ffmpeg -v error -i "$RUNNER_TEMP/train/shaky_baseball_2160p60_6.y4m" -vf "scale=1920:1080,fade=out:0:6" -pix_fmt yuv420p "$RUNNER_TEMP/train/fadeout_6.y4m"
           ls -l "$RUNNER_TEMP/train"
           driver=$("$RUNNER_TEMP/after/scripts/pgo-build.sh" "$RUNNER_TEMP/after/bench/drivers/avocet/Cargo.toml" avocet-bench-driver "$RUNNER_TEMP/pgo" '
             for clip in "$RUNNER_TEMP"/train/*.y4m; do
