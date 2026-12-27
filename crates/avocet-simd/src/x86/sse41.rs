@@ -118,22 +118,23 @@ fn hsum32(v: __m128i) -> u32 {
     _mm_cvtsi128_si32(v) as u32
 }
 
-/// SATD lanes of the Wx4 strip at row `y` of `a` minus `b`.
-#[target_feature(enable = "sse4.1")]
-#[inline]
-fn strip<const W: usize>(a: &Block, b: &Block, y: usize) -> __m128i {
-    match W {
-        16 => {
-            let lo = pair(core::array::from_fn(|r| diff8(a.x16(y + r), b.x16(y + r))));
-            let hi = pair(core::array::from_fn(|r| {
-                let (va, vb) = (a.x16(y + r), b.x16(y + r));
-                diff8(_mm_srli_si128::<8>(va), _mm_srli_si128::<8>(vb))
-            }));
-            _mm_add_epi32(lo, hi)
+/// SATD lanes of the Wx4 strip at row `y` of `a` minus `b`; a macro so that it expands in place.
+macro_rules! strip {
+    ($w:expr, $a:expr, $b:expr, $y:expr) => {{
+        let (a, b, y): (&Block, &Block, usize) = (&$a, &$b, $y);
+        match $w {
+            16 => {
+                let lo = pair(core::array::from_fn(|r| diff8(a.x16(y + r), b.x16(y + r))));
+                let hi = pair(core::array::from_fn(|r| {
+                    let (va, vb) = (a.x16(y + r), b.x16(y + r));
+                    diff8(_mm_srli_si128::<8>(va), _mm_srli_si128::<8>(vb))
+                }));
+                _mm_add_epi32(lo, hi)
+            }
+            8 => pair(core::array::from_fn(|r| diff8(a.x8(y + r), b.x8(y + r)))),
+            _ => pair(core::array::from_fn(|r| diff8(a.x4(y + r), b.x4(y + r)))),
         }
-        8 => pair(core::array::from_fn(|r| diff8(a.x8(y + r), b.x8(y + r)))),
-        _ => pair(core::array::from_fn(|r| diff8(a.x4(y + r), b.x4(y + r)))),
-    }
+    }};
 }
 
 #[target_feature(enable = "sse4.1")]
@@ -141,7 +142,7 @@ fn satd_rows<const W: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize)
     let (a, b) = (Block::new(a, sa, W, h), Block::new(b, sb, W, h));
     let mut total = _mm_setzero_si128();
     for y in (0..h).step_by(4) {
-        total = _mm_add_epi32(total, strip::<W>(&a, &b, y));
+        total = _mm_add_epi32(total, strip!(W, a, b, y));
     }
     hsum32(total)
 }
@@ -152,7 +153,7 @@ fn satd_fixed<const W: usize, const H: usize>(a: &[u8], sa: usize, b: &[u8], sb:
     let (a, b) = (Block::new(a, sa, W, H), Block::new(b, sb, W, H));
     let mut total = _mm_setzero_si128();
     for q in 0..H / 4 {
-        total = _mm_add_epi32(total, strip::<W>(&a, &b, 4 * q));
+        total = _mm_add_epi32(total, strip!(W, a, b, 4 * q));
     }
     hsum32(total)
 }
