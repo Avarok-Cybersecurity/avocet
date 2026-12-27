@@ -1,0 +1,44 @@
+name: control
+on:
+  push:
+    branches: ["exp/b2-intra-trial"]
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: never
+      BASE: 657048fb33fa890687bf0f7174c1b06ff78fd278
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: avocet-core's tests with the option in
+        run: |
+          rustup toolchain install
+          cargo test -q -p avocet-core --locked 2>&1 | grep -E "^test result|FAILED|panicked|^error" | sort | uniq -c
+      - name: Both drivers; the option off leaves every stream as it was, on changes them
+        run: |
+          python3 bench/ci/fetch_clips.py /tmp/clips --clips pedestrian_area_1080p25_300f,johnny_720p60
+          for c in $BASE $GITHUB_SHA; do
+            git checkout -q $c
+            cargo build -q --release --locked --manifest-path bench/drivers/avocet/Cargo.toml
+            cp bench/drivers/avocet/target/release/avocet-bench-driver /tmp/d.$c
+          done
+          git checkout -q $GITHUB_SHA
+          bad=0
+          for y4m in /tmp/clips/*.y4m; do
+            for preset in superfast veryfast ultrafast; do
+              /tmp/d.$BASE $y4m 30 $preset crf26 /tmp/a.264 --aq-mode 1 > /dev/null
+              /tmp/d.$GITHUB_SHA $y4m 30 $preset crf26 /tmp/b.264 --aq-mode 1 > /dev/null
+              /tmp/d.$GITHUB_SHA $y4m 30 $preset crf26 /tmp/c.264 --aq-mode 1 --intra-trial 1 > /dev/null
+              same=$(cmp -s /tmp/a.264 /tmp/b.264 && echo same || echo DIFFERENT)
+              on=$(cmp -s /tmp/a.264 /tmp/c.264 && echo unchanged || echo changed)
+              echo "$(basename $y4m) $preset: option off $same; option on $on ($(stat -c %s /tmp/a.264) -> $(stat -c %s /tmp/c.264) bytes)"
+              [ $same = same ] || bad=1
+            done
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q DIFFERENT "$GITHUB_STEP_SUMMARY" && exit 1 || true
