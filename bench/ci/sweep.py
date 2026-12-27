@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Named configurations of both encoders, each swept over CRF and scored in one run, run by
 .github/workflows/sweep.yml. A configuration is an encoder, a preset and options after the
-mode's (bench/ci/sweeps/*.json); one with "against" is compared with that configuration.
+mode's (bench/ci/sweeps/*.json); one with "against" is compared with that configuration (or
+each of a list of them).
 
   BENCH_MODE=<aq|psnr> BENCH_CLIPS=<dir> bench/ci/sweep.py run <sweep.json> --clip <id> --out <jsonl>
   bench/ci/sweep.py report <sweep.json> <dir of jsonl>
@@ -32,7 +33,7 @@ def load(text):
     for c in d["configs"]:
         if c["encoder"] not in ENCODERS:
             raise ValueError(f"{c['name']}: encoder {c['encoder']!r} is not one of {ENCODERS}")
-        if "against" in c and c["against"] not in names:
+        if not set(against(c)) <= set(names):
             raise ValueError(f"{c['name']}: compared with unknown {c['against']!r}")
         if not set(c.get("clips", d["clips"])) <= set(d["clips"]):
             raise ValueError(f"{c['name']}: clips outside the sweep's")
@@ -40,6 +41,12 @@ def load(text):
         if (by_name(d, x)["encoder"], by_name(d, a)["encoder"]) != ENCODERS:
             raise ValueError(f"pair {x}, {a}: an x264 configuration, then an avocet one")
     return d
+
+
+def against(c):
+    """The configurations `c` is compared with: none, one, or a list."""
+    a = c.get("against", [])
+    return [a] if isinstance(a, str) else a
 
 
 def by_name(d, name):
@@ -74,7 +81,7 @@ def cells(d, rows, metrics):
     for mode in sorted({r["mode"] for r in rows}):
         for clip in d["clips"]:
             names = [c["name"] for c in of_clip(d, clip)]
-            comps = [(c["name"], c["against"]) for c in of_clip(d, clip) if "against" in c]
+            comps = [(c["name"], a) for c in of_clip(d, clip) for a in against(c)]
             comps += [(a, x) for x, a in d["pairs"] if x in names and a in names]
             for metric in metrics[mode]:
                 for test, ref in comps:

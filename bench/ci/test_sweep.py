@@ -48,6 +48,9 @@ class Load(unittest.TestCase):
     def test_unknown_comparison(self):
         self.bad(lambda d: d["configs"][2].update(against="nothing"))
 
+    def test_unknown_comparison_in_a_list(self):
+        self.bad(lambda d: d["configs"][3].update(against=["v", "nothing"]))
+
     def test_clip_outside_the_sweep(self):
         self.bad(lambda d: d["configs"][3].update(clips=["c"]))
 
@@ -74,6 +77,15 @@ class Cells(unittest.TestCase):
         got = rows("psnr", "a", "x", 1.0) + rows("psnr", "a", "v", 1.1)[1:]
         cells = {(clip, label): bd for _, clip, _, label, bd, _ in s.cells(d, got, {"psnr": ("psnr_y",)})}
         self.assertIsNone(cells[("a", "v vs x")])
+
+    def test_a_list_of_references(self):
+        d = json.loads(json.dumps(DEF))
+        d["configs"][3]["against"] = ["v", "x1"]
+        d = s.load(json.dumps(d))
+        got = rows("psnr", "b", "v", 1.0) + rows("psnr", "b", "x1", 1.1) + rows("psnr", "b", "v2", 1.21)
+        cells = {label: bd for _, clip, _, label, bd, _ in s.cells(d, got, {"psnr": ("psnr_y",)}) if clip == "b"}
+        self.assertAlmostEqual(cells["v2 vs v"], 21.0, places=6)
+        self.assertAlmostEqual(cells["v2 vs x1"], 10.0, places=6)
 
     def test_speed_against_the_reference(self):
         d = s.load(json.dumps(DEF))

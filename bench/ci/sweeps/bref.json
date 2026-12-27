@@ -1,0 +1,74 @@
+{
+  "preset": "superfast",
+  "clips": [
+    "pedestrian_area_1080p25_300f",
+    "sintel_trailer_1080p24_f480_300f",
+    "fourpeople_720p60_300f",
+    "johnny_720p60"
+  ],
+  "configs": [
+    {
+      "name": "x264",
+      "encoder": "x264",
+      "extra": []
+    },
+    {
+      "name": "avocet",
+      "encoder": "avocet",
+      "extra": []
+    },
+    {
+      "name": "avocet-b3",
+      "encoder": "avocet",
+      "against": "avocet",
+      "extra": [
+        "--bframes",
+        "3"
+      ]
+    },
+    {
+      "name": "avocet-bref-q1",
+      "encoder": "avocet",
+      "against": [
+        "avocet",
+        "avocet-b3"
+      ],
+      "extra": [
+        "--bframes",
+        "3",
+        "--b-ref",
+        "1",
+        "--b-ref-share",
+        "1.0"
+      ]
+    },
+    {
+      "name": "avocet-bref",
+      "encoder": "avocet",
+      "against": [
+        "avocet",
+        "avocet-b3",
+        "avocet-bref-q1"
+      ],
+      "extra": [
+        "--bframes",
+        "3",
+        "--b-ref",
+        "1",
+        "--b-ref-share",
+        "0.5"
+      ]
+    }
+  ],
+  "pairs": [
+    [
+      "x264",
+      "avocet"
+    ],
+    [
+      "x264",
+      "avocet-bref"
+    ]
+  ],
+  "notes": "Experiment (not for merge): runs of three B pictures whose middle one is a reference the outer two predict from (design note C), against stock avocet superfast (one non-reference B picture) and against three non-reference B pictures. avocet-bref-q1 codes the middle picture at the B QP (the structure alone), avocet-bref halfway between P and B (the default), so avocet-bref vs avocet-bref-q1 is the QP change alone. QP change prediction (guessed): -0.5 to -2 % PSNR on every clip. Predictions, written before the run, avocet-bref vs avocet: PSNR BD-rate pedestrian -1 to -3 %, sintel -1 to +3 %, fourpeople -5 to -8 %, johnny -5 to -10 %; VMAF pedestrian -4 to -7 %, sintel -1 to +5 %, fourpeople -5 to -7 %, johnny -10 to -14 %. Refuted if avocet-bref is not at least 1.5 % better than avocet-b3 in PSNR on three of the four clips. Time at the same CRFs, one thread: +1 to +5 % on pedestrian and fourpeople (speed -1 to -5 %), 0 to +2 % on sintel and johnny; bounded by the calculated cost of a quarter of the pictures turning from P into B, +5 to +6.5 % on pedestrian and fourpeople; refuted if slower than +6.5 % (speed below -6.1 %) on any clip. Improvement rule: speed at equal quality against x264 may not worsen by more than 1 % on the mean; predicted -1 to +3 %; refuted, and not merged, if worse than -1 %."
+}
