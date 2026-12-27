@@ -98,20 +98,43 @@ fn quad(d: [__m256i; 4]) -> __m256i {
     _mm256_madd_epi16(_mm256_add_epi16(m0, m1), _mm256_set1_epi16(1))
 }
 
+/// SATD lanes of the 16x4 strip at row `y` of `a` minus `b`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn strip(a: &Block, b: &Block, y: usize) -> __m256i {
+    quad(core::array::from_fn(|r| {
+        let wa = _mm256_cvtepu8_epi16(a.x16(y + r));
+        _mm256_sub_epi16(wa, _mm256_cvtepu8_epi16(b.x16(y + r)))
+    }))
+}
+
+#[target_feature(enable = "avx2")]
+#[inline]
+fn hsum32(v: __m256i) -> u32 {
+    let s = _mm_add_epi32(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
+    let s = _mm_add_epi32(s, _mm_unpackhi_epi64(s, s));
+    _mm_cvtsi128_si32(_mm_add_epi32(s, _mm_shuffle_epi32::<0b01>(s))) as u32
+}
+
 #[target_feature(enable = "avx2")]
 fn satd16_body(a: &[u8], sa: usize, b: &[u8], sb: usize, h: usize) -> u32 {
     let (a, b) = (Block::new(a, sa, 16, h), Block::new(b, sb, 16, h));
     let mut total = _mm256_setzero_si256();
     for y in (0..h).step_by(4) {
-        let d = core::array::from_fn(|r| {
-            let wa = _mm256_cvtepu8_epi16(a.x16(y + r));
-            _mm256_sub_epi16(wa, _mm256_cvtepu8_epi16(b.x16(y + r)))
-        });
-        total = _mm256_add_epi32(total, quad(d));
+        total = _mm256_add_epi32(total, strip(&a, &b, y));
     }
-    let s = _mm_add_epi32(_mm256_castsi256_si128(total), _mm256_extracti128_si256::<1>(total));
-    let s = _mm_add_epi32(s, _mm_unpackhi_epi64(s, s));
-    _mm_cvtsi128_si32(_mm_add_epi32(s, _mm_shuffle_epi32::<0b01>(s))) as u32
+    hsum32(total)
+}
+
+/// `satd16_body` at a height known when compiled: the block's row checks fold away.
+#[target_feature(enable = "avx2")]
+fn satd16_fixed<const H: usize>(a: &[u8], sa: usize, b: &[u8], sb: usize) -> u32 {
+    let (a, b) = (Block::new(a, sa, 16, H), Block::new(b, sb, 16, H));
+    let mut total = _mm256_setzero_si256();
+    for q in 0..H / 4 {
+        total = _mm256_add_epi32(total, strip(&a, &b, 4 * q));
+    }
+    hsum32(total)
 }
 
 pub fn satd(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32 {
@@ -120,5 +143,11 @@ pub fn satd(a: &[u8], sa: usize, b: &[u8], sb: usize, w: usize, h: usize) -> u32
     }
     assert!(h.is_multiple_of(4), "SATD block height {h}");
     // SAFETY: as `sad16`.
-    unsafe { satd16_body(a, sa, b, sb, h) }
+    unsafe {
+        match h {
+            16 => satd16_fixed::<16>(a, sa, b, sb),
+            8 => satd16_fixed::<8>(a, sa, b, sb),
+            _ => satd16_body(a, sa, b, sb, h),
+        }
+    }
 }
