@@ -9,14 +9,14 @@ use avocet_core::params::{Metric, PRESETS, Params, Partitions, Preset, Settings,
 use common::settings::{buildable, ok};
 
 #[test]
-fn the_two_fastest_rows_decide_by_sad_and_every_row_has_inter_nxn() {
+fn the_two_fastest_rows_measure_by_sad_and_every_row_has_inter_nxn() {
     for r in &PRESETS {
-        let decision = match r.preset {
+        let metric = match r.preset {
             Preset::Ultrafast | Preset::Superfast => Metric::Sad,
             _ => Metric::Satd,
         };
         let knobs = (r.motion.subpel_metric, r.decision_metric, r.intra_nxn_inter);
-        assert_eq!(knobs, (Metric::Satd, decision, true), "{:?}", r.preset);
+        assert_eq!(knobs, (metric, metric, true), "{:?}", r.preset);
     }
 }
 
@@ -58,14 +58,14 @@ fn knobs(f: &dyn Fn(&mut Settings)) -> (SubpelRing, Metric, Metric, bool) {
 fn each_setting_overrides_its_own_knob_only() {
     use Metric::{Sad, Satd};
     use SubpelRing::{Cross, Square};
-    assert_eq!(knobs(&|_| {}), (Cross, Satd, Sad, true), "ultrafast's row");
-    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Satd, Sad, true));
-    assert_eq!(knobs(&|s| s.subpel_metric = Some(Sad)), (Cross, Sad, Sad, true));
-    assert_eq!(knobs(&|s| s.decision_metric = Some(Satd)), (Cross, Satd, Satd, true));
-    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Satd, Sad, false));
+    assert_eq!(knobs(&|_| {}), (Cross, Sad, Sad, true), "ultrafast's row");
+    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Sad, Sad, true));
+    assert_eq!(knobs(&|s| s.subpel_metric = Some(Satd)), (Cross, Satd, Sad, true));
+    assert_eq!(knobs(&|s| s.decision_metric = Some(Satd)), (Cross, Sad, Satd, true));
+    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Sad, Sad, false));
     assert_eq!(
         knobs(&|s| s.subme = Some(9)),
-        (Cross, Satd, Sad, true),
+        (Cross, Sad, Sad, true),
         "subme sets the level"
     );
     let both = with(&|s| {

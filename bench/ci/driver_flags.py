@@ -21,13 +21,13 @@ NOOP = [("ultrafast", "--no-cabac"), ("superfast", "--cabac"), ("ultrafast", "--
         ("ultrafast", "--ref", "1"), ("ultrafast", "--me", "dia"), ("ultrafast", "--scenecut", "0"),
         ("superfast", "--scenecut", "40"), ("ultrafast", "--fast-pskip"), ("superfast", "--aq-strength", "1.0"),
         ("ultrafast", "--subpel-ring", "cross"), ("superfast", "--subpel-ring", "square"),
-        ("superfast", "--subpel-metric", "satd"), ("ultrafast", "--decision-metric", "sad"),
+        ("superfast", "--subpel-metric", "sad"), ("ultrafast", "--decision-metric", "sad"),
         ("ultrafast", "--intra-nxn-inter", "1"), ("ultrafast", "--weightp", "1")]
 EFFECTIVE = [("ultrafast", "--cabac"), ("superfast", "--no-cabac"), ("ultrafast", "--8x8dct"),
              ("superfast", "--no-8x8dct"), ("ultrafast", "--deblock", "0:0"), ("superfast", "--deblock", "2:2"),
              ("ultrafast", "--ref", "2"), ("ultrafast", "--me", "hex"), ("ultrafast", "--scenecut", "40"),
              ("ultrafast", "--no-fast-pskip"), ("superfast", "--aq-strength", "0.5"),
-             ("ultrafast", "--subpel-ring", "square"), ("superfast", "--subpel-metric", "sad"),
+             ("ultrafast", "--subpel-ring", "square"), ("superfast", "--subpel-metric", "satd"),
              ("ultrafast", "--decision-metric", "satd"), ("ultrafast", "--intra-nxn-inter", "0"),
              ("ultrafast", "--weightp", "0")]
 PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"]
