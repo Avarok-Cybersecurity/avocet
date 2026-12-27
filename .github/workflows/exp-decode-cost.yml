@@ -1,0 +1,40 @@
+name: exp-decode-cost
+
+# One-off measurement on a throwaway branch (never merged): FFmpeg's software decoder on ultrafast's
+# CABAC streams against its CAVLC ones (bench/ci/decode_cost.py).
+
+on:
+  push:
+    branches: ["exp/decode-cost"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  PYTHONDONTWRITEBYTECODE: "1"
+  BENCH_RUNNER: ubuntu-24.04
+  BENCH_MODE: aq
+  BENCH_GROUP: spec07
+
+jobs:
+  decode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bench-setup
+        with:
+          wasm: "false"
+          group: spec07
+      - run: python3 bench/ci/decode_cost.py run --rounds 15 --out decode.jsonl
+      - run: |
+          set -o pipefail
+          { ffmpeg -version | head -1; python3 bench/ci/decode_cost.py report decode.jsonl; } | tee decode.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: decode-cost
+          path: decode.*
