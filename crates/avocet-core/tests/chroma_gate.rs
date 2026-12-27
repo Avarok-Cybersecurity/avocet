@@ -30,6 +30,7 @@ fn coded(offset: u8, qp: u8) -> (bool, [u8; 64], [u8; 64]) {
         intra4x4: true,
         transform_8x8_mode: false,
         intra8x8: false,
+        inter8x8: false,
         intra_nxn_inter: true,
         metric: Metric::Satd,
         chroma_qp_offset: 0,

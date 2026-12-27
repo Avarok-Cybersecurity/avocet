@@ -96,6 +96,7 @@ impl Recode {
             intra4x4: false,
             transform_8x8_mode: true,
             intra8x8: false,
+            inter8x8: false,
             intra_nxn_inter: false,
             metric: Metric::Satd,
             chroma_qp_offset: 0,

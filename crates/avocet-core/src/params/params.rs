@@ -126,6 +126,9 @@ pub struct Params {
     pub transform8x8: bool,
     /// Whether mode decision may choose Intra_8x8; effective only with `transform8x8`.
     pub intra8x8: bool,
+    /// Whether inter macroblocks may choose the 8x8 transform; effective only with
+    /// `transform8x8`.
+    pub inter8x8: bool,
     /// Whether the intra macroblocks of P and B pictures may choose Intra_4x4 and Intra_8x8
     /// too (with `intra4x4` and `intra8x8`).
     pub intra_nxn_inter: bool,
@@ -172,6 +175,7 @@ impl Params {
             lossless_intra4x4: row.lossless_intra4x4,
             transform8x8: row.transform8x8,
             intra8x8: row.intra8x8,
+            inter8x8: row.inter8x8,
             intra_nxn_inter: row.intra_nxn_inter,
             decision_metric: row.decision_metric,
             deblock: row.deblock,

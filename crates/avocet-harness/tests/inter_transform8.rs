@@ -1,11 +1,17 @@
-//! Inter macroblocks with the 8x8 transform, which no preset's decision chooses yet: a schedule
-//! of this test codes two in three inter macroblocks again with it, and FFmpeg and OpenH264
-//! must decode the streams to avocet's reconstruction. That proves the flag, both entropy
-//! coders beside 4x4 and 8x8 neighbours, the levels, and the loop filter's edges and bS.
+//! Inter macroblocks with the 8x8 transform. A schedule of this test codes two in three inter
+//! macroblocks again with it, in every macroblock kind, and FFmpeg and OpenH264 must decode the
+//! streams to avocet's reconstruction. That proves the flag, both entropy coders beside 4x4 and
+//! 8x8 neighbours, the levels, and the loop filter's edges and bS. Then superfast's own
+//! decision, which chooses it, is decoded the same way.
 
 mod common;
 
-use avocet_core::params::{Deblock, Entropy, Fps, Params};
+use avocet_core::analysis::MbRecord;
+use avocet_core::encoder::{CodedSlice, PictureJob, Schedule, Sequential};
+use avocet_core::frame::{Picture, RefPicture};
+use avocet_core::kernels::Kernels;
+use avocet_core::params::{Deblock, Entropy, Fps, FrameSize, Params, Preset, RateControl};
+use avocet_core::ratecontrol::{FrameCost, LowRes};
 use avocet_harness::pattern::{Pattern, render};
 use avocet_harness::run;
 use common::content::Content;
@@ -103,4 +109,58 @@ fn streams_with_inter_8x8_blocks_decode_to_the_reconstruction() {
         all.p16x16 > 0 && all.p_parts > 0 && all.b > 0 && all.direct > 0 && all.skips > 0,
         "{all:?}"
     );
+}
+
+/// Counts the inter macroblocks of each transform that the encoder's own decision chose.
+#[derive(Default)]
+struct Count {
+    t8: usize,
+    t4: usize,
+}
+
+impl Schedule for Count {
+    fn code(&mut self, job: &PictureJob<'_>, recon: &mut Picture, records: &mut [MbRecord]) -> Vec<CodedSlice> {
+        let coded = Sequential.code(job, recon, records);
+        for r in records.iter().filter(|r| !r.is_intra() && !r.is_skip() && r.coded != 0) {
+            *if r.transform_8x8() { &mut self.t8 } else { &mut self.t4 } += 1;
+        }
+        coded
+    }
+
+    fn half_planes(&mut self, r: &mut RefPicture, scratch: &mut Vec<i16>, k: &Kernels) {
+        Sequential.half_planes(r, scratch, k);
+    }
+
+    fn frame_cost(&mut self, cur: &LowRes, prev: Option<&LowRes>, k: &Kernels) -> FrameCost {
+        Sequential.frame_cost(cur, prev, k)
+    }
+}
+
+/// superfast decides the transform of each inter macroblock: both occur, and FFmpeg decodes
+/// the streams to the reconstruction.
+#[test]
+fn superfast_chooses_both_transforms_and_its_streams_decode() {
+    let bin = ffmpeg();
+    let frames = frames(9);
+    for (entropy, qp) in ENTROPY.into_iter().flat_map(|e| [(e, 26), (e, 36)]) {
+        let mut p = Params::from_preset(
+            Preset::Superfast,
+            FrameSize { width: W, height: H },
+            FPS,
+            RateControl::Cqp { qp },
+        );
+        p.entropy = entropy;
+        assert!(p.inter8x8 && p.transform8x8, "superfast chooses");
+        let mut count = Count::default();
+        let enc = run::encode_with(p, &frames, &mut count).expect("encodes");
+        let what = format!("superfast {entropy:?} qp {qp}");
+        println!("{what}: {} with 8x8, {} with 4x4", count.t8, count.t4);
+        assert!(
+            count.t8 > 0 && count.t4 > 0,
+            "{what}: {} with 8x8, {} with 4x4",
+            count.t8,
+            count.t4
+        );
+        verify(&what, &enc, W as usize, H as usize, bin.as_ref());
+    }
 }
