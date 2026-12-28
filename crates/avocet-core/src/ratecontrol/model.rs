@@ -50,9 +50,15 @@ pub fn complexity_qp(cost: &FrameCost) -> f64 {
     (6.0 * (1.0 - QCOMP) * log2(per_mb / REF_INTRA_PER_MB)).clamp(-MAX_COMPLEXITY_QP, MAX_COMPLEXITY_QP)
 }
 
+/// How much higher the QPs of streams are whose macroblocks get lower ones for what later pictures
+/// copy (`Params::propagates`): at one CRF, medium then has x264 medium's quality as it had without
+/// them (VMAF within 1 to 2 on camera clips, higher on still ones).
+pub const PROPAGATED_QP: f64 = 2.0;
+
 /// The nominal P-frame QP of a CRF given in hundredths.
-pub fn crf_qp(crf_hundredths: i16) -> f64 {
-    QP_AT_ANCHOR + CRF_SLOPE * (f64::from(crf_hundredths) / 100.0 - CRF_ANCHOR)
+pub fn crf_qp(crf_hundredths: i16, propagates: bool) -> f64 {
+    let raised = if propagates { PROPAGATED_QP } else { 0.0 };
+    QP_AT_ANCHOR + CRF_SLOPE * (f64::from(crf_hundredths) / 100.0 - CRF_ANCHOR) + raised
 }
 
 /// Half-resolution inter cost per macroblock of "typical" content, measured as

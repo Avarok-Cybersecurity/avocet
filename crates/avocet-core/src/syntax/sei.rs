@@ -63,12 +63,16 @@ fn rate_text(params: &Params) -> String {
         Aq::Variance { strength_x100 } => format!("1:{}", hundredths(i32::from(strength_x100))),
     };
     // Only a stream with B pictures names them, so streams without stay as they were.
+    let ahead = match params.propagates() {
+        true => format!(" lookahead={}", params.lookahead),
+        false => String::new(),
+    };
     let b = match params.bframes {
         0 => String::new(),
         n => format!(" bframes={n} pbratio={}", hundredths(i32::from(rc.pb_ratio_x100))),
     };
     format!(
-        "{mode}{vbv} qpmin={} qpmax={} qpstep={} ipratio={}{b} ratetol={} aq={aq} keyint={keyint} \
+        "{mode}{vbv} qpmin={} qpmax={} qpstep={} ipratio={}{b}{ahead} ratetol={} aq={aq} keyint={keyint} \
          min_keyint={min_keyint} scenecut={}",
         rc.qp_min,
         rc.qp_max,

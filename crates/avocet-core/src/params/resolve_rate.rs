@@ -3,7 +3,8 @@
 //! maxrate and bufsize, ignored with a warning under CQP), and the knobs over the preset
 //! row: qpmin/qpmax/qpstep, ipratio, ratetol, vbv-init, aq-mode and aq-strength.
 
-use super::presets::{AQ_STRENGTH_X100, X264_DEFAULT_CRF};
+use super::preset_rate::AQ_STRENGTH_X100;
+use super::presets::X264_DEFAULT_CRF;
 use super::rate::{Aq, Crf, RateControl, RcKnobs, Vbv, VbvInit};
 use super::resolve::{finite, range};
 use super::settings::Settings;

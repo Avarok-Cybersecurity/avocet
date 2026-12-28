@@ -130,6 +130,9 @@ pub struct Settings {
     pub refs: Option<i32>,
     /// `--bframes`: B pictures between anchors (clamped to 0..=16).
     pub bframes: Option<i32>,
+    /// `--rc-lookahead`: frames looked ahead for what later pictures copy (clamped to
+    /// 0..=250); 0, as `--no-mbtree`: none.
+    pub lookahead: Option<i32>,
     pub cabac: Option<bool>,
     pub deblock: Option<DeblockSetting>,
     pub slices: Option<i32>,
@@ -198,6 +201,7 @@ impl Settings {
             scenecut: None,
             refs: None,
             bframes: None,
+            lookahead: None,
             cabac: None,
             deblock: None,
             slices: None,

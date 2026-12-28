@@ -119,3 +119,29 @@ fn tunes_move_bframes_as_x264_does() {
     assert_eq!(tuned(zero, Some(2)), 2, "--bframes wins");
     assert_eq!(tuned(animation, Some(1)), 1, "--bframes wins");
 }
+
+type Change = fn(&mut Settings);
+
+#[test]
+fn the_lookahead_resolves_and_needs_waiting_frames() {
+    let crf = |f: Change| {
+        with(|s| {
+            (s.preset, s.qp, s.crf, s.cabac) = (Preset::Medium, None, Some(23.0), None);
+            f(s);
+        })
+    };
+    let p = crf(|_| {});
+    assert!(p.lookahead == 40 && p.propagates(), "x264's documented rc-lookahead");
+    assert_eq!(crf(|s| s.lookahead = Some(7)).lookahead, 7);
+    assert_eq!(crf(|s| s.lookahead = Some(1000)).lookahead, 250);
+    let without: [(&str, Change); 5] = [
+        ("--rc-lookahead 0", |s| s.lookahead = Some(0)),
+        ("--bframes 0", |s| s.bframes = Some(0)),
+        ("--tune zerolatency", |s| s.tune.zerolatency = true),
+        ("--qp", |s| s.qp = Some(20)),
+        ("--preset fast", |s| (s.preset, s.lookahead) = (Preset::Fast, Some(40))),
+    ];
+    for (what, f) in without {
+        assert!(!crf(f).propagates(), "{what}: nothing is held");
+    }
+}

@@ -12,7 +12,7 @@ use super::slice::{self, CodedSlice, SliceSpan};
 use super::stats::FrameSummary;
 use super::task::FrameTask;
 use crate::analysis::weights::search_copy;
-use crate::analysis::{AnalysisParams, InterParams, MbRecord, aq};
+use crate::analysis::{AnalysisParams, InterParams, MbRecord};
 use crate::bitstream::{NalBuffer, NalUnitType};
 use crate::entropy::cabac::stuffing::cabac_zero_words;
 use crate::entropy::cavlc::MAX_LEVEL;
@@ -93,12 +93,6 @@ impl Context {
 
     pub fn kernels(&self) -> &Kernels {
         &self.analysis.kernels
-    }
-
-    /// The AQ offsets of `src`'s macroblocks, where the rate mode applies AQ.
-    pub fn aq_offsets(&self, src: &SourceFrame) -> Option<Vec<i8>> {
-        self.aq_strength_x100
-            .map(|s| aq::offsets(&src.summary().luma, &self.geo, s))
     }
 
     /// The half-resolution picture of `src`, which the lookahead costs are computed from.

@@ -39,6 +39,12 @@ pub fn apply(s: &Settings, p: &mut Params) {
     if !p.admits_bframes() {
         p.bframes = 0;
     }
+    p.lookahead = match s.lookahead {
+        _ if s.tune.zerolatency => 0,
+        // A row that has none does not get one: its B pictures and AQ are not set for it.
+        Some(n) if p.lookahead > 0 => n.clamp(0, 250) as u16,
+        _ => p.lookahead,
+    };
     let m = &mut p.motion;
     m.method = match s.me {
         None => m.method,

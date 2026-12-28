@@ -118,7 +118,8 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | C55 | `--help --longhelp --fullhelp --version` | x264 text | avocet text | differs: wording | `cli::help_exit0` |
 | C56 | `--bframes` | 0–16 | 0 silent; > 0 warns, uses 0 | differs: no B-frames | `cli::bframes_warns` |
 | C57 | `--b-adapt --b-bias --b-pyramid --weightb --no-weightb --direct --open-gop` | B-frame tools | warn, ignore; `faster` and slower choose B pictures by content, the faster presets code a fixed pattern | differs: ignored | `cli::ignored_b_options` |
-| C58 | `--rc-lookahead --mbtree --no-mbtree --qcomp --cplxblur --qblur --pbratio --crf-max` | RC heuristics | warn, ignore | differs: ignored | `cli::ignored_rc_options` |
+| C58 | `--mbtree --qcomp --cplxblur --qblur --crf-max` | RC heuristics | warn, ignore | differs: ignored | `cli::ignored_rc_options` |
+| C58a | `--rc-lookahead --no-mbtree` | frames looked ahead; lower QPs for what later pictures copy, off | same meaning from `medium` on with B pictures; the faster presets look ahead for nothing | differs: `medium` and slower only | `cli::lookahead_options` |
 | C59 | `--psy --no-psy --psy-rd --trellis --deadzone-inter --deadzone-intra --nr --no-dct-decimate` | psy/quant heuristics | warn, ignore | differs: ignored | `cli::ignored_psy_options` |
 | C60 | `--weightp --mixed-refs --no-mixed-refs --no-chroma-me` | analysis options | warn, ignore | differs: ignored | `cli::ignored_analysis_options` |
 | C61 | `--lookahead-threads --non-deterministic --stitchable --force-cfr --slow-firstpass` | threading/mux options | warn, ignore | differs: ignored | `cli::ignored_misc_options` |
