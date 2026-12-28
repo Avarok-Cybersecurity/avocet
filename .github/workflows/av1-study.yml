@@ -1,0 +1,79 @@
+name: av1-study
+
+# Sizes, scores and times of the AV1 encoders, for the study of an encoder of our own. Measurement
+# only: public clips (bench/ci/clips.json), encoders as black boxes from one static FFmpeg build.
+# A push to av1-study/<kind>... runs that kind of jobs (bench/av1/sets.py: smoke, curve, tools).
+
+on:
+  push:
+    branches: ["av1-study/**"]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: p
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          kind=${REF#av1-study/}
+          jobs=$(python3 bench/av1/sets.py "${kind%%-*}")
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+  measure:
+    name: ${{ matrix.set }} ${{ matrix.part }} ${{ matrix.clip }} (${{ matrix.runner }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 14 # leaves room for the repository's other jobs
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CLIP: ${{ matrix.clip }}
+      SET: ${{ matrix.set }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: FFmpeg with the three AV1 encoders (pinned, SHA-256 checked)
+        run: |
+          base=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+          if [ "$(uname -m)" = aarch64 ]; then
+            file=ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz
+            sum=4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f
+          else
+            file=ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz
+            sum=1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
+          fi
+          dir="$RUNNER_TEMP/ffmpeg-static"
+          mkdir -p "$dir"
+          curl -sSL --fail --retry 5 -o "$dir/ffmpeg.tar.xz" "$base/$file"
+          echo "$sum  $dir/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf "$dir/ffmpeg.tar.xz" -C "$dir" --strip-components 2 --wildcards '*/bin/*'
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Clip in RAM
+        run: python3 bench/ci/fetch_clips.py /dev/shm/clips --clips "$CLIP"
+      - run: lscpu | head -25
+      - name: Encode, time, score
+        run: python3 bench/av1/run.py --clip "$CLIP" --set "$SET" --part "$PART" --clips-dir /dev/shm/clips --out "av1-$SET-$PART-$CLIP.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: av1-${{ matrix.set }}-${{ matrix.part }}-${{ matrix.clip }}-${{ matrix.runner }}
+          path: av1-*.jsonl
+          if-no-files-found: error
