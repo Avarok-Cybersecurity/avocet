@@ -4,8 +4,9 @@
   bench/av1/run.py --clip <id> --set <name> --part all|mt|1t --clips-dir <dir> --out <file.jsonl>
 
 Two timings: `mt` with the encoder's own threads on every core, `1t` with one thread asked for and the
-process pinned to one core. Runners differ, so every job also times one fixed encode (SVT-AV1 preset 8,
-CRF 40, same clip) before, between and after; the report divides by it.
+process pinned to one core; each the median of up to three rounds. Runners differ, so every job also
+times one fixed encode (SVT-AV1 preset 8, CRF 40, same clip) before, between and after; the report
+divides by it.
 """
 
 import argparse, json, os, re, resource, subprocess, sys, tempfile, time
@@ -98,7 +99,10 @@ def main():
             print({k: round(v, 3) if isinstance(v, float) else v for k, v in row.items() if k != "options"}, flush=True)
 
         def one(c, crf, mode, scored):
-            t = timed(command(c, crf, clip, stream, 1 if mode == "1t" else 0), mode == "1t")
+            rounds = []
+            while not rounds or (len(rounds) < 3 and sum(r["wall_s"] for r in rounds) < 40):
+                rounds.append(timed(command(c, crf, clip, stream, 1 if mode == "1t" else 0), mode == "1t"))
+            t = {**sorted(rounds, key=lambda r: r["wall_s"])[(len(rounds) - 1) // 2], "rounds": len(rounds)}
             emit(kind="point", name=c["name"], encoder=c["encoder"], speed=c["speed"], options=c["options"], crf=crf, mode=mode, **t,
                  bytes=os.path.getsize(stream), kbps=bitrate(stream, num / den, c["encoder"]), **(score(stream, clip, tmp) if scored else {}))
 
