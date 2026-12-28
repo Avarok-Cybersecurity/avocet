@@ -116,15 +116,22 @@ pub fn analyse_p_mb(
     };
     if ip.motion.partitions && !whole {
         let (r, seed) = (usize::from(c16.pred.ref_idx[0]), c16.pred.mv[0]);
-        for (i, &(part, bits)) in PART_BITS.iter().enumerate().skip(1) {
+        // Quarters first: where they cost clearly more than the whole, halves do not pay.
+        let order = if ip.motion.every_half { [1, 2, 3] } else { [3, 2, 1] };
+        for i in order {
+            let (part, bits) = PART_BITS[i];
             let c = search.partitioned(part, r, seed);
             let c = Candidate {
                 pred: c.pred,
                 cost: c.cost + lam * bits,
             };
             tried[i] = Some(c);
+            let clearly_more = u64::from(c.cost) * 32 > u64::from(best.cost) * 33;
             if c.cost < best.cost {
                 best = c;
+            }
+            if part == Partition::P8x8 && clearly_more {
+                break;
             }
         }
     }

@@ -35,6 +35,7 @@ pub fn code(rd: &Rd, src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: 
         let quant = (&[MF[usize::from(qpc % 6)][0] as u32; 4][..], shift + 1);
         let (d, empty) = block::<4>(
             rd,
+            rd.rates().chroma_dc(rd.meter()),
             BlockCat::ChromaDc { comp },
             0,
             &syn,
@@ -50,6 +51,7 @@ pub fn code(rd: &Rd, src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: 
             let quant = (&mf[..], shift);
             let (a, empty) = block::<15>(
                 rd,
+                rd.rates().chroma_ac(rd.meter()),
                 BlockCat::ChromaAc { comp },
                 b as u8,
                 &syn,

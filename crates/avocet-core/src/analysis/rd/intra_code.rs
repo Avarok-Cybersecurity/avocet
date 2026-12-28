@@ -64,6 +64,7 @@ pub fn intra16(rd: &Rd, src: &[u8; 256], pred: &[u8; 256], ap: &AnalysisParams, 
         let quant = (&mf[..], shift);
         let (c, empty) = block::<15>(
             rd,
+            rd.rates().luma_ac(rd.meter()),
             BlockCat::LumaAc,
             blk as u8,
             &syn,
@@ -83,6 +84,7 @@ pub fn intra16(rd: &Rd, src: &[u8; 256], pred: &[u8; 256], ap: &AnalysisParams, 
     let quant = (&[MF[usize::from(qp % 6)][0] as u32; 16][..], shift + 1);
     let (c, _) = block::<16>(
         rd,
+        rd.rates().luma_dc(rd.meter()),
         BlockCat::LumaDc,
         0,
         &syn,

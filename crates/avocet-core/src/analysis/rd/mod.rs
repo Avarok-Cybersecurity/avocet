@@ -10,9 +10,11 @@ mod chroma;
 pub mod intra;
 mod intra_code;
 pub mod p;
+pub mod rates;
 mod residual;
 pub mod trellis;
 
+use self::rates::BlockRates;
 use super::decision::MbHead;
 use super::state::{MbPixels, MbState};
 use super::window::Window;
@@ -35,6 +37,8 @@ pub struct SliceRate {
 pub struct RowRate {
     slice: SliceRate,
     cabac: Cabac<Meter>,
+    /// What residual blocks cost on the contexts of `cabac`.
+    blocks: BlockRates,
     qp_pred: u8,
 }
 
@@ -43,6 +47,7 @@ impl RowRate {
         RowRate {
             slice,
             cabac: Cabac::metered(slice.set, slice.qp),
+            blocks: BlockRates::default(),
             qp_pred: slice.qp,
         }
     }
@@ -53,6 +58,8 @@ impl RowRate {
         write(&self.slice, self.qp_pred, win, mb, &mut self.cabac);
         if mb.head.codes_qp_delta() {
             self.qp_pred = mb.head.qp;
+            // Only residual blocks move the contexts these are read off.
+            self.blocks = BlockRates::default();
         }
     }
 }
@@ -103,6 +110,10 @@ impl Rd<'_> {
 
     fn syntax<'b>(&'b self, head: &'b MbHead) -> SyntaxCtx<'b> {
         SyntaxCtx::from_window(self.row.slice.kind, self.win, head, &MbSummary::EMPTY)
+    }
+
+    fn rates(&self) -> &BlockRates {
+        &self.row.blocks
     }
 
     fn meter(&self) -> &Meter {

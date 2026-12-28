@@ -4,32 +4,64 @@
 //! difference's bits.
 
 use super::Mv;
-use super::interp::{luma_source, predict_luma, tap_rows};
+use super::interp::{luma_source, tap_rows};
 use super::search::{Search, mvd_bits};
 use crate::params::{Metric, SubpelRing};
 
 const SQUARE: [(i16, i16); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
 const CROSS: [(i16, i16); 4] = [(0, -1), (-1, 0), (1, 0), (0, 1)];
+/// The rows of a block scored before the cost so far is compared with the best one's.
+const CUT: usize = 8;
+
+/// Whether the ring of `step` around `centre`, or the centre itself, holds `mv`.
+fn around(ring: SubpelRing, centre: Mv, step: i16, mv: Mv) -> bool {
+    let (dx, dy) = ((mv.x - centre.x).abs(), (mv.y - centre.y).abs());
+    match ring {
+        SubpelRing::Cross => dx + dy <= step,
+        SubpelRing::Square => dx.max(dy) <= step,
+    }
+}
 
 impl Search<'_> {
-    /// The distortion by `metric` of the prediction with vector `mv`, plus its rate. A
+    /// The distortion by `metric` of the prediction with vector `mv`, plus its rate.
+    pub fn subpel_cost(&self, mv: Mv, metric: Metric) -> u32 {
+        self.subpel_below(mv, metric, u32::MAX).unwrap_or(u32::MAX)
+    }
+
+    /// `subpel_cost` where it is below `limit`: the rows left are not read once it is not. A
     /// prediction that is one plane's samples is read where it lies; only an average of two
     /// planes is built.
-    pub fn subpel_cost(&self, mv: Mv, metric: Metric) -> u32 {
+    #[inline]
+    fn subpel_below(&self, mv: Mv, metric: Metric, limit: u32) -> Option<u32> {
         let (b, a) = (&self.block, self.block.area);
-        let distortion = match luma_source(self.r, a, mv) {
-            (xi, yi, (tap, None)) => {
-                let pred = tap_rows(self.r, xi, yi, tap);
-                self.k
-                    .distortion(metric, b.src, b.stride, pred, self.r.luma.stride(), a.w, a.h)
+        let mut cost = self.lambda * mvd_bits(mv, self.mvp);
+        if cost >= limit {
+            return None;
+        }
+        let (xi, yi, (tap, other)) = luma_source(self.r, a, mv);
+        let stride = self.r.luma.stride();
+        let rows = |t| tap_rows(self.r, xi, yi, t);
+        let (whole, other) = (rows(tap), other.map(rows));
+        let mut pred = [0u8; 16 * CUT];
+        for y in (0..a.h).step_by(CUT) {
+            let h = CUT.min(a.h - y);
+            let at = y * stride;
+            let (p, s) = match other {
+                None => (&whole[at..], stride),
+                Some(other) => {
+                    self.k
+                        .avg2(&mut pred, 16, &whole[at..], stride, &other[at..], stride, a.w, h);
+                    (&pred[..], 16)
+                }
+            };
+            cost += self
+                .k
+                .distortion(metric, &b.src[y * b.stride..], b.stride, p, s, a.w, h);
+            if cost >= limit {
+                return None;
             }
-            _ => {
-                let mut pred = [0u8; 256];
-                predict_luma(self.r, a, mv, &mut pred, 16, self.k);
-                self.k.distortion(metric, b.src, b.stride, &pred, 16, a.w, a.h)
-            }
-        };
-        distortion + self.lambda * mvd_bits(mv, self.mvp)
+        }
+        Some(cost)
     }
 
     /// `subpel_cost` by SAD of four vectors in the window: in one kernel where all are one
@@ -59,7 +91,7 @@ impl Search<'_> {
     /// `Motion::subpel_ring`, `metric` as `Motion::subpel_metric`. Returns the best vector and
     /// its `subpel_cost` by `metric`.
     pub fn refine(&self, start: (Mv, u32), level: u8, ring: SubpelRing, metric: Metric) -> (Mv, u32) {
-        let ring: &[(i16, i16)] = match ring {
+        let offsets: &[(i16, i16)] = match ring {
             SubpelRing::Cross => &CROSS,
             SubpelRing::Square => &SQUARE,
         };
@@ -70,18 +102,22 @@ impl Search<'_> {
             if (step == 2 && level < 1) || (step == 1 && level < 2) {
                 break;
             }
+            // The last centre: what lay around it did not cost less than what was chosen there.
+            let mut left = None;
             for _ in 0..rounds {
                 let centre = best.0;
-                for four in ring.as_chunks::<4>().0 {
+                for four in offsets.as_chunks::<4>().0 {
                     let cands = four.map(|(dx, dy)| Mv::new(centre.x + dx * step, centre.y + dy * step));
-                    let costs = if batched && cands.iter().all(|&c| self.window.contains(c)) {
-                        self.subpel_sad4(cands)
-                    } else {
-                        cands.map(|c| match self.window.contains(c) {
-                            true => self.subpel_cost(c, metric),
-                            false => u32::MAX,
-                        })
-                    };
+                    if !(batched && cands.iter().all(|&c| self.window.contains(c))) {
+                        for c in cands {
+                            let known = left.is_some_and(|l| around(ring, l, step, c));
+                            if !known && self.window.contains(c) {
+                                best = self.subpel_below(c, metric, best.1).map_or(best, |cost| (c, cost));
+                            }
+                        }
+                        continue;
+                    }
+                    let costs = self.subpel_sad4(cands);
                     for (c, cost) in cands.into_iter().zip(costs) {
                         if cost < best.1 {
                             best = (c, cost);
@@ -91,6 +127,7 @@ impl Search<'_> {
                 if best.0 == centre {
                     break;
                 }
+                left = Some(centre);
             }
         }
         best

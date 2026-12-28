@@ -146,6 +146,7 @@ pub const QPEL: [[(PlaneTap, Option<PlaneTap>); 4]; 4] = [
 
 /// The integer position and the plane taps of luma block `a` moved by `mv`, with the
 /// position moved onto the border (`PaddedPlane::clamp_block`).
+#[inline]
 pub fn luma_source(r: &RefPicture, a: Area, mv: Mv) -> (isize, isize, (PlaneTap, Option<PlaneTap>)) {
     let xi = r.luma.clamp_block(a.x + isize::from(mv.x >> 2), a.w, false);
     let yi = r.luma.clamp_block(a.y + isize::from(mv.y >> 2), a.h, true);
@@ -158,6 +159,7 @@ pub fn luma_source(r: &RefPicture, a: Area, mv: Mv) -> (isize, isize, (PlaneTap,
 
 /// The samples of plane tap `t` from integer position (`xi`, `yi`) on, rows `r.luma.stride()`
 /// apart.
+#[inline]
 pub fn tap_rows(r: &RefPicture, xi: isize, yi: isize, t: PlaneTap) -> &[u8] {
     let p = r.luma_planes()[usize::from(t.0)];
     &p.data()[p.offset(xi + isize::from(t.1), yi + isize::from(t.2))..]
