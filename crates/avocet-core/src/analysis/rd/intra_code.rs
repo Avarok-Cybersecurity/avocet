@@ -61,7 +61,7 @@ pub fn intra16(rd: &Rd, src: &[u8; 256], pred: &[u8; 256], ap: &AnalysisParams, 
         let (x, y) = block_origin(blk);
         let w = dct4::forward4x4(&residual(&take4(src, 16, x, y), &take4(pred, 16, x, y)));
         dc[y + x / 4] = w[0];
-        let quant = (|p: usize| mf[p], shift);
+        let quant = (&mf[..], shift);
         let (c, empty) = block::<15>(
             rd,
             BlockCat::LumaAc,
@@ -80,7 +80,7 @@ pub fn intra16(rd: &Rd, src: &[u8; 256], pred: &[u8; 256], ap: &AnalysisParams, 
     if gain <= u64::from(LAMBDA) * u64::from(flags) {
         map.luma = [0; 16];
     }
-    let quant = (|_: usize| MF[usize::from(qp % 6)][0] as u32, shift + 1);
+    let quant = (&[MF[usize::from(qp % 6)][0] as u32; 16][..], shift + 1);
     let (c, _) = block::<16>(
         rd,
         BlockCat::LumaDc,

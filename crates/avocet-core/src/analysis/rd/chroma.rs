@@ -32,7 +32,7 @@ pub fn code(rd: &Rd, src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: 
             dct4::forward4x4(&residual(&take4(s, 8, x, y), &take4(p, 8, x, y)))
         });
         let dc = hadamard::chroma_dc(&core::array::from_fn(|b| w[b][0]));
-        let quant = (|_: usize| MF[usize::from(qpc % 6)][0] as u32, shift + 1);
+        let quant = (&[MF[usize::from(qpc % 6)][0] as u32; 4][..], shift + 1);
         let (d, empty) = block::<4>(
             rd,
             BlockCat::ChromaDc { comp },
@@ -47,7 +47,7 @@ pub fn code(rd: &Rd, src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, out: 
         dc_map[c] = d.map as u8;
         (dc_gain, dc_flags) = (dc_gain + d.gain, dc_flags + empty);
         for b in 0..4 {
-            let quant = (|p: usize| mf[p], shift);
+            let quant = (&mf[..], shift);
             let (a, empty) = block::<15>(
                 rd,
                 BlockCat::ChromaAc { comp },

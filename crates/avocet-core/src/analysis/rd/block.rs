@@ -22,10 +22,18 @@ pub(super) fn chroma_lambda(qp: u8, qpc: u8) -> u32 {
     ((LAMBDA * third) << (less / 3)) >> 6
 }
 
+/// The magnitudes of the coefficients `w` in 1 / `STEP`. The products fit 32 bits: the factors are
+/// below 2^14 and the coefficients, an Intra_16x16 DC block's included, below 2^17.
+fn magnitudes(w: &[i32], (mf, shift): (&[u32], u32), out: &mut [u32]) {
+    for ((out, &w), &mf) in out.iter_mut().zip(w).zip(mf) {
+        *out = (w.unsigned_abs() * mf) >> shift;
+    }
+}
+
 /// The levels of the coefficients `w`, `N` of them, into `out`, both in raster order: a 4x4
-/// block's, without its DC in the AC categories, or a chroma DC block's. Position k is
-/// quantised with the factor `mf(k)` and `shift`. Returns the levels chosen, by coding-order
-/// position, and the bits that would say the block has none.
+/// block's, without its DC in the AC categories, or a chroma DC block's. `quant` is what
+/// `magnitudes` takes. Returns the levels chosen, by coding-order position, and the bits that
+/// would say the block has none.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn block<const N: usize>(
     rd: &Rd,
@@ -33,19 +41,27 @@ pub(super) fn block<const N: usize>(
     blk: u8,
     syn: &SyntaxCtx,
     w: &[i32],
-    (mf, shift): (impl Fn(usize) -> u32, u32),
+    quant: (&[u32], u32),
     lambda: u32,
     max_level: i32,
     out: &mut [i16],
 ) -> (Chosen, u32) {
     let skipped = usize::from(matches!(cat, BlockCat::LumaAc | BlockCat::ChromaAc { .. }));
     let at = |k: usize| if N == 4 { k } else { usize::from(ORDER4[k + skipped]) };
-    let mags: [u32; N] =
-        core::array::from_fn(|k| ((u64::from(w[at(k)].unsigned_abs()) * u64::from(mf(at(k)))) >> shift) as u32);
+    let mut raster = [0u32; 16];
+    magnitudes(w, quant, &mut raster);
+    if skipped == 1 {
+        raster[0] = 0;
+    }
     let ctxs = BlockCtxs::of(cat);
     let flag = ctxs.coded + ctxinc::coded_block_flag(syn, cat, blk);
     let m = rd.meter();
     let empty = m.cost(flag, false);
+    out[skipped..].fill(0);
+    if raster.iter().all(|&m| m < STEP / 2) {
+        return (Chosen::default(), empty);
+    }
+    let mags: [u32; N] = core::array::from_fn(|k| raster[at(k)]);
     let costs = Costs {
         meter: m,
         flags: |i| ctxs.flags(i),
@@ -56,7 +72,6 @@ pub(super) fn block<const N: usize>(
     };
     let mut mag = [0u16; N];
     let c = choose(&costs, &mags, max_level as u32, &mut mag);
-    out[skipped..].fill(0);
     for k in (0..N).filter(|k| c.map >> k & 1 != 0) {
         out[at(k)] = if w[at(k)] < 0 { -(mag[k] as i16) } else { mag[k] as i16 };
     }
@@ -81,7 +96,7 @@ pub(super) fn block4(
     out: &mut [i16; 16],
 ) -> (Chosen, u32) {
     let (mf, _, qbits) = quant4x4_params(qp, DeadZone::Inter);
-    let quant = (|p: usize| mf[p], qbits - STEP.ilog2());
+    let quant = (&mf[..], qbits - STEP.ilog2());
     block::<16>(
         rd,
         BlockCat::Luma4x4,
@@ -113,10 +128,12 @@ pub(super) fn block8(
 ) -> u64 {
     let q = quant8(qp, DeadZone::Inter, max_level);
     let w = dct8::forward8x8(&residual(src, pred));
-    let mags: [u32; 64] = core::array::from_fn(|k| {
-        let at = usize::from(ORDER8[k]);
-        ((u64::from(w[at].unsigned_abs()) * u64::from(q.mf[at])) >> (q.qbits - STEP.ilog2())) as u32
-    });
+    let mut raster = [0u32; 64];
+    magnitudes(&w, (&q.mf[..], q.qbits - STEP.ilog2()), &mut raster);
+    if raster.iter().all(|&m| m < STEP / 2) {
+        return 0;
+    }
+    let mags: [u32; 64] = core::array::from_fn(|k| raster[usize::from(ORDER8[k])]);
     let costs = Costs {
         meter: rd.meter(),
         flags: flags8,

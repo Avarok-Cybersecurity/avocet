@@ -108,7 +108,13 @@ pub fn analyse_p_mb(
         cost: c16.cost + lam * PART_BITS[0].1,
     };
     let mut tried = [Some(best), None, None, None];
-    if ip.motion.partitions {
+    // Where 16x16 leaves nothing to code, finer motion has little to gain.
+    let whole = rd.is_some() && {
+        predict_mb_luma(ip.refs, &ip.weights, x0, y0, &best.pred, k, &mut out.recon);
+        predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &best.pred, k, &mut out.recon);
+        inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels)
+    };
+    if ip.motion.partitions && !whole {
         let (r, seed) = (usize::from(c16.pred.ref_idx[0]), c16.pred.mv[0]);
         for (i, &(part, bits)) in PART_BITS.iter().enumerate().skip(1) {
             let c = search.partitioned(part, r, seed);
