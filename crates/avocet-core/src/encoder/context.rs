@@ -57,6 +57,9 @@ impl Context {
             inter8x8: params.transform8x8 && params.inter8x8,
             intra_nxn_inter: params.intra_nxn_inter,
             metric: params.decision_metric,
+            rd: params
+                .rd
+                .filter(|_| !sps.transform_bypass && matches!(params.entropy, Entropy::Cabac { .. })),
             chroma_qp_offset: params.chroma_qp_offset,
             max_level: if sps.profile.limits_level_prefix() {
                 MAX_LEVEL

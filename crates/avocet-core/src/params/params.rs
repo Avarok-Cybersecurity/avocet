@@ -6,6 +6,7 @@ use super::level::Level;
 pub use super::motion::{Metric, Motion, SearchPattern, SubpelRing};
 use super::presets::{Preset, lookup};
 use super::rate::{RateControl, RcKnobs};
+use super::rate_distortion::RateDistortion;
 use core::num::{NonZeroU16, NonZeroU32};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,6 +163,8 @@ pub struct Params {
     /// Whether the motion search tries the distance the picture scrolled by
     /// (`analysis::scroll`).
     pub scroll: bool,
+    /// Decisions by rate and distortion (with CABAC, lossy); `None`: by estimates alone.
+    pub rd: Option<RateDistortion>,
 }
 
 impl Params {
@@ -199,6 +202,7 @@ impl Params {
             rc: row.rc,
             weighted_pred: row.weighted_pred,
             scroll: row.scroll,
+            rd: row.rd,
         };
         if !p.admits_bframes() {
             p.bframes = 0;

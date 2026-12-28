@@ -8,6 +8,15 @@ use crate::bitstream::BitWriter;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+/// Takes one syntax element's bins at a time: the arithmetic coder, or a `Meter`.
+pub trait BinCoder {
+    type Bins<'a>: BinSink
+    where
+        Self: 'a;
+
+    fn code(&mut self, f: impl FnOnce(&mut Self::Bins<'_>));
+}
+
 /// The engine and the context variables of one slice.
 #[derive(Debug)]
 pub struct Coder {
@@ -25,20 +34,6 @@ impl Coder {
         }
     }
 
-    /// Codes the bins `f` emits (one syntax element or residual block) with the engine's
-    /// state in local variables: it is read from the coder before and stored after.
-    #[inline(always)]
-    pub fn code(&mut self, f: impl FnOnce(&mut Bins)) {
-        let mut bins = Bins {
-            hot: self.engine.hot(),
-            out: &mut self.engine.out,
-            ctxs: &mut self.ctxs,
-        };
-        f(&mut bins);
-        let hot = bins.hot;
-        self.engine.resume(hot);
-    }
-
     /// Bins coded so far in the slice.
     pub fn bins(&self) -> u64 {
         self.engine.bins()
@@ -47,6 +42,24 @@ impl Coder {
     /// The slice RBSP, once its last bin (a terminating 1) is coded.
     pub fn finish(self) -> Vec<u8> {
         self.engine.finish()
+    }
+}
+
+impl BinCoder for Coder {
+    type Bins<'a> = Bins<'a>;
+
+    /// Codes the bins `f` emits (one syntax element or residual block) with the engine's
+    /// state in local variables: it is read from the coder before and stored after.
+    #[inline(always)]
+    fn code(&mut self, f: impl FnOnce(&mut Bins<'_>)) {
+        let mut bins = Bins {
+            hot: self.engine.hot(),
+            out: &mut self.engine.out,
+            ctxs: &mut self.ctxs,
+        };
+        f(&mut bins);
+        let hot = bins.hot;
+        self.engine.resume(hot);
     }
 }
 

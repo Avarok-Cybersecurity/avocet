@@ -1,8 +1,9 @@
 //! The CABAC implementation of `EntropyWriter`: slice_data() with entropy_coding_mode_flag
 //! 1 (7.3.4) for the macroblocks `mb_layer` hands it.
 
-use super::coder::Coder;
+use super::coder::{BinCoder, Coder};
 use super::contexts::InitSet;
+use super::meter::Meter;
 use super::{ctxinc, elements, inter, residual};
 use crate::bitstream::BitWriter;
 use crate::entropy::ctx::SyntaxCtx;
@@ -11,9 +12,10 @@ use crate::entropy::writer::{Block, BlockCat, EntropyWriter, IntraPredSyntax, Mb
 use crate::inter::{Mv, Partition};
 use alloc::vec::Vec;
 
-#[derive(Debug)]
-pub struct Cabac {
-    coder: Coder,
+/// `C` takes the bins: the arithmetic coder, or a `Meter` that counts what they cost.
+#[derive(Clone, Debug)]
+pub struct Cabac<C = Coder> {
+    coder: C,
     set: InitSet,
     /// mb_qp_delta of the previous macroblock of the slice was non-zero (9.3.3.1.1.5).
     prev_qp_delta_nonzero: bool,
@@ -22,25 +24,51 @@ pub struct Cabac {
     partition: Option<Partition>,
 }
 
-impl Cabac {
+impl Cabac<Coder> {
     /// Continues `bits`, which holds the slice header: cabac_alignment_one_bits up to the
     /// byte boundary, then the engine and contexts initialised for SliceQPY `slice_qp`.
     pub fn new(mut bits: BitWriter, set: InitSet, slice_qp: u8) -> Cabac {
         while !bits.is_byte_aligned() {
             bits.flag(true);
         }
-        Cabac {
-            coder: Coder::new(bits, set, slice_qp),
-            set,
-            prev_qp_delta_nonzero: false,
-            qp_delta_nonzero: false,
-            partition: None,
-        }
+        Cabac::over(Coder::new(bits, set, slice_qp), set)
     }
 
     /// Bins coded so far in this slice (for the cabac_zero_word count of 9.3.4.6).
     pub fn bins(&self) -> u64 {
         self.coder.bins()
+    }
+
+    /// The slice RBSP: slice header and data, with trailing bits.
+    pub fn finish(self) -> Vec<u8> {
+        self.coder.finish()
+    }
+}
+
+impl Cabac<Meter> {
+    /// Counts what a slice's macroblocks cost, from the slice's initial contexts on.
+    pub fn metered(set: InitSet, slice_qp: u8) -> Cabac<Meter> {
+        Cabac::over(Meter::new(set, slice_qp), set)
+    }
+
+    pub fn meter(&self) -> &Meter {
+        &self.coder
+    }
+
+    pub fn meter_mut(&mut self) -> &mut Meter {
+        &mut self.coder
+    }
+}
+
+impl<C> Cabac<C> {
+    fn over(coder: C, set: InitSet) -> Cabac<C> {
+        Cabac {
+            coder,
+            set,
+            prev_qp_delta_nonzero: false,
+            qp_delta_nonzero: false,
+            partition: None,
+        }
     }
 
     /// Partitions A and B of partition `part` of the current macroblock (6.4.11.7) as list
@@ -68,7 +96,7 @@ fn mb_nb(n: Option<NbMb>) -> PartNb {
     }
 }
 
-impl EntropyWriter for Cabac {
+impl<C: BinCoder> EntropyWriter for Cabac<C> {
     /// mb_skip_flag. A skipped macroblock codes no mb_qp_delta, so the next one's context
     /// sees prevMbAddr as P_Skip (9.3.3.1.1.5): `qp_delta_nonzero` stays false for `end_mb`.
     fn skip(&mut self, ctx: &SyntaxCtx, skipped: bool) {
@@ -143,9 +171,5 @@ impl EntropyWriter for Cabac {
         self.coder.code(|out| elements::end_of_slice_flag(out, last_in_slice));
         self.prev_qp_delta_nonzero = self.qp_delta_nonzero;
         self.qp_delta_nonzero = false;
-    }
-
-    fn finish(self) -> Vec<u8> {
-        self.coder.finish()
     }
 }

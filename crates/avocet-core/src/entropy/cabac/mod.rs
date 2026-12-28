@@ -9,13 +9,15 @@ pub mod elements;
 pub mod engine;
 pub mod init;
 pub mod inter;
+pub mod meter;
 pub mod output;
 pub mod residual;
 pub mod stuffing;
 pub mod tables;
 pub mod writer;
 
-pub use coder::Coder;
+pub use coder::{BinCoder, Coder};
 pub use contexts::{Contexts, CtxState, InitSet};
 pub use engine::Engine;
+pub use meter::Meter;
 pub use writer::Cabac;

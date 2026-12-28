@@ -99,6 +99,7 @@ impl Recode {
             inter8x8: false,
             intra_nxn_inter: false,
             metric: Metric::Satd,
+            rd: None,
             chroma_qp_offset: 0,
             max_level: COEFF_MAX,
             transform_bypass: false,

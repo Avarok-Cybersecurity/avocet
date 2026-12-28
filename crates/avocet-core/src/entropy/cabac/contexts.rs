@@ -3,6 +3,7 @@
 
 use super::init::{INIT, NUM_CTX};
 use super::tables::{RANGE_LPS, TRANSITIONS};
+use crate::entropy::writer::SliceKind;
 use crate::params::CabacInitIdc;
 
 /// Which column of Tables 9-12 to 9-33 initialises the slice: the I (and SI) slice values,
@@ -14,6 +15,14 @@ pub enum InitSet {
 }
 
 impl InitSet {
+    /// The set of a slice of kind `kind` with cabac_init_idc `idc`.
+    pub fn of(kind: SliceKind, idc: CabacInitIdc) -> InitSet {
+        match kind {
+            SliceKind::I => InitSet::I,
+            SliceKind::P { .. } | SliceKind::B { .. } => InitSet::Inter(idc),
+        }
+    }
+
     fn column(self) -> usize {
         match self {
             InitSet::I => 0,
@@ -127,6 +136,13 @@ impl Contexts {
 
     pub fn get(&self, ctx_idx: u16) -> Option<CtxState> {
         Some(self.states[usize::from(ctx_idx)]).filter(|&s| s != CtxState::ABSENT)
+    }
+
+    /// The state of `ctx_idx`, as `state_mut` finds it.
+    #[inline(always)]
+    pub fn state(&self, ctx_idx: u16) -> CtxState {
+        debug_assert!(usize::from(ctx_idx) < NUM_CTX, "ctxIdx {ctx_idx}");
+        self.states[usize::from(ctx_idx) % NUM_CTX]
     }
 
     /// The state of `ctx_idx`, below 1024 by the tables it is built from (checked by debug

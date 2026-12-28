@@ -9,7 +9,7 @@ use avocet_core::bitstream::BitWriter;
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
 use avocet_core::entropy::cabac::residual::residual_block;
 use avocet_core::entropy::cabac::tables::SIG_LAST_8X8;
-use avocet_core::entropy::cabac::{Coder, Contexts, InitSet, ctxinc, elements};
+use avocet_core::entropy::cabac::{BinCoder, Coder, Contexts, InitSet, ctxinc, elements};
 use avocet_core::entropy::{BlockCat, IntraPredSyntax, NbKind};
 use common::bins::{ctx_bins, nb, record, syntax_ctx};
 use common::cabac_decoder::CabacDecoder;

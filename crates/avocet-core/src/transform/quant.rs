@@ -161,7 +161,7 @@ pub fn quant4x4_dz(w: &[i32; 16], qp: u8, max_level: i32, dz: DeadZone) -> [i32;
 }
 
 /// The step, rounding offset and shift of `quant4x4_dz`: MF per position, f and qbits.
-pub(crate) fn quant4x4_params(qp: u8, dz: DeadZone) -> (&'static [u32; 16], u64, u32) {
+pub fn quant4x4_params(qp: u8, dz: DeadZone) -> (&'static [u32; 16], u64, u32) {
     let (m, qbits) = (usize::from(qp % 6), 15 + u32::from(qp / 6));
     (&MF4X4[m], (1u64 << qbits) / dz.divisor() as u64, qbits)
 }

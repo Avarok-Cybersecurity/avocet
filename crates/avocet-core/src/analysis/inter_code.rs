@@ -123,7 +123,9 @@ pub fn code(src: &MbPixels, qp: u8, qpc: u8, ap: &AnalysisParams, size: Transfor
         return super::lossless::inter(src, &pred, out);
     }
     let k = &ap.kernels;
-    let MbState { head, levels, recon } = out;
+    let MbState {
+        head, levels, recon, ..
+    } = out;
     head.map = LevelMap::default();
     head.inter_8x8 = false;
     match size {

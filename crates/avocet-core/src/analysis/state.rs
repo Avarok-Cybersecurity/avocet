@@ -4,9 +4,11 @@
 //! says which levels are this macroblock's.
 
 use super::decision::{LumaMode, MbHead};
+use super::rd::RowRate;
 use crate::inter::Mv;
 use crate::transform::bypass::COEFF_MAX;
 use crate::transform::scan::{ZIGZAG, ZIGZAG8};
+use alloc::boxed::Box;
 
 /// Constructed samples of one macroblock, prior to deblocking.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,15 +142,25 @@ pub struct MbState {
     pub head: MbHead,
     pub levels: Levels,
     pub recon: MbPixels,
+    /// The row's rates so far, where the analysis decides by them (`rd`).
+    pub rate: Option<Box<RowRate>>,
 }
 
 impl MbState {
+    /// Takes over everything of `other` but its luma levels and constructed luma.
+    pub(super) fn take_all_but_luma(&mut self, other: &MbState) {
+        self.head = other.head;
+        (self.recon.cb, self.recon.cr) = (other.recon.cb, other.recon.cr);
+        (self.levels.chroma, self.levels.chroma_dc) = (other.levels.chroma, other.levels.chroma_dc);
+    }
+
     /// Storage for the first macroblock (nothing of it is read before it is written).
     pub fn new() -> MbState {
         MbState {
             head: MbHead::new(LumaMode::PSkip { mv: Mv::ZERO }, 0, 0),
             levels: Levels::ZERO,
             recon: MbPixels::ZERO,
+            rate: None,
         }
     }
 }

@@ -3,7 +3,6 @@
 
 use super::ctx::SyntaxCtx;
 use crate::inter::{Mv, Partition};
-use alloc::vec::Vec;
 
 /// The slice a macroblock is coded in, as far as the macroblock syntax depends on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +162,4 @@ pub trait EntropyWriter {
     /// `BlockCat::Luma8x8` of 64 levels, which CAVLC codes as its four interleaved lists.
     fn residual(&mut self, ctx: &SyntaxCtx, cat: BlockCat, blk: u8, block: Block);
     fn end_mb(&mut self, last_in_slice: bool);
-    /// The slice RBSP: slice header and data, with trailing bits.
-    fn finish(self) -> Vec<u8>;
 }

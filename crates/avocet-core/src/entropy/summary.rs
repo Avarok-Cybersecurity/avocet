@@ -30,7 +30,7 @@ const _: () = assert!(align_of::<MbSummary>() == 16);
 
 impl MbSummary {
     /// A macroblock without a level: every skipped one (7.3.4 codes no residual for it).
-    const EMPTY: MbSummary = MbSummary {
+    pub const EMPTY: MbSummary = MbSummary {
         luma: [0; 16],
         chroma: [[0; 4]; 2],
         cbp_luma: 0,

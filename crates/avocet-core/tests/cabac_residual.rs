@@ -10,7 +10,7 @@ use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink, fixed_length, trunc
 use avocet_core::entropy::cabac::residual::residual_block;
 use avocet_core::entropy::cabac::stuffing::cabac_zero_words;
 use avocet_core::entropy::cabac::tables::BLOCK_CAT_OFFSET;
-use avocet_core::entropy::cabac::{Coder, Contexts, InitSet};
+use avocet_core::entropy::cabac::{BinCoder, Coder, Contexts, InitSet};
 use common::bins::{B, ctx_bins, record};
 use common::cabac_decoder::CabacDecoder;
 use common::state::with_block;

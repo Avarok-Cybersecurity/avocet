@@ -119,7 +119,9 @@ pub fn codes_nothing(src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], q: &ChromaQuant
 /// Codes both components against the predictions that `out`'s constructed samples hold, into
 /// `out`: levels, the map's chroma fields and, in the predictions' place, the samples.
 pub fn encode_pred(src: [&[u8; 64]; 2], q: &ChromaQuant, out: &mut MbState) {
-    let MbState { head, levels, recon } = out;
+    let MbState {
+        head, levels, recon, ..
+    } = out;
     let kept = q.levels(src, [&recon.cb, &recon.cr], levels);
     let map = &mut head.map;
     map.chroma = [0; 8];

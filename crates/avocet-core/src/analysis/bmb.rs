@@ -13,6 +13,7 @@ use super::luma16;
 use super::motion::{InterParams, MbSearch};
 use super::neighbours::Neighbours;
 use super::pmb::head;
+use super::rd::{self, Rd};
 use super::state::{LevelMap, MbState, SourceMb};
 use crate::inter::direct::spatial;
 use crate::inter::mvpred::MotionNb;
@@ -26,7 +27,7 @@ use crate::transform::scale::chroma_qp;
 const DIRECT_BITS: u32 = 1;
 const ONE_LIST_BITS: u32 = 3;
 const BI_BITS: u32 = 5;
-const INTRA_IN_B_BITS: u32 = I16X16_MB_BITS + 4;
+pub(super) const INTRA_IN_B_BITS: u32 = I16X16_MB_BITS + 4;
 
 /// The two lists of a B picture (one active reference each, as the slices code them) and
 /// the co-located corner motion of RefPicList1[0], by macroblock address.
@@ -46,6 +47,7 @@ fn uniform(motion: &[BiMotion; 4]) -> bool {
 }
 
 /// `edges` gathers the macroblock's intra neighbours, read only where intra is tried.
+#[allow(clippy::too_many_arguments)]
 pub fn analyse_b_mb(
     ctx: &MbCtx,
     edges: impl FnOnce() -> Neighbours,
@@ -53,6 +55,7 @@ pub fn analyse_b_mb(
     src: &SourceMb,
     bp: &BParams,
     ap: &AnalysisParams,
+    rd: Option<&Rd>,
     out: &mut MbState,
 ) {
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
@@ -130,6 +133,21 @@ pub fn analyse_b_mb(
     let near_intra = intra_nb(mnb[0].left[0], mnb[1].left[0])
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
+    if let Some(rd) = rd {
+        let mvd = [c0.pred.mvd[0], c1.pred.mvd[0]];
+        return rd::b::decide(
+            rd,
+            ctx,
+            edges,
+            src,
+            lists,
+            ap,
+            (direct, skip),
+            (&cands, mvd, best.1),
+            near_intra,
+            out,
+        );
+    }
     if near_intra && best.1 > skip_bound {
         let nb = edges();
         let i16 = luma16::choose(&nb, &src.y, ap.metric, &ap.kernels);
@@ -149,16 +167,19 @@ pub fn analyse_b_mb(
             skip: false,
             motion: direct,
         },
-        Some(motion) => {
-            let mvd = |l: usize, m: Mv| if motion.list(l).ref_idx >= 0 { m } else { Mv::ZERO };
-            LumaMode::BInter(BPred {
-                motion,
-                mvd: [mvd(0, c0.pred.mvd[0]), mvd(1, c1.pred.mvd[0])],
-            })
-        }
+        Some(motion) => b_inter(motion, [c0.pred.mvd[0], c1.pred.mvd[0]]),
     };
     inter_code::code(src, qp, qpc, ap, inter_transform(&mode, src, qp, ap, out), out);
     let (map, t8) = (out.head.map, out.head.inter_8x8);
     let mode = if best.0.is_none() && map.is_empty() { skip } else { mode };
     head(mode, qp, map, t8, out);
+}
+
+/// The macroblock type of `motion`, whose searches left the differences `mvd`.
+pub(super) fn b_inter(motion: BiMotion, mvd: [Mv; 2]) -> LumaMode {
+    let used = |l: usize| if motion.list(l).ref_idx >= 0 { mvd[l] } else { Mv::ZERO };
+    LumaMode::BInter(BPred {
+        motion,
+        mvd: [used(0), used(1)],
+    })
 }

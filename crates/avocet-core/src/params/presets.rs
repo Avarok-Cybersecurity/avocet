@@ -7,6 +7,7 @@
 
 use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Metric, Motion, SearchPattern, SubpelRing};
 use super::rate::{Aq, RcKnobs, VbvInit};
+use super::rate_distortion::RateDistortion;
 use core::num::{NonZeroU16, NonZeroU32};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -61,6 +62,8 @@ pub struct PresetRow {
     pub weighted_pred: bool,
     /// Whether the motion search tries the distance the picture scrolled by.
     pub scroll: bool,
+    /// Decisions by rate and distortion; `None`: by estimates alone.
+    pub rd: Option<RateDistortion>,
 }
 
 const ONE: NonZeroU16 = NonZeroU16::MIN;
@@ -175,6 +178,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
             RC
         },
         weighted_pred: true,
+        rd: RateDistortion::of(preset),
         scroll: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
     }
 }
@@ -192,7 +196,7 @@ pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Medium, 3, (Hexagon, (3, Square), true, true)),
-    row(Preset::Slow, 5, (Hexagon, (3, Square), true, true)),
+    row(Preset::Slow, 3, (Hexagon, (3, Square), true, true)),
     row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
     row(Preset::Veryslow, 16, (Hexagon, (3, Square), true, true)),
     row(Preset::Placebo, 16, (Hexagon, (3, Square), true, false)),

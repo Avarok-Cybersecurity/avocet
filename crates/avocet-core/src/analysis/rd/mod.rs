@@ -1,0 +1,131 @@
+//! Decisions by rate and distortion: what a macroblock's syntax costs in CABAC, counted on the
+//! contexts as they stand in its row (`RowRate`), against the squared error it leaves.
+//! Contexts start afresh in every row, so that rows analysed side by side decide what one
+//! after the other would. Nothing here is normative.
+
+pub mod b;
+mod block;
+mod choice;
+mod chroma;
+pub mod intra;
+mod intra_code;
+pub mod p;
+mod residual;
+pub mod trellis;
+
+use super::decision::MbHead;
+use super::state::{MbPixels, MbState};
+use super::window::Window;
+use crate::entropy::cabac::{Cabac, InitSet, Meter};
+use crate::entropy::mb_layer::{self, MbLayerCfg};
+use crate::entropy::{MbSummary, SliceKind, SyntaxCtx};
+use crate::params::RateDistortion;
+
+/// A slice as the costs of its macroblocks depend on it.
+#[derive(Clone, Copy, Debug)]
+pub struct SliceRate {
+    pub kind: SliceKind,
+    pub set: InitSet,
+    pub qp: u8,
+    pub cfg: MbLayerCfg,
+}
+
+/// What the macroblocks of a row so far have made of the slice's contexts and QPY,PRED.
+#[derive(Clone, Debug)]
+pub struct RowRate {
+    slice: SliceRate,
+    cabac: Cabac<Meter>,
+    qp_pred: u8,
+}
+
+impl RowRate {
+    pub fn new(slice: SliceRate) -> RowRate {
+        RowRate {
+            slice,
+            cabac: Cabac::metered(slice.set, slice.qp),
+            qp_pred: slice.qp,
+        }
+    }
+
+    /// Moves the contexts past `mb`, decided with the neighbours `win`.
+    pub fn pass(&mut self, win: &Window, mb: &MbState) {
+        self.cabac.meter_mut().reset();
+        write(&self.slice, self.qp_pred, win, mb, &mut self.cabac);
+        if mb.head.codes_qp_delta() {
+            self.qp_pred = mb.head.qp;
+        }
+    }
+}
+
+fn write(slice: &SliceRate, qp_pred: u8, win: &Window, mb: &MbState, to: &mut Cabac<Meter>) {
+    let sum = MbSummary::of(&mb.head);
+    let syn = SyntaxCtx::from_window(slice.kind, win, &mb.head, &sum);
+    let delta = if mb.head.codes_qp_delta() {
+        (i32::from(mb.head.qp) - i32::from(qp_pred)) as i8
+    } else {
+        0
+    };
+    mb_layer::write(mb, &sum, &syn, to, slice.cfg, delta, false);
+}
+
+/// One macroblock's decisions: its neighbours, and the row's contexts before it.
+#[derive(Clone, Copy, Debug)]
+pub struct Rd<'a> {
+    pub win: &'a Window<'a>,
+    pub row: &'a RowRate,
+    pub search: RateDistortion,
+}
+
+/// 2^(k / 3) in units of 1 / 1024.
+const CUBE_ROOTS: [u64; 3] = [1024, 1290, 1625];
+/// The squared error a bit is worth at QP 12, in units of 1 / 1024.
+const BIT_WORTH: u64 = 870;
+
+impl Rd<'_> {
+    /// Whether a candidate of the estimated cost `cost` is worth coding, where the best one's is
+    /// `least`.
+    fn near(&self, cost: u32, least: u32) -> bool {
+        u64::from(cost) * 100 <= u64::from(least) * u64::from(self.search.within_percent)
+    }
+
+    /// The cost of `mb` as decided and constructed, against the source `src`.
+    pub fn cost(&self, src: &MbPixels, mb: &MbState) -> u64 {
+        self.of(mb, distortion(src, &mb.recon))
+    }
+
+    /// `cost` of a macroblock that leaves the squared error `distortion`.
+    pub fn of(&self, mb: &MbState, distortion: u64) -> u64 {
+        let mut cabac = self.row.cabac.clone();
+        cabac.meter_mut().reset();
+        write(&self.row.slice, self.row.qp_pred, self.win, mb, &mut cabac);
+        (distortion << 20) + lambda(mb.head.qp) * u64::from(cabac.meter().bits())
+    }
+
+    fn syntax<'b>(&'b self, head: &'b MbHead) -> SyntaxCtx<'b> {
+        SyntaxCtx::from_window(self.row.slice.kind, self.win, head, &MbSummary::EMPTY)
+    }
+
+    fn meter(&self) -> &Meter {
+        self.row.cabac.meter()
+    }
+}
+
+/// What 1 / 256 bit is worth in squared error, times 2^20: 0.85 2^((qp - 12) / 3) a bit.
+fn lambda(qp: u8) -> u64 {
+    let (third, e) = (usize::from(qp % 3), u32::from(qp / 3));
+    ((BIT_WORTH * CUBE_ROOTS[third]) << e) >> 12
+}
+
+/// The sum of squared differences of the luma and both chroma blocks.
+pub fn distortion(src: &MbPixels, recon: &MbPixels) -> u64 {
+    let sum = |a: &[u8], b: &[u8]| -> u32 {
+        a.iter()
+            .zip(b)
+            .map(|(&a, &b)| {
+                let d = i32::from(a) - i32::from(b);
+                (d * d) as u32
+            })
+            .sum()
+    };
+    u64::from(sum(&src.y, &recon.y)) + u64::from(sum(&src.cb, &recon.cb) + sum(&src.cr, &recon.cr))
+}

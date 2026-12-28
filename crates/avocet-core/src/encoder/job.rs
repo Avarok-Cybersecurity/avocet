@@ -7,11 +7,11 @@
 use super::core::FrameKind;
 use super::mbs::{source_mb, store_mb};
 use super::slice::{CodedSlice, SliceCoder, SliceSpan};
+use crate::analysis::rd::{self, Rd};
 use crate::analysis::{
     AnalysisParams, BParams, InterParams, MbCtx, MbHead, MbPixels, MbRecord, MbState, NbRow, Neighbours, Window,
     analyse_b_mb, analyse_mb, analyse_p_mb,
 };
-use crate::deblock::{self, SliceFilter};
 use crate::frame::{Picture, RefPicture};
 use crate::input::SourceFrame;
 use crate::inter::BlockMotion;
@@ -149,8 +149,14 @@ impl PictureJob<'_> {
                 ..self.inter1
             },
         );
+        let rate = self.row_rate(ctx, out);
+        let rd = rate.as_deref().zip(self.analysis.rd);
+        let rd = rd.map(|(row, search)| Rd { win, row, search });
         match self.kind {
-            FrameKind::Idr | FrameKind::I => analyse_mb(&edges(), &mb, self.analysis, out),
+            FrameKind::Idr | FrameKind::I => match &rd {
+                Some(rd) => rd::intra::decide(rd, &edges(), &mb, self.analysis, out),
+                None => analyse_mb(&edges(), &mb, self.analysis, out),
+            },
             FrameKind::P => analyse_p_mb(
                 ctx,
                 edges,
@@ -158,6 +164,7 @@ impl PictureJob<'_> {
                 &mb,
                 &inter,
                 self.analysis,
+                rd.as_ref(),
                 out,
             ),
             FrameKind::B => {
@@ -169,8 +176,21 @@ impl PictureJob<'_> {
                     l1: inter1,
                     col,
                 };
-                analyse_b_mb(ctx, edges, [&mnb[0], &mnb[1]], &mb, &bp, self.analysis, out)
+                analyse_b_mb(
+                    ctx,
+                    edges,
+                    [&mnb[0], &mnb[1]],
+                    &mb,
+                    &bp,
+                    self.analysis,
+                    rd.as_ref(),
+                    out,
+                )
             }
+        }
+        if let Some(mut rate) = rate {
+            rate.pass(win, out);
+            out.rate = Some(rate);
         }
     }
 
@@ -203,35 +223,6 @@ impl PictureJob<'_> {
             weights: self.inter.weights,
         };
         SliceCoder::new(self.slices[si], &header, self.sps, self.pps)
-    }
-
-    /// Whether the picture is deblocked: the loop filter is on (disable_deblocking_filter_idc
-    /// != 1) and the picture is `filtered`.
-    pub fn deblocks(&self) -> bool {
-        self.filtered && self.deblock != Deblock::Off
-    }
-
-    /// The deblocking controls of the slices, in address order: the filter off in every slice
-    /// of a picture that is not `filtered` (every schedule deblocks through these).
-    pub fn filters(&self) -> Vec<SliceFilter<'_>> {
-        let deblock = if self.filtered { self.deblock } else { Deblock::Off };
-        self.slices
-            .iter()
-            .map(|s| SliceFilter::new(s.first_mb, deblock, &self.ref_ids).with_list1(&self.ref_ids1))
-            .collect()
-    }
-
-    /// Deblocks macroblock `addr` of a picture or strip (`deblock::deblock_mb`); `records`
-    /// cover every macroblock of the picture.
-    pub fn deblock_mb(&self, pic: &mut Picture, y0: usize, filters: &[SliceFilter], records: &[MbRecord], addr: usize) {
-        let k = &self.analysis.kernels;
-        deblock::deblock_mb(pic, y0, self.geo, records, filters, self.chroma_qp_offset, addr, k);
-    }
-
-    /// Deblocks the whole picture in macroblock order.
-    pub fn deblock_picture(&self, pic: &mut Picture, records: &[MbRecord]) {
-        let (k, filters) = (&self.analysis.kernels, self.filters());
-        deblock::deblock_picture(pic, self.geo, records, &filters, self.chroma_qp_offset, k);
     }
 }
 

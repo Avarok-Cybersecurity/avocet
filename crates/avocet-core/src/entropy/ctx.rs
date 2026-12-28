@@ -82,6 +82,16 @@ impl<'a> SyntaxCtx<'a> {
         }
     }
 
+    /// Tells the contexts of the blocks that follow how many levels luma block `blk` has.
+    pub fn luma_coded(&mut self, blk: usize, count: u8) {
+        self.luma[blk] = count;
+    }
+
+    /// The same of block `blk` of chroma component `comp`.
+    pub fn chroma_coded(&mut self, comp: usize, blk: usize, count: u8) {
+        self.chroma[4 * comp + blk] = count;
+    }
+
     /// Macroblocks A and B as wholes, when available.
     pub fn mb_a(&self) -> Option<NbMb> {
         NbMb::of_entry(self.a)
