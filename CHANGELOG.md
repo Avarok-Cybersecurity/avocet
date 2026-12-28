@@ -49,11 +49,19 @@ All notable changes to this project are documented here. The format follows
   stays near x264's, higher where the picture stands still. Frames come back that much later and
   the encoder holds as many source pictures; `--rc-lookahead <n>` sets how many, and
   `--no-mbtree`, `--bframes 0` or `--tune zerolatency` turn it off. These presets also use a
+<<<<<<< HEAD
   pbratio of 1.3 instead of 1.6. `Params::lookahead`, `Settings::lookahead`.
 - `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
+=======
+  pbratio of 1.3 instead of 1.6. Bits at equal quality fall by about 12 % (VMAF) and 5 % (XPSNR)
+  on the mean of nine clips. They rise by XPSNR on `blue_sky` (7 to 8 %), `old_town_cross` (3 % at
+  `slow` and `slower`) and the generated screen share (1 to 3 %), and on `sintel` at `slow` and
+  `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
+- `slow` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
+>>>>>>> feat/propagation
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`
-  and `slower` more of them; `slow` searches 5 references, and
+  and `slower` more of them; `medium` searches 2 references, `slow` 5, and
   both refine vectors over four neighbours instead of eight. Their streams change. `Params::rd`.
 - `faster` and every slower preset find fast motion: the look-ahead that chooses B pictures
   searches from pictures halved up to three times, as far as 128 samples a frame, and its

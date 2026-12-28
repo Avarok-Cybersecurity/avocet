@@ -174,7 +174,7 @@ pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
     row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, 3, (Hexagon, (3, Cross), true, true)),
+    row(Preset::Medium, 2, (Hexagon, (3, Cross), true, true)),
     row(Preset::Slow, 5, (Hexagon, (3, Cross), true, true)),
     row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
     row(Preset::Veryslow, 16, (Hexagon, (3, Square), true, true)),
