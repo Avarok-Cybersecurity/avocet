@@ -50,9 +50,10 @@ All notable changes to this project are documented here. The format follows
   the encoder holds as many source pictures; `--rc-lookahead <n>` sets how many, and
   `--no-mbtree`, `--bframes 0` or `--tune zerolatency` turn it off. These presets also use a
   pbratio of 1.3 instead of 1.6. `Params::lookahead`, `Settings::lookahead`.
-- `slow` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
+- `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
-  a trellis chooses the transform levels. Their streams change. `Params::rd`.
+  a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`
+  and `slower` more of them; `slow` searches 5 references. Their streams change. `Params::rd`.
 - `faster` and every slower preset find fast motion: the look-ahead that chooses B pictures
   searches from pictures halved up to three times, as far as 128 samples a frame, and its
   vectors are candidates of the motion search. B pictures are rarer where prediction leaves
