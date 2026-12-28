@@ -99,7 +99,21 @@ pub fn encode(
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra8x8> {
-    let (q, scaling) = (quant8(nb.ctx.qp, DeadZone::Intra, max_level), scale8(nb.ctx.qp));
+    let q = quant8(nb.ctx.qp, DeadZone::Intra, max_level);
+    encode_with(nb, src, lambda, m, k, limit, |_, s, pred| k.dct8_quant(s, pred, &q))
+}
+
+/// `encode` with the levels `quantise` makes of each block and its prediction.
+pub fn encode_with(
+    nb: &Neighbours,
+    src: &[u8; 256],
+    lambda: u32,
+    m: Metric,
+    k: &Kernels,
+    limit: u32,
+    mut quantise: impl FnMut(usize, &[u8; 64], &[u8; 64]) -> [i32; 64],
+) -> Option<Intra8x8> {
+    let scaling = scale8(nb.ctx.qp);
     let mut out = Intra8x8 {
         cost: 0,
         modes: [0; 4],
@@ -121,7 +135,7 @@ pub fn encode(
                 (best, best_cost, best_pred) = (mode, cost, pred);
             }
         }
-        let levels = k.dct8_quant(&s, &best_pred, &q);
+        let levels = quantise(b8, &s, &best_pred);
         put8(&mut out.recon, b8, &k.dct8_recon(&best_pred, &levels, &scaling));
         out.modes[b8] = best;
         let levels = levels.map(level16);

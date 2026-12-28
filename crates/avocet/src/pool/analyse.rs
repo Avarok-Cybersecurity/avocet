@@ -9,7 +9,7 @@
 use super::entropy::Codings;
 use super::on_threads;
 use super::wavefront::{RowJob, Shape, Wavefront};
-use avocet_core::analysis::{CtxEntry, MbEntries, MbRecord, MbState, NbRow};
+use avocet_core::analysis::{CtxEntry, MbRecord, MbState, NbRow};
 use avocet_core::encoder::{PictureJob, RowSyntax};
 use avocet_core::frame::{Picture, Plane};
 use avocet_core::params::Geometry;
@@ -124,7 +124,7 @@ impl RowJob<WORDS> for Row<'_, '_> {
         let ctx = self.job.mb_ctx(self.si, self.r * self.w + col);
         self.job.analyse(&ctx, self.pic, &self.nb.window(&ctx), self.mb);
         self.job.store(self.pic, &ctx, &self.mb.recon);
-        self.nb.store(col, &MbEntries::of(&self.mb.head));
+        self.nb.store(col, &self.job.entries(&self.mb.head));
         self.syntax.push(self.mb);
         self.records[col] = self.job.record(&self.mb.head);
     }

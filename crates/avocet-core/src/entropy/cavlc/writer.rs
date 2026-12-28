@@ -78,6 +78,15 @@ impl Cavlc {
     pub(crate) fn count_skip(&mut self) {
         self.skip_run += 1;
     }
+
+    /// The slice RBSP: slice header and data, with trailing bits.
+    pub fn finish(mut self) -> Vec<u8> {
+        if self.skip_run > 0 {
+            self.bits.ue(self.skip_run);
+        }
+        self.bits.trailing_bits();
+        self.bits.into_bytes()
+    }
 }
 
 impl EntropyWriter for Cavlc {
@@ -170,12 +179,4 @@ impl EntropyWriter for Cavlc {
     }
 
     fn end_mb(&mut self, _last_in_slice: bool) {}
-
-    fn finish(mut self) -> Vec<u8> {
-        if self.skip_run > 0 {
-            self.bits.ue(self.skip_run);
-        }
-        self.bits.trailing_bits();
-        self.bits.into_bytes()
-    }
 }

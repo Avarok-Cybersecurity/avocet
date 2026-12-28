@@ -23,31 +23,59 @@ pub const COEFF_ABS_LEVEL_MINUS1_8X8: u16 = 426;
 #[inline(always)]
 pub fn residual_block(out: &mut impl BinSink, cat: BlockCat, cbf_inc: u16, b: Block) {
     assert_eq!(b.order.len(), cat.max_num_coeff(), "residual block length for {cat:?}");
-    let c = ctxinc::ctx_block_cat(cat);
-    let [cbf, sig, last, abs] = BLOCK_CAT_OFFSET[c];
-    if c == 5 {
+    if cat == BlockCat::Luma8x8 {
         assert!(b.sig != 0, "an 8x8 block is coded only with a non-zero level");
-        significance_map(out, &b, |i| {
-            let (sig, last) = SIG_LAST_8X8[i];
-            (
-                SIGNIFICANT_COEFF_FLAG_8X8 + u16::from(sig),
-                LAST_SIGNIFICANT_COEFF_FLAG_8X8 + u16::from(last),
-            )
-        });
+        significance_map(out, &b, flags8);
         levels(out, &b, COEFF_ABS_LEVEL_MINUS1_8X8);
         return;
     }
-    out.bin(BinCtx::Ctx(CODED_BLOCK_FLAG + cbf + cbf_inc), b.sig != 0);
+    let ctxs = BlockCtxs::of(cat);
+    out.bin(BinCtx::Ctx(ctxs.coded + cbf_inc), b.sig != 0);
     if b.sig != 0 {
-        significance_map(out, &b, |i| {
-            let inc = ctxinc::significance(i);
-            (
-                SIGNIFICANT_COEFF_FLAG + sig + inc,
-                LAST_SIGNIFICANT_COEFF_FLAG + last + inc,
-            )
-        });
-        levels(out, &b, COEFF_ABS_LEVEL_MINUS1 + abs);
+        significance_map(out, &b, |i| ctxs.flags(i));
+        levels(out, &b, ctxs.abs);
     }
+}
+
+/// Where the contexts of a residual block other than an 8x8 one start.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockCtxs {
+    /// coded_block_flag, before its ctxIdxInc.
+    pub coded: u16,
+    sig: u16,
+    last: u16,
+    /// coeff_abs_level_minus1, before its ctxIdxInc.
+    pub abs: u16,
+}
+
+impl BlockCtxs {
+    #[inline(always)]
+    pub fn of(cat: BlockCat) -> BlockCtxs {
+        let [cbf, sig, last, abs] = BLOCK_CAT_OFFSET[ctxinc::ctx_block_cat(cat)];
+        BlockCtxs {
+            coded: CODED_BLOCK_FLAG + cbf,
+            sig: SIGNIFICANT_COEFF_FLAG + sig,
+            last: LAST_SIGNIFICANT_COEFF_FLAG + last,
+            abs: COEFF_ABS_LEVEL_MINUS1 + abs,
+        }
+    }
+
+    /// The ctxIdx of significant_coeff_flag and last_significant_coeff_flag at levelListIdx `i`.
+    #[inline(always)]
+    pub fn flags(&self, i: usize) -> (u16, u16) {
+        let inc = ctxinc::significance(i);
+        (self.sig + inc, self.last + inc)
+    }
+}
+
+/// `BlockCtxs::flags` of an 8x8 block.
+#[inline(always)]
+pub fn flags8(i: usize) -> (u16, u16) {
+    let (sig, last) = SIG_LAST_8X8[i];
+    (
+        SIGNIFICANT_COEFF_FLAG_8X8 + u16::from(sig),
+        LAST_SIGNIFICANT_COEFF_FLAG_8X8 + u16::from(last),
+    )
 }
 
 /// significant_coeff_flag and last_significant_coeff_flag, their ctxIdx at a levelListIdx

@@ -4,20 +4,17 @@
 use super::cost::{I16X16_MB_BITS, lambda};
 use super::ctx::MbCtx;
 use super::decide::{AnalysisParams, analyse_mb_with, inter_transform};
-use super::decision::{InterPred, LumaMode, MbHead};
+use super::decision::{LumaMode, MbHead};
 use super::inter_code;
 use super::luma16;
 use super::motion::{Candidate, InterParams, MbSearch};
 use super::neighbours::Neighbours;
-use super::state::{LevelMap, MbPixels, MbState, SourceMb};
-use crate::frame::RefPicture;
-use crate::inter::chroma_mc::predict_chroma;
-use crate::inter::interp::{luma_source, predict_luma, tap_rows};
+use super::p_pred::{luma_in_place, predict_mb_chroma, predict_mb_luma, same_prediction, skip_pred};
+use super::rd::{self, Rd};
+use super::state::{LevelMap, MbState, SourceMb};
+use crate::inter::Partition;
 use crate::inter::mvpred::MotionNb;
 use crate::inter::skip::skip_mv;
-use crate::inter::weight::{PredWeights, weigh};
-use crate::inter::{Area, Mv, Partition};
-use crate::kernels::Kernels;
 use crate::transform::quant::{DeadZone, dc_threshold};
 use crate::transform::scale::chroma_qp;
 
@@ -29,60 +26,7 @@ const PART_BITS: [(Partition, u32); 4] = [
     (Partition::P8x8, 7),
 ];
 /// An intra macroblock in a P slice adds the mb_type offset of 5 (ue(v) grows by about 4).
-const INTRA_IN_P_BITS: u32 = I16X16_MB_BITS + 4;
-
-/// Partition `idx` of `p` at luma (x0, y0): its luma area and its offset (px, py) in the
-/// macroblock.
-fn part_area(p: &InterPred, idx: usize, x0: isize, y0: isize) -> (Area, usize, usize) {
-    let r = p.part.rect(idx);
-    let (px, py, w, h) = (4 * r.x, 4 * r.y, 4 * r.w, 4 * r.h);
-    let area = Area {
-        x: x0 + px as isize,
-        y: y0 + py as isize,
-        w,
-        h,
-    };
-    (area, px, py)
-}
-
-/// The luma prediction of a macroblock at luma (x0, y0), partition by partition, with the
-/// explicit weights `wp` applied to the partitions that predict from RefPicList0[0] (8-274),
-/// into `out`.
-fn predict_mb_luma(
-    refs: &[&RefPicture],
-    wp: &PredWeights,
-    x0: isize,
-    y0: isize,
-    p: &InterPred,
-    k: &Kernels,
-    out: &mut MbPixels,
-) {
-    for idx in 0..p.part.count() {
-        let (luma, px, py) = part_area(p, idx, x0, y0);
-        let pic = refs[usize::from(p.ref_idx[idx])];
-        predict_luma(pic, luma, p.mv[idx], &mut out.y[py * 16 + px..], 16, k);
-        if let (0, Some(l)) = (p.ref_idx[idx], wp.luma) {
-            weigh(&mut out.y[py * 16 + px..], 16, luma.w, luma.h, wp.luma_log2_denom, l);
-        }
-    }
-}
-
-/// The luma prediction of a whole macroblock at (x0, y0) from RefPicList0[0] where it lies in
-/// the reference, with its stride: `None` where it has to be computed, that is where it is
-/// weighted or the average of two planes.
-fn luma_in_place<'a>(
-    refs: &[&'a RefPicture],
-    wp: &PredWeights,
-    (x, y): (isize, isize),
-    mv: Mv,
-) -> Option<(&'a [u8], usize)> {
-    let area = Area { x, y, w: 16, h: 16 };
-    let (xi, yi, taps) = luma_source(refs[0], area, mv);
-    match (wp.luma, taps) {
-        (None, (tap, None)) => Some((tap_rows(refs[0], xi, yi, tap), refs[0].luma.stride())),
-        _ => None,
-    }
-}
+pub(super) const INTRA_IN_P_BITS: u32 = I16X16_MB_BITS + 4;
 
 /// Which samples of the skip probe's prediction the macroblock's constructed samples hold.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,51 +34,6 @@ enum Held {
     Nothing,
     Luma,
     All,
-}
-
-/// The same of the chroma.
-fn predict_mb_chroma(
-    refs: &[&RefPicture],
-    wp: &PredWeights,
-    x0: isize,
-    y0: isize,
-    p: &InterPred,
-    k: &Kernels,
-    out: &mut MbPixels,
-) {
-    for idx in 0..p.part.count() {
-        let (luma, px, py) = part_area(p, idx, x0, y0);
-        let pic = refs[usize::from(p.ref_idx[idx])];
-        let (mv, w, h) = (p.mv[idx], luma.w / 2, luma.h / 2);
-        let chroma = Area {
-            x: luma.x / 2,
-            y: luma.y / 2,
-            w,
-            h,
-        };
-        let at = (py / 2) * 8 + px / 2;
-        predict_chroma(&pic.cb, chroma, mv, &mut out.cb[at..], 8, k);
-        predict_chroma(&pic.cr, chroma, mv, &mut out.cr[at..], 8, k);
-        if let (0, Some([cb, cr])) = (p.ref_idx[idx], wp.chroma) {
-            weigh(&mut out.cb[at..], 8, w, h, wp.chroma_log2_denom, cb);
-            weigh(&mut out.cr[at..], 8, w, h, wp.chroma_log2_denom, cr);
-        }
-    }
-}
-
-/// Whether `a` and `b` predict the same samples: the coded differences do not matter.
-fn same_prediction(a: &InterPred, b: &InterPred) -> bool {
-    let n = a.part.count();
-    a.part == b.part && a.ref_idx[..n] == b.ref_idx[..n] && a.mv[..n] == b.mv[..n]
-}
-
-fn skip_pred(mv: Mv) -> InterPred {
-    InterPred {
-        part: Partition::P16x16,
-        ref_idx: [0; 4],
-        mv: [mv; 4],
-        mvd: [Mv::ZERO; 4],
-    }
 }
 
 /// Names `out`'s macroblock, whose map is in place: an inter one has no chroma mode.
@@ -150,6 +49,7 @@ pub(super) fn head(luma_mode: LumaMode, qp: u8, map: LevelMap, inter_8x8: bool, 
 
 /// `edges` gathers the macroblock's intra neighbours, which only an intra trial reads: most
 /// macroblocks are decided without one.
+#[allow(clippy::too_many_arguments)]
 pub fn analyse_p_mb(
     ctx: &MbCtx,
     edges: impl FnOnce() -> Neighbours,
@@ -157,6 +57,7 @@ pub fn analyse_p_mb(
     src: &SourceMb,
     ip: &InterParams,
     ap: &AnalysisParams,
+    rd: Option<&Rd>,
     out: &mut MbState,
 ) {
     let (qp, lam) = (ctx.qp, lambda(ctx.qp));
@@ -206,17 +107,23 @@ pub fn analyse_p_mb(
         pred: c16.pred,
         cost: c16.cost + lam * PART_BITS[0].1,
     };
+    let mut tried = [Some(best), None, None, None];
     if ip.motion.partitions {
         let (r, seed) = (usize::from(c16.pred.ref_idx[0]), c16.pred.mv[0]);
-        for &(part, bits) in &PART_BITS[1..] {
+        for (i, &(part, bits)) in PART_BITS.iter().enumerate().skip(1) {
             let c = search.partitioned(part, r, seed);
-            if c.cost + lam * bits < best.cost {
-                best = Candidate {
-                    pred: c.pred,
-                    cost: c.cost + lam * bits,
-                };
+            let c = Candidate {
+                pred: c.pred,
+                cost: c.cost + lam * bits,
+            };
+            tried[i] = Some(c);
+            if c.cost < best.cost {
+                best = c;
             }
         }
+    }
+    if let Some(rd) = rd {
+        return rd::p::decide(rd, ctx, edges, src, ip, ap, sp, (&tried, best.cost), out);
     }
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).

@@ -57,24 +57,23 @@ enum Coder {
     Cabac(Cabac),
 }
 
+/// The macroblock syntax's view of a slice type.
+pub(super) fn kind_of(t: SliceType) -> SliceKind {
+    match t {
+        SliceType::Idr { .. } | SliceType::I => SliceKind::I,
+        SliceType::P { num_ref_idx_active } => SliceKind::P { num_ref_idx_active },
+        SliceType::B { l0, l1 } => SliceKind::B { l0, l1 },
+    }
+}
+
 impl SliceCoder {
     pub fn new(span: SliceSpan, header: &SliceHeader, sps: &SeqParams, pps: &PicParams) -> SliceCoder {
         let mut bits = BitWriter::new();
         header.write(&mut bits, sps, pps);
-        let kind = match header.slice_type {
-            SliceType::Idr { .. } | SliceType::I => SliceKind::I,
-            SliceType::P { num_ref_idx_active } => SliceKind::P { num_ref_idx_active },
-            SliceType::B { l0, l1 } => SliceKind::B { l0, l1 },
-        };
+        let kind = kind_of(header.slice_type);
         let w = match pps.entropy {
             Entropy::Cavlc => Coder::Cavlc(Cavlc::new(bits)),
-            Entropy::Cabac { init_idc } => {
-                let set = match kind {
-                    SliceKind::I => InitSet::I,
-                    SliceKind::P { .. } | SliceKind::B { .. } => InitSet::Inter(init_idc),
-                };
-                Coder::Cabac(Cabac::new(bits, set, header.qp))
-            }
+            Entropy::Cabac { init_idc } => Coder::Cabac(Cabac::new(bits, InitSet::of(kind, init_idc), header.qp)),
         };
         let mbs = Mbs {
             span,

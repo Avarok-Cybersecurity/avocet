@@ -83,6 +83,20 @@ pub fn encode(
     k: &Kernels,
     limit: u32,
 ) -> Option<Intra4x4> {
+    let plain = |_: usize, res: &[i32; 16]| transform_quant(res, nb.ctx.qp, max_level, false).0.map(level16);
+    encode_with(nb, src, lambda, m, k, limit, plain)
+}
+
+/// `encode` with the levels `quantise` makes of each block's residual.
+pub fn encode_with(
+    nb: &Neighbours,
+    src: &[u8; 256],
+    lambda: u32,
+    m: Metric,
+    k: &Kernels,
+    limit: u32,
+    mut quantise: impl FnMut(usize, &[i32; 16]) -> [i16; 16],
+) -> Option<Intra4x4> {
     let qp = nb.ctx.qp;
     let mut out = Intra4x4 {
         cost: 0,
@@ -111,10 +125,10 @@ pub fn encode(
             }
         }
         let pred = line.predict(best);
-        let (levels, _) = transform_quant(&residual(&s, &pred), qp, max_level, false);
+        out.levels[blk] = quantise(blk, &residual(&s, &pred));
+        let levels = out.levels[blk].map(i32::from);
         reconstruct_into(k, &mut out.recon[16 * yo + xo..], 16, &pred, 4, &levels, qp, false);
         out.modes[blk] = best;
-        out.levels[blk] = levels.map(level16);
         out.map[blk] = significant(&out.levels[blk]);
         out.cost += best_cost;
         if out.cost >= limit {

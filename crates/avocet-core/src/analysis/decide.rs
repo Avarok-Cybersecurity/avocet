@@ -9,7 +9,7 @@ use super::neighbours::Neighbours;
 use super::state::{MbState, SourceMb};
 use super::{chroma, inter8, lossless, luma4, luma8, luma16};
 use crate::kernels::Kernels;
-use crate::params::Metric;
+use crate::params::{Metric, RateDistortion};
 use crate::transform::quant::DeadZone;
 use crate::transform::scale::chroma_qp;
 
@@ -28,6 +28,8 @@ pub struct AnalysisParams {
     pub intra_nxn_inter: bool,
     /// How decisions measure distortion.
     pub metric: Metric,
+    /// Decisions by rate and distortion (`rd`); `None`: by estimates alone.
+    pub rd: Option<RateDistortion>,
     pub chroma_qp_offset: i8,
     /// Largest level magnitude the entropy coder can represent.
     pub max_level: i32,

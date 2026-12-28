@@ -134,7 +134,9 @@ fn chroma(nb: &Neighbours, src: [&[u8; 64]; 2]) -> (u8, [[i32; 64]; 2]) {
 /// taken out of its block's entry 0 (8.5.11.1, 8.5.15), the map, and the source as the
 /// constructed samples.
 fn put(src: &MbPixels, luma: &[[i16; 16]; 16], chroma: &[[i32; 64]; 2], out: &mut MbState) {
-    let MbState { head, levels, recon } = out;
+    let MbState {
+        head, levels, recon, ..
+    } = out;
     let map = &mut head.map;
     levels.luma = *luma;
     match head.luma_mode {

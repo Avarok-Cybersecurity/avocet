@@ -42,7 +42,7 @@ pub fn choose(nb: &Neighbours, src: &[u8; 256], metric: Metric, k: &Kernels) -> 
 pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Kernels, out: &mut MbState) {
     let qp = nb.ctx.qp;
     let pred = pred16x16::predict(mode, &edges(nb));
-    let MbState { head, levels, recon } = out;
+    let MbState { head, levels, .. } = out;
     let (coef, map) = (&mut levels.luma, &mut head.map);
     // Entry 0 of every block is left its DC coefficient, for the luma DC transform.
     let coded = k
@@ -54,15 +54,25 @@ pub fn encode(nb: &Neighbours, src: &[u8; 256], mode: u8, max_level: i32, k: &Ke
     }
     let dc = core::array::from_fn(|raster| i32::from(coef[block_at(raster % 4, raster / 4)][0]));
     let dc_levels = quant::quant_luma_dc(&hadamard::forward_luma_dc(&dc), qp, max_level);
-    let dc_scaled = scale::luma_dc(&hadamard::inverse_luma_dc(&dc_levels), qp);
     levels.luma_dc = dc_levels.map(level16);
     map.luma_dc = significant(&levels.luma_dc);
-    recon.y = pred;
+    construct(&pred, qp, k, out);
+}
+
+/// Constructs the luma from its prediction and the levels `out.head.map` names.
+pub fn construct(pred: &[u8; 256], qp: u8, k: &Kernels, out: &mut MbState) {
+    let MbState {
+        head, levels, recon, ..
+    } = out;
+    let (coef, map) = (&levels.luma, &head.map);
+    let dc = levels.luma_dc.map(i32::from);
+    let dc_scaled = scale::luma_dc(&hadamard::inverse_luma_dc(&dc), qp);
+    recon.y = *pred;
     for (raster, &dc) in dc_scaled.iter().enumerate() {
         let (bx, by) = (raster % 4, raster / 4);
         let blk = block_at(bx, by);
         let at = 16 * 4 * by + 4 * bx;
-        if coded >> blk & 1 != 0 {
+        if map.luma[blk] != 0 {
             reconstruct16(k, &mut recon.y[at..], &pred[at..], 16, &coef[blk], qp, Some(dc));
         } else {
             reconstruct_dc(&mut recon.y[at..], &pred[at..], 16, dc);

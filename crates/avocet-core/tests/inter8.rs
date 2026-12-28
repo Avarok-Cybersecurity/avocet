@@ -17,6 +17,7 @@ fn params(transform_8x8_mode: bool, transform_bypass: bool) -> AnalysisParams {
         inter8x8: false,
         intra_nxn_inter: true,
         metric: Metric::Satd,
+        rd: None,
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass,
