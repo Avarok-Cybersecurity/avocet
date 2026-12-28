@@ -53,8 +53,10 @@ fn table_total_and_monotone() {
             "{:?} searches less",
             slow.preset
         );
+        // The first row that codes its candidates to compare them needs fewer vectors estimated.
+        let starts_rd = fast.rd.is_none() && slow.rd.is_some();
         assert!(
-            fm.subpel_ring <= sm.subpel_ring,
+            starts_rd || fm.subpel_ring <= sm.subpel_ring,
             "{:?} refines fewer neighbours",
             slow.preset
         );
