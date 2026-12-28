@@ -1,14 +1,17 @@
 //! The core encoder: parameters in, access units out. A picture's parts (job.rs) run as a
 //! schedule says: sequentially here, on threads in the `avocet` crate.
 
+mod ancestry;
 pub mod context;
 pub mod core;
 mod drive;
 pub mod handover;
+mod hold;
 pub mod job;
 mod loop_filter;
 mod mbs;
 pub mod minigop;
+mod offsets;
 mod rates;
 pub mod recon;
 mod reorder;

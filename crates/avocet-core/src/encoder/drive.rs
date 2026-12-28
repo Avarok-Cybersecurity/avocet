@@ -90,7 +90,7 @@ impl CoreEncoder {
     /// rate-control loop, and the picture into the store if it becomes a reference.
     pub(super) fn run<S: Schedule>(&mut self, task: &FrameTask, sched: &mut S) -> EncodedFrame {
         let ty = task.frame_type();
-        let offsets = self.ctx.aq_offsets(&task.src);
+        let offsets = self.ctx.qp_offsets(task);
         let mut qp = self.rc.plan_frame(task.seq, ty, &task.cost);
         let (nals, summary) = loop {
             let resolve = |list: &[RefMeta]| -> Vec<&RefPicture> {

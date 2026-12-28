@@ -6,6 +6,7 @@
 //! samples are resolved by whoever codes the task, by `RefMeta::id`.
 
 use super::core::{CoreEncoder, FrameKind};
+use super::reorder::Waiting;
 use crate::analysis::weights::estimate;
 use crate::frame::RefMeta;
 use crate::input::SourceFrame;
@@ -43,6 +44,9 @@ pub struct FrameTask {
     pub scroll1: Vec<Mv>,
     /// The lookahead's vectors of each macroblock from `l0[0]` and `l1[0]`, or empty.
     pub near: [Vec<Mv>; 2],
+    /// The QP offsets of its macroblocks where planning decided them (`Params::lookahead`), or
+    /// empty (`Context::qp_offsets`).
+    pub offsets: Vec<i8>,
     pub cost: FrameCost,
     pub src: Arc<SourceFrame>,
 }
@@ -95,15 +99,15 @@ impl CoreEncoder {
     /// Plans the next picture in coding order: `src` (output position `display`, PicOrderCnt
     /// `poc`, costs `cost`) coded as `kind`. Its lists come from the reference buffer as it
     /// stands, and then the picture enters the buffer, as decoding would mark it (8.2.5).
-    pub(super) fn plan_task(
-        &mut self,
-        src: Arc<SourceFrame>,
-        (display, poc): (u64, i32),
-        scroll: i32,
-        cost: FrameCost,
-        kind: FrameKind,
-        near: [Vec<Mv>; 2],
-    ) -> FrameTask {
+    pub(super) fn plan_task(&mut self, frame: Waiting, kind: FrameKind, offsets: Vec<i8>) -> FrameTask {
+        let Waiting {
+            src,
+            cost,
+            display,
+            poc,
+            scroll,
+            near,
+        } = frame;
         let frame_num = self.frame_num_of(kind);
         let (l0, l1): (Vec<RefMeta>, Vec<RefMeta>) = match kind {
             FrameKind::P => {
@@ -152,6 +156,7 @@ impl CoreEncoder {
             scroll0,
             scroll1,
             near,
+            offsets,
             cost,
             src,
         };

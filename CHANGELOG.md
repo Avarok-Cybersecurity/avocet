@@ -44,6 +44,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `medium` (the default) and every slower preset look 40 to 60 frames ahead and give macroblocks
+  lower QPs for what later pictures copy from them. Their streams change: at one CRF the quality
+  stays near x264's, higher where the picture stands still. Frames come back that much later and
+  the encoder holds as many source pictures; `--rc-lookahead <n>` sets how many, and
+  `--no-mbtree`, `--bframes 0` or `--tune zerolatency` turn it off. These presets also use a
+  pbratio of 1.3 instead of 1.6. `Params::lookahead`, `Settings::lookahead`.
 - `slow` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. Their streams change. `Params::rd`.

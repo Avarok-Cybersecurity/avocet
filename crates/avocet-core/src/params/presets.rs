@@ -5,8 +5,10 @@
 //! search. The rate-control knobs (WP4) are x264's documented values (spec 03, spec 05 §1)
 //! in every row, except that avocet keeps AQ on in ultrafast (design 2.4, M5).
 
+use super::lookahead::lookahead;
 use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Metric, Motion, SearchPattern, SubpelRing};
-use super::rate::{Aq, RcKnobs, VbvInit};
+use super::preset_rate::row_rc;
+use super::rate::RcKnobs;
 use super::rate_distortion::RateDistortion;
 use core::num::{NonZeroU16, NonZeroU32};
 
@@ -52,6 +54,8 @@ pub struct PresetRow {
     pub bframes: u8,
     /// Whether the content chooses how many, `bframes` at most.
     pub adapt_b: bool,
+    /// Frames looked ahead for what later pictures copy (`Params::lookahead`); 0: none.
+    pub lookahead: u16,
     pub keyint: Keyint,
     /// Scene-cut threshold (spec 03: 0 in ultrafast, 40 elsewhere).
     pub scenecut: u32,
@@ -79,31 +83,6 @@ const KEYINT_250: Keyint = match NonZeroU32::new(250) {
     Some(n) => Keyint::Frames(n),
     None => panic!("250 is not zero"),
 };
-
-/// x264's documented AQ strength (spec 05 §1), also what `--aq-mode` 1 starts from on a
-/// row without AQ.
-pub const AQ_STRENGTH_X100: u16 = 100;
-
-/// x264's documented rate-control values, the same in every row, but for pbratio: 1.60
-/// against x264's 1.30, measured with one B picture (18-bframes-record): 0.1-0.2 dB more
-/// PSNR-Y on parkrun at the same bitrate, the other clips level.
-const RC: RcKnobs = RcKnobs {
-    qp_min: 0,
-    qp_max: 81,
-    qp_step: 4,
-    ip_ratio_x100: 140,
-    pb_ratio_x100: 160,
-    ratetol_x100: 100,
-    vbv_init: VbvInit::Permille(900),
-    aq: Aq::Variance {
-        strength_x100: AQ_STRENGTH_X100,
-    },
-};
-
-/// ultrafast's: AQ off. At x264 ultrafast's bitrate AQ cost 2.4-2.9 VMAF on
-/// pedestrian_area and sintel and helped no clip (14-wp9-record, round 2); x264 ultrafast
-/// has it off too (spec 03).
-const RC_ULTRAFAST: RcKnobs = RcKnobs { aq: Aq::Off, ..RC };
 
 /// The integer search's range in every row: 32 samples around the best of its candidates
 /// (`analysis::motion`). Against 16, 1.5 % lower BD-rate on average over five clips (most on
@@ -169,14 +148,11 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         bframes: 1,
         // The fast rows spend no time on it: fixed, they lose on scrolling text.
         adapt_b: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
+        lookahead: lookahead(preset),
         keyint: KEYINT_250,
         scenecut,
         motion: motion(row_metric(preset), search),
-        rc: if matches!(preset, Preset::Ultrafast) {
-            RC_ULTRAFAST
-        } else {
-            RC
-        },
+        rc: row_rc(preset),
         weighted_pred: true,
         rd: RateDistortion::of(preset),
         scroll: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),

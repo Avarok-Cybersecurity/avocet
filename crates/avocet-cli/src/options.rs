@@ -114,9 +114,10 @@ pub const OPTIONS: &[Opt] = &[
     o("no-weightb", None, F, I),
     o("direct", None, V, I),
     o("open-gop", None, F, I),
-    o("rc-lookahead", None, V, I),
+    // Lower QPs for what later pictures copy (mbtree) come with the lookahead.
+    o("rc-lookahead", None, V, S),
     o("mbtree", None, F, I),
-    o("no-mbtree", None, F, I),
+    o("no-mbtree", None, F, S),
     o("psy", None, F, I),
     o("no-psy", None, F, I),
     o("psy-rd", None, V, I),

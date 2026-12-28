@@ -40,7 +40,7 @@ fn crf_51_codes_p_frames_at_qp_51() {
 fn below_the_ramp_the_model_is_unchanged() {
     for per_mb in [REF / 64, REF / 4, REF, 4 * REF] {
         let h = 100 * CRF_RAMP_FROM as i16;
-        let model = (crf_qp(h) + complexity_qp(&cost(per_mb))).round() as u8;
+        let model = (crf_qp(h, false) + complexity_qp(&cost(per_mb))).round() as u8;
         assert_eq!(plan(h, per_mb, FrameType::P), model, "{per_mb} per macroblock");
     }
 }

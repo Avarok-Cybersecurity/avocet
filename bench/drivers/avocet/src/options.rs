@@ -60,6 +60,7 @@ pub fn options(mut s: Settings, rest: &[String]) -> (Settings, Option<String>) {
                 })
             }
             "--weightp" => s.weighted_pred = Some(num(it.next()) != 0),
+            "--rc-lookahead" => s.lookahead = Some(num(it.next())),
             "--pbratio" => s.pbratio = Some(real(it.next(), "--pbratio")),
             "--aq-strength" => s.aq_strength = Some(real(it.next(), "--aq-strength")),
             "--deblock" => {

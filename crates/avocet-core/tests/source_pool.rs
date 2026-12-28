@@ -28,6 +28,9 @@ fn frame(t: usize) -> [Vec<u8>; 3] {
 }
 
 /// The stream, and how many distinct source buffers it was converted into (`pooled`) or 0.
+/// Fewer frames than the preset's, so that held frames leave some to recycle.
+const LOOKAHEAD: u16 = 3;
+
 fn encode(preset: Preset, pooled: bool) -> (Vec<u8>, usize) {
     let size = FrameSize {
         width: W as u32,
@@ -37,7 +40,8 @@ fn encode(preset: Preset, pooled: bool) -> (Vec<u8>, usize) {
         crf: Crf::from_hundredths(2600),
         vbv: None,
     };
-    let p = Params::from_preset(preset, size, Fps { num: 25, den: 1 }, rate);
+    let mut p = Params::from_preset(preset, size, Fps { num: 25, den: 1 }, rate);
+    p.lookahead = p.lookahead.min(LOOKAHEAD);
     let kernels = Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
     let mut enc = CoreEncoder::new(p, kernels, Recon::References).expect("valid");
     let geo = *enc.geometry();
@@ -69,8 +73,17 @@ fn recycled_sources_code_the_same_stream() {
             fresh == pooled,
             "{preset:?}: recycled source storage changed the stream"
         );
-        // The frames waiting for an anchor, in flight and kept for weights: a handful, not 16.
-        assert!(buffers <= 4, "{preset:?}: {buffers} source buffers for 16 frames");
+        // The frames waiting for an anchor, in flight and kept for weights: a handful, not 16,
+        // and those the lookahead holds.
+        let held = if preset == Preset::Medium {
+            usize::from(LOOKAHEAD)
+        } else {
+            0
+        };
+        assert!(
+            buffers <= 4 + held,
+            "{preset:?}: {buffers} source buffers for 16 frames"
+        );
     }
 }
 
