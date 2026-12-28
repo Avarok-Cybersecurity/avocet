@@ -238,18 +238,7 @@ jobs:
       - name: npm ci and the browsers
         run: |
           npm ci
-          npx playwright install chromium webkit
-
-      # A runner's package mirror can be too slow to finish within the job (2 kB/s seen): after
-      # ten minutes the packages come from Ubuntu's own archive instead.
-      - name: What the browsers need of the system
-        run: |
-          deps() { sudo env "PATH=$PATH" timeout --kill-after=10 600 npx playwright install-deps chromium webkit; }
-          deps || {
-            echo 'http://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
-            sudo dpkg --configure -a
-            deps
-          }
+          ../../scripts/install-browsers.sh
 
       - name: Build both modules (kernels-are-vector runs inside)
         run: npm run build
