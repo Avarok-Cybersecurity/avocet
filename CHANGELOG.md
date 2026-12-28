@@ -60,7 +60,7 @@ All notable changes to this project are documented here. The format follows
   from `veryfast` and faster: `--bframes 0` or `--tune zerolatency` returns each at once. At
   `medium` the bits at equal PSNR fall by 7.5 % on the mean of seven clips. `Params::adapt_b`;
   `--bframes` sets the most between two anchors.
-- `veryfast` and every slower preset take fewer instructions (`medium` about a quarter less, `slow`
+- `faster` and every slower preset take fewer instructions (`medium` about a quarter less, `slow`
   and `slower` 9 to 37 %): the levels of a block are chosen among the coefficients that may have one,
   SATD stops where a vector can no longer win, a macroblock is split into halves only where
   quarters nearly pay, and a further reference is refined only where its whole-sample match is

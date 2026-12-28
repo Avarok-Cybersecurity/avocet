@@ -113,14 +113,16 @@ const SEARCH_RANGE: u16 = 32;
 /// A row's search pattern, (refinement level, ring), partitions and early skip.
 type Search = (SearchPattern, (u8, SubpelRing), bool, bool);
 
-const fn motion(subpel_metric: Metric, (method, (subpel, subpel_ring), partitions, early_skip): Search) -> Motion {
+const fn motion(preset: Preset, (method, (subpel, subpel_ring), partitions, early_skip): Search) -> Motion {
     Motion {
         method,
         range: SEARCH_RANGE,
         subpel,
         subpel_ring,
-        subpel_metric,
+        subpel_metric: row_metric(preset),
         partitions,
+        // The fast rows keep their streams (stream-changes/README.md).
+        every_half: matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
         early_skip,
     }
 }
@@ -171,7 +173,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         adapt_b: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
         keyint: KEYINT_250,
         scenecut,
-        motion: motion(row_metric(preset), search),
+        motion: motion(preset, search),
         rc: if matches!(preset, Preset::Ultrafast) {
             RC_ULTRAFAST
         } else {

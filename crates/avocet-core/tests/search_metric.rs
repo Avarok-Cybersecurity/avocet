@@ -55,6 +55,7 @@ fn search(r: &RefPicture, src: &[u8; 256], subpel_metric: Metric, metric: Metric
             subpel_ring: SubpelRing::Square,
             subpel_metric,
             partitions: false,
+            every_half: false,
             early_skip: true,
         },
         limits: MvLimits {

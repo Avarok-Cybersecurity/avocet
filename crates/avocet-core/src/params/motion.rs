@@ -34,6 +34,8 @@ pub struct Motion {
     pub subpel_metric: Metric,
     /// Whether P16x8, P8x16 and P8x8 are tried besides P16x16.
     pub partitions: bool,
+    /// Whether P16x8 and P8x16 are tried even where P8x8 looks clearly worse than P16x16.
+    pub every_half: bool,
     /// Whether a macroblock whose P_Skip prediction leaves no coded residual stops there.
     pub early_skip: bool,
 }
