@@ -20,6 +20,10 @@ fn each_warns(opts: &[&str], value: &str) {
     }
 }
 
+fn has(out: &[u8], text: &str) -> bool {
+    out.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
 /// Every option (with its value) is refused with one error line naming it.
 fn each_rejected(cases: &[(&str, &str)]) {
     for (line, named) in cases {
@@ -51,10 +55,24 @@ fn bframes_code_b_pictures() {
     assert_eq!(o.dump.len(), 7 * frame);
     let chroma: Vec<i32> = o.dump.chunks(frame).map(|f| i32::from(f[frame - 1])).collect();
     assert!(chroma.iter().enumerate().all(|(n, &c)| (c - 100 - n as i32).abs() <= 1), "{chroma:?}");
-    let has = |out: &[u8], text: &str| out.windows(text.len()).any(|w| w == text.as_bytes());
     assert!(has(&o.out, " ipratio=1.40 bframes=2 pbratio=1.50 "), "the options SEI names them");
     let none = run_with(&line("-b 0"), y4m(32, 32, 7), true);
     assert!(!has(&none.out, "bframes") && !has(&none.out, "pbratio"), "and only then");
+}
+
+/// --rc-lookahead and --no-mbtree are supported: no warning, and the options SEI names the
+/// frames looked ahead.
+#[test]
+fn lookahead_options() {
+    let sei = |line: &str| {
+        let line = format!("--preset medium {line} --crf 23 -o o.264 in.y4m");
+        let o = run_with(&line, y4m(32, 32, 3), true);
+        assert!(o.tagged("[warning]").is_empty(), "{line}");
+        o.out
+    };
+    assert!(has(&sei(""), " lookahead=40 "));
+    assert!(has(&sei("--rc-lookahead 9"), " lookahead=9 "));
+    assert!(!has(&sei("--no-mbtree"), "lookahead="));
 }
 
 #[test]
@@ -77,9 +95,7 @@ fn ignored_b_options() {
 fn ignored_rc_options() {
     each_warns(
         &[
-            "--rc-lookahead",
             "--mbtree",
-            "--no-mbtree",
             "--qcomp",
             "--cplxblur",
             "--qblur",

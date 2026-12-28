@@ -109,6 +109,20 @@ impl RowHashes {
             0
         }
     }
+
+    /// Which macroblocks, in raster order, repeat `prev`'s samples `distance` rows further down.
+    pub fn copied_from(&self, prev: &RowHashes, distance: i32) -> Vec<bool> {
+        let (h, across) = (self.height, self.runs.len() / self.height);
+        let copied = |at: usize| {
+            let (column, y) = (at % across * h, at / across * COLUMN);
+            let from = y as i32 + distance;
+            (0..=(h - COLUMN) as i32).contains(&from)
+                && [0, RUN]
+                    .iter()
+                    .all(|r| self.runs[column + y + r] == prev.runs[column + from as usize + r])
+        };
+        (0..across * (h / COLUMN)).map(copied).collect()
+    }
 }
 
 /// The runs of one column by hash: open addressing, at most half full.

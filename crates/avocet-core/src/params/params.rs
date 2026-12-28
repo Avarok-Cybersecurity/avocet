@@ -151,6 +151,10 @@ pub struct Params {
     pub bframes: u8,
     /// Whether the content says how many, `bframes` at most (`encoder::minigop`).
     pub adapt_b: bool,
+    /// Frames the encoder looks ahead for what later pictures copy (`ratecontrol::propagation`):
+    /// each is held until as many after it are decided. 0: none are held for it. Needs `adapt_b`
+    /// and B pictures, without which no frame waits for another.
+    pub lookahead: u16,
     pub keyint: Keyint,
     pub min_keyint: MinKeyint,
     /// Scene-cut threshold; 0 turns detection off (an IDR exactly every keyint frames).
@@ -195,6 +199,7 @@ impl Params {
             refs: row.refs,
             bframes: row.bframes,
             adapt_b: row.adapt_b,
+            lookahead: row.lookahead,
             keyint: row.keyint,
             min_keyint: MinKeyint::Auto,
             scenecut: row.scenecut,
