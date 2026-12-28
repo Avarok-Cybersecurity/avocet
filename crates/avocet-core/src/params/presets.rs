@@ -145,7 +145,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
         // superfast only: the slower rows change streams with it, and have no quality run yet.
-        inter8x8: matches!(preset, Preset::Superfast),
+        inter8x8: !matches!(preset, Preset::Ultrafast | Preset::Veryfast),
         // ultrafast: Intra_16x16 only there, which pays for CABAC's time (hosted run 52155341463).
         intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
         cavlc_intra_nxn_inter: true,
