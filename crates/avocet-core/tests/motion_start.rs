@@ -57,6 +57,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
         refs: &refs,
         search: &refs,
         weights: PredWeights::NONE,
+        scroll: &[],
         motion: Motion {
             method: SearchPattern::Diamond,
             range: 16,

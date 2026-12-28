@@ -22,6 +22,7 @@ pub mod motion;
 pub mod neighbours;
 pub mod pmb;
 pub mod record;
+pub mod scroll;
 pub mod state;
 pub mod weights;
 pub mod window;

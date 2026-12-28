@@ -57,6 +57,8 @@ pub struct PresetRow {
     /// Explicit weighted prediction of P slices (weighted_pred_flag): fades and light
     /// changes predicted with a weight and an offset (as x264's weightp from superfast).
     pub weighted_pred: bool,
+    /// Whether the motion search tries the distance the picture scrolled by.
+    pub scroll: bool,
 }
 
 const ONE: NonZeroU16 = NonZeroU16::MIN;
@@ -173,6 +175,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
             RC
         },
         weighted_pred: true,
+        scroll: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
     }
 }
 

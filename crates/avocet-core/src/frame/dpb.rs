@@ -20,6 +20,9 @@ pub struct RefMeta {
     pub frame_num: u32,
     pub poc: i32,
     pub id: u32,
+    /// How far the picture has scrolled since the stream began, in luma samples (0 where the
+    /// stream does not search for scrolls).
+    pub scroll: i32,
 }
 
 impl RefEntry for RefMeta {

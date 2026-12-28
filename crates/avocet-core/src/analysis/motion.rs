@@ -22,6 +22,8 @@ pub struct InterParams<'a> {
     /// The slice's explicit weights (P slices; `PredWeights::NONE` elsewhere).
     pub weights: PredWeights,
     pub motion: Motion,
+    /// The scroll from the picture to each of `refs` (`scroll`), or empty: a candidate.
+    pub scroll: &'a [Mv],
     pub limits: MvLimits,
 }
 
@@ -93,6 +95,7 @@ impl MbSearch<'_> {
         let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right, self.nb.top_left];
         for mv in seeds
             .iter()
+            .chain(self.ip.scroll.get(ref_idx))
             .copied()
             .chain(nbs.into_iter().flatten().filter(|b| b.ref_idx >= 0).map(|b| b.mv))
         {

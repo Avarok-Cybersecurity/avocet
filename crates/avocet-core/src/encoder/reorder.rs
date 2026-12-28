@@ -8,6 +8,7 @@
 use super::core::{CoreEncoder, EncodedFrame, FrameKind};
 use super::schedule::{Schedule, Sequential};
 use super::task::FrameTask;
+use crate::analysis::scroll::RowHashes;
 use crate::frame::Picture;
 use crate::input::SourceFrame;
 use crate::ratecontrol::FrameCost;
@@ -33,6 +34,7 @@ struct Waiting {
     cost: FrameCost,
     display: u64,
     poc: i32,
+    scroll: i32,
 }
 
 /// The frames waiting for their anchor, and the output-order counters.
@@ -41,6 +43,10 @@ pub struct Reorder {
     waiting: Vec<Waiting>,
     pub(super) next_display: u64,
     idr_display: u64,
+    /// The rows of the last frame admitted, where the stream searches for scrolls, and how far
+    /// it had scrolled since the stream began.
+    rows: Option<RowHashes>,
+    scroll: i32,
     /// Picture storage handed back by `recycle`.
     spare: Vec<Picture>,
 }
@@ -51,6 +57,8 @@ impl Reorder {
             waiting: Vec::new(),
             next_display: 0,
             idr_display: 0,
+            rows: None,
+            scroll: 0,
             spare: Vec::new(),
         }
     }
@@ -91,10 +99,22 @@ impl CoreEncoder {
     pub fn admit(&mut self, src: Arc<SourceFrame>, cost: FrameCost, tasks: &mut Vec<FrameTask>) {
         let display = self.reorder.next_display;
         self.reorder.next_display += 1;
-        let kind = self.keyframes.decide(&cost);
+        let distance = self.scrolled(&src);
+        // A scrolled picture is the one before it, moved: no scene cut, whatever the lookahead
+        // (whose search does not reach that far) makes of it.
+        let seen = match distance {
+            0 => cost,
+            _ => FrameCost {
+                histogram_change: cost.histogram_change.map(|_| 0),
+                ..cost
+            },
+        };
+        let kind = self.keyframes.decide(&seen);
         self.keyframes.commit(kind);
+        self.reorder.scroll = self.reorder.scroll.saturating_add(distance);
+        let scroll = self.reorder.scroll;
         if self.ctx.params.bframes == 0 {
-            tasks.push(self.plan_task(src, display, 0, cost, kind));
+            tasks.push(self.plan_task(src, (display, 0), scroll, cost, kind));
             return;
         }
         if kind == FrameKind::Idr {
@@ -107,6 +127,7 @@ impl CoreEncoder {
             cost,
             display,
             poc,
+            scroll,
         };
         match kind {
             FrameKind::P if self.reorder.waiting.len() < usize::from(self.ctx.params.bframes) => {
@@ -130,11 +151,22 @@ impl CoreEncoder {
         }
     }
 
+    /// How far `src`, the next frame in output order, scrolled since the one before it.
+    fn scrolled(&mut self, src: &SourceFrame) -> i32 {
+        if !self.ctx.params.scroll {
+            return 0;
+        }
+        let rows = RowHashes::of(&src.picture().y);
+        let distance = self.reorder.rows.as_ref().map_or(0, |prev| rows.distance_from(prev));
+        self.reorder.rows = Some(rows);
+        distance
+    }
+
     /// Plans `frame` as `kind`, then the frames waiting before it as B pictures.
     fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
-        tasks.push(self.plan_task(frame.src, frame.display, frame.poc, frame.cost, kind));
+        tasks.push(self.plan_task(frame.src, (frame.display, frame.poc), frame.scroll, frame.cost, kind));
         for b in core::mem::take(&mut self.reorder.waiting) {
-            tasks.push(self.plan_task(b.src, b.display, b.poc, b.cost, FrameKind::B));
+            tasks.push(self.plan_task(b.src, (b.display, b.poc), b.scroll, b.cost, FrameKind::B));
         }
     }
 
