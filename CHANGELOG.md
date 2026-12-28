@@ -37,6 +37,11 @@ All notable changes to this project are documented here. The format follows
   `--tune`, `--aq-mode` and `--aq-strength` (a second psy tune is an error, code
   `unknown-tune` for an unknown name); omitted, the stream is unchanged.
 
+### Fixed
+
+- Streams that need level 6, 6.1 or 6.2 (for example 2160p60 at `slower`, whose eight references
+  exceed level 5.2) made the encoder panic; they encode now.
+
 ### Changed
 
 - `faster` and every slower preset (so the default, `medium`) code a B picture where the content
