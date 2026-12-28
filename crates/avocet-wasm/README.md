@@ -28,8 +28,10 @@ omitted they keep the preset's values: `tune` (`"psnr"`, `"film,fastdecode"`, ..
 `index.d.ts`. A setting the encoder cannot do yet fails with `code: "unsupported"` and
 names the missing piece.
 
-Today this is the `ultrafast` preset with I-frames only (`keyint: 1`) at a constant QP.
-P-frames, CABAC and rate control are coming.
+The `ultrafast` preset codes CABAC and its streams are Main profile; x264's ultrafast codes
+CAVLC. CABAC saves bits and costs the decoder more: FFmpeg's software decoder took about 1.6
+times the CPU time. `tune: "zerolatency"` gives CAVLC without B-frames, as Constrained
+Baseline.
 
 The stream is byte-identical to the native `avocet` command line for the same parameters.
 

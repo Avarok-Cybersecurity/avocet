@@ -61,8 +61,7 @@ fn table_total_and_monotone() {
         assert!(!fm.partitions || sm.partitions, "{:?} drops partitions", slow.preset);
         assert!(fm.early_skip || !sm.early_skip, "{:?} adds early skip", slow.preset);
     }
-    assert_eq!(PRESETS[0].entropy, Entropy::Cavlc, "ultrafast is the CAVLC row");
-    for row in &PRESETS[1..] {
+    for row in &PRESETS {
         assert_eq!(
             row.entropy,
             Entropy::Cabac {
@@ -72,10 +71,7 @@ fn table_total_and_monotone() {
             row.preset
         );
     }
-    assert!(
-        !PRESETS[0].transform8x8,
-        "ultrafast stays Constrained Baseline (x264: no 8x8dct)"
-    );
+    assert!(!PRESETS[0].transform8x8, "ultrafast stays Main (x264: no 8x8dct)");
     assert!(
         PRESETS[1..].iter().all(|r| r.transform8x8),
         "8x8 from superfast on (x264's 8x8dct row)"
@@ -153,6 +149,7 @@ fn table_total_and_monotone() {
 #[test]
 fn cabac_selects_main_profile() {
     let mut cavlc = params(176, 144, 26);
+    cavlc.entropy = Entropy::Cavlc;
     assert_eq!(
         Profile::for_params(&cavlc),
         Profile::Main,
@@ -161,7 +158,7 @@ fn cabac_selects_main_profile() {
     cavlc.bframes = 0;
     assert_eq!(Profile::for_params(&cavlc), Profile::ConstrainedBaseline);
     let mut cabac = cavlc.clone();
-    cabac.entropy = PRESETS[1].entropy;
+    cabac.entropy = PRESETS[0].entropy;
     assert!(cabac.validate().is_ok(), "CABAC is supported");
     let main = Profile::for_params(&cabac);
     assert_eq!((main, main.profile_idc()), (Profile::Main, 77));

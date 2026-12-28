@@ -57,7 +57,7 @@ fn no_bframes_where_x264_codes_none() {
 
 #[test]
 fn b_slices_need_main_and_a_second_frame_buffer() {
-    let p = with(|s| s.bframes = Some(2));
+    let p = with(|s| (s.bframes, s.cabac) = (Some(2), Some(false)));
     assert_eq!(
         Profile::for_params(&p),
         Profile::Main,
@@ -69,7 +69,7 @@ fn b_slices_need_main_and_a_second_frame_buffer() {
         "the anchor after the B pictures is held too"
     );
     assert_eq!(with(|s| (s.bframes, s.refs) = (Some(1), Some(4))).dpb_frames(), 4);
-    let none = with(|s| s.bframes = Some(0));
+    let none = with(|s| (s.bframes, s.cabac) = (Some(0), Some(false)));
     assert_eq!(none.dpb_frames(), 1, "without B pictures the DPB is the references");
     assert_eq!(Profile::for_params(&none), Profile::ConstrainedBaseline);
 }

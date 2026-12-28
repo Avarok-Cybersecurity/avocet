@@ -1,7 +1,12 @@
 //! Automatic profile (spec 04 §6, COMPAT Q16/Q17): the least capable profile covering the
 //! tools in use, with x264's profile_idc and constraint flags.
 
-use avocet_core::params::{Entropy, Fps, FrameSize, Params, Preset, Profile, RateControl};
+mod common;
+
+use avocet_core::params::{
+    Entropy, Fps, FrameSize, Params, Preset, Profile, ProfileCap, RateControl, Settings, presets,
+};
+use common::settings::{buildable, ok};
 
 fn params(entropy: Entropy) -> Params {
     let mut p = Params::from_preset(
@@ -21,7 +26,7 @@ fn auto_profile() {
     assert_eq!(cb, Profile::ConstrainedBaseline);
     assert_eq!(cb.profile_idc(), 66);
     assert_eq!(cb.constraint_flags(), [true, true, false, false, false, false]);
-    let main = Profile::for_params(&params(avocet_core::params::presets::CABAC));
+    let main = Profile::for_params(&params(presets::CABAC));
     assert_eq!(main, Profile::Main);
     assert_eq!(main.profile_idc(), 77);
     assert_eq!(main.constraint_flags(), [false, true, false, false, false, false]);
@@ -49,4 +54,25 @@ fn every_preset_row_follows_its_tools() {
         };
         assert_eq!(Profile::for_params(&p), want, "{preset:?}");
     }
+}
+
+/// ultrafast codes CABAC and is Main. Under zerolatency, for a Baseline profile or by hand it
+/// codes CAVLC, with the tools its CAVLC streams always had.
+#[test]
+fn ultrafast_entropy_coder_and_profile() {
+    let of = |f: &dyn Fn(&mut Settings)| {
+        let mut s = buildable(26);
+        s.keyint = None;
+        f(&mut s);
+        let p = ok(&s).params;
+        (p.entropy, p.intra_nxn_inter, Profile::for_params(&p))
+    };
+    assert_eq!(of(&|_| ()), (presets::CABAC, false, Profile::Main));
+    assert_eq!(of(&|s| s.cabac = Some(false)), (Entropy::Cavlc, true, Profile::Main));
+    let zero = |s: &mut Settings| s.tune.zerolatency = true;
+    assert_eq!(of(&zero), (Entropy::Cavlc, true, Profile::ConstrainedBaseline));
+    let capped = |s: &mut Settings| s.profile = Some(ProfileCap::Baseline);
+    assert_eq!(of(&capped), (Entropy::Cavlc, true, Profile::ConstrainedBaseline));
+    let chosen = |s: &mut Settings| (s.tune.zerolatency, s.cabac) = (true, Some(true));
+    assert_eq!(of(&chosen).0, presets::CABAC, "--cabac wins over the tune");
 }

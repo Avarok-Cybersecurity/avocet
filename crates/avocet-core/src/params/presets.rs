@@ -1,6 +1,6 @@
 //! The preset table: the only place a default parameter value comes from (decision D5).
-//! Names and order are x264's; the tools are avocet's own. Rows differ in the entropy coder
-//! and, as in x264, the 8x8 transform from superfast on; later work packages add their knobs
+//! Names and order are x264's; the tools are avocet's own (every row codes CABAC, where x264's
+//! ultrafast codes CAVLC). As in x264, rows differ in the 8x8 transform from superfast on; later work packages add their knobs
 //! as new columns of every row. WP2 adds the reference count, the IDR period and the motion
 //! search. The rate-control knobs (WP4) are x264's documented values (spec 03, spec 05 §1)
 //! in every row, except that avocet keeps AQ on in ultrafast (design 2.4, M5).
@@ -37,6 +37,11 @@ pub struct PresetRow {
     pub inter8x8: bool,
     /// Whether the intra macroblocks of P and B pictures try Intra_4x4 and Intra_8x8 too.
     pub intra_nxn_inter: bool,
+    /// The same where the caller has the row code CAVLC.
+    pub cavlc_intra_nxn_inter: bool,
+    /// Whether the row codes CAVLC under `--tune zerolatency`: without B pictures its stream
+    /// is then Constrained Baseline.
+    pub zerolatency_cavlc: bool,
     pub decision_metric: Metric,
     pub deblock: Deblock,
     pub slices: NonZeroU16,
@@ -123,12 +128,12 @@ const fn row_metric(preset: Preset) -> Metric {
 }
 
 /// Every row allows Intra_8x8; it takes effect where the row (or `--8x8dct`) turns the 8x8
-/// transform on. ultrafast keeps it off, so its streams stay Constrained Baseline.
-const fn row(preset: Preset, entropy: Entropy, refs: u8, search: Search) -> PresetRow {
+/// transform on. ultrafast keeps it off, so its streams stay Main.
+const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
     let scenecut = if matches!(preset, Preset::Ultrafast) { 0 } else { 40 };
     PresetRow {
         preset,
-        entropy,
+        entropy: CABAC,
         intra4x4: true,
         // ultrafast: lossless macroblocks try Intra_16x16 only, measured (16-wp9r3-record):
         // 1.1-1.8x faster lossless coding for 0.1-2.4 % more bits; x264 ultrafast has no I4x4.
@@ -137,7 +142,10 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, search: Search) -> Pres
         intra8x8: true,
         // superfast only: the slower rows change streams with it, and have no quality run yet.
         inter8x8: matches!(preset, Preset::Superfast),
-        intra_nxn_inter: true,
+        // ultrafast: Intra_16x16 only there, which pays for CABAC's time (hosted run 52155341463).
+        intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
+        cavlc_intra_nxn_inter: true,
+        zerolatency_cavlc: matches!(preset, Preset::Ultrafast),
         decision_metric: row_metric(preset),
         // ultrafast: off, measured (14-wp9-record, round 2); x264 ultrafast has none either.
         deblock: if matches!(preset, Preset::Ultrafast) {
@@ -168,7 +176,6 @@ const fn row(preset: Preset, entropy: Entropy, refs: u8, search: Search) -> Pres
     }
 }
 
-use Entropy::Cavlc;
 use SearchPattern::{Diamond, Hexagon};
 use SubpelRing::{Cross, Square};
 
@@ -176,16 +183,16 @@ use SubpelRing::{Cross, Square};
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
 /// codes without AQ or deblocking (`row`).
 pub const PRESETS: [PresetRow; 10] = [
-    row(Preset::Ultrafast, Cavlc, 1, (Diamond, (2, Cross), false, true)),
-    row(Preset::Superfast, CABAC, 1, (Diamond, (2, Square), false, true)),
-    row(Preset::Veryfast, CABAC, 1, (Hexagon, (2, Square), true, true)),
-    row(Preset::Faster, CABAC, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Fast, CABAC, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, CABAC, 3, (Hexagon, (3, Square), true, true)),
-    row(Preset::Slow, CABAC, 5, (Hexagon, (3, Square), true, true)),
-    row(Preset::Slower, CABAC, 8, (Hexagon, (3, Square), true, true)),
-    row(Preset::Veryslow, CABAC, 16, (Hexagon, (3, Square), true, true)),
-    row(Preset::Placebo, CABAC, 16, (Hexagon, (3, Square), true, false)),
+    row(Preset::Ultrafast, 1, (Diamond, (2, Cross), false, true)),
+    row(Preset::Superfast, 1, (Diamond, (2, Square), false, true)),
+    row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
+    row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
+    row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
+    row(Preset::Medium, 3, (Hexagon, (3, Square), true, true)),
+    row(Preset::Slow, 5, (Hexagon, (3, Square), true, true)),
+    row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
+    row(Preset::Veryslow, 16, (Hexagon, (3, Square), true, true)),
+    row(Preset::Placebo, 16, (Hexagon, (3, Square), true, false)),
 ];
 
 pub fn lookup(preset: Preset) -> &'static PresetRow {

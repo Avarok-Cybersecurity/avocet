@@ -8,11 +8,11 @@ use avocet_core::bitstream::{NalBuffer, NalUnitType};
 use avocet_core::encoder::{CoreEncoder, FrameKind};
 use avocet_core::input::{PlaneRef, SourceFrame};
 use avocet_core::params::{
-    ColourDescription, Fps, FrameSize, Level, LevelChoice, Params, Preset, RateControl, VideoSignal,
+    ColourDescription, Entropy, Fps, FrameSize, Level, LevelChoice, Params, Preset, RateControl, VideoSignal,
 };
 use common::BitReader;
 
-/// Without B pictures: frames coded one at a time, POC type 2 (the B pictures' SPS:
+/// Constrained Baseline, without B pictures: frames coded one at a time, POC type 2 (the B pictures' SPS:
 /// tests/bframes.rs).
 fn params() -> Params {
     let mut p = Params::from_preset(
@@ -21,7 +21,7 @@ fn params() -> Params {
         Fps { num: 30, den: 1 },
         RateControl::Cqp { qp: 30 },
     );
-    p.bframes = 0;
+    (p.bframes, p.entropy) = (0, Entropy::Cavlc);
     p
 }
 

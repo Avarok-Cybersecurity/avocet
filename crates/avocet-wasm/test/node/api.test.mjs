@@ -110,7 +110,7 @@ test("frameLength is the packed size of each layout", async () => {
 test("presetDefaults returns the preset table row", async () => {
   assert.deepEqual(await avocet.presetDefaults("ultrafast"), {
     preset: "ultrafast",
-    entropy: "cavlc",
+    entropy: "cabac",
     intra4x4: true,
     deblock: null,
     slices: 1,

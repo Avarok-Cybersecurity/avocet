@@ -174,8 +174,8 @@ fn slice_layout_matches() {
     );
 }
 
-/// Q17: the least capable profile covering the tools in use. ultrafast is Constrained
-/// Baseline; `--8x8dct` makes it High (no constraint flags, transform_8x8_mode_flag 1);
+/// Q17: the least capable profile covering the tools in use. ultrafast with
+/// CAVLC and no B pictures is Constrained Baseline; `--8x8dct` makes it High (no constraint flags, transform_8x8_mode_flag 1);
 /// QP 0 and CRF < 1 are High 4:4:4 Predictive with transform bypass (Q25, spec 04 §7).
 #[test]
 fn auto_profile() {
@@ -184,10 +184,9 @@ fn auto_profile() {
             .map(|i| first(t, &format!("constraint_set{i}_flag")))
             .collect::<Vec<_>>()
     };
+    let cavlc = settings(|s| s.cabac = Some(false));
     let base = trace_and_decode(&i420_stream(
-        settings(|_| {})
-            .build(Colorspace::I420, W as i32, H as i32)
-            .expect("builds"),
+        cavlc.build(Colorspace::I420, W as i32, H as i32).expect("builds"),
     ));
     assert_eq!(
         (first(&base, "profile_idc"), flags(&base)),
@@ -206,7 +205,8 @@ fn auto_profile() {
     assert_eq!(first(&t, "transform_8x8_mode_flag"), 1);
     assert_eq!(first(&t, "pic_scaling_matrix_present_flag"), 0);
     assert_eq!(first(&t, "second_chroma_qp_index_offset"), 0);
-    let capped = settings(|s| (s.dct8x8, s.profile) = (Some(true), Some(avocet_core::params::ProfileCap::Main)));
+    let main = Some(avocet_core::params::ProfileCap::Main);
+    let capped = settings(|s| (s.dct8x8, s.profile, s.cabac) = (Some(true), main, Some(false)));
     let t = trace_and_decode(&i420_stream(
         capped.build(Colorspace::I420, W as i32, H as i32).expect("builds"),
     ));

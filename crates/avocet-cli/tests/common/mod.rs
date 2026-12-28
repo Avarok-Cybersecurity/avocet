@@ -8,7 +8,7 @@ use avocet_cli::plan::{Action, CliPlan};
 use avocet_cli::run::{Clock, Io, run};
 use std::io::{self, Write};
 
-/// The configuration the core builds today: CAVLC (ultrafast), all IDR, constant QP.
+/// The configuration the core builds today: ultrafast, all IDR, constant QP.
 /// WP2/WP4 widen this; tests of their options assert today's documented refusal.
 pub const OK: &str = "--preset ultrafast --keyint 1 --qp 26";
 

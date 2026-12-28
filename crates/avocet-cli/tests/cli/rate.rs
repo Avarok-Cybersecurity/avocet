@@ -108,7 +108,7 @@ fn level_parse() {
         parse_error("--level 9.9 -o o x"),
         "avocet [error]: invalid argument: level = 9.9"
     );
-    let o = run_ok("--level 3.1");
+    let o = run_ok("--level 3.1 --no-cabac");
     assert_eq!(o.out[7], 31, "level_idc");
     assert!(
         o.lines()

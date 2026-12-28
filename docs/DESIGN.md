@@ -42,8 +42,9 @@ behavioural specification it is built from: [spec/](spec/README.md).
   once, generic over `EntropyWriter`, with CAVLC and CABAC as its two implementations.
 - **D5 One parameter source.** Every parameter value originates in the preset and tune
   tables (`params/presets.rs`, `params/tunes.rs`); `Params` has no `Default`. Presets keep
-  x264's names and order, with avocet's own tool choices (ultrafast keeps deblocking, I4x4,
-  quarter-pel and AQ and is still Constrained Baseline).
+  x264's names and order, with avocet's own tool choices (ultrafast codes CABAC,
+  one B picture and quarter-pel motion and is Main; x264's codes CAVLC and is Constrained
+  Baseline. With `--tune zerolatency` avocet's is Constrained Baseline too).
 - **D6 A pure core.** `avocet-core` is `no_std` + `alloc`, `forbid(unsafe_code)`, with no
   I/O, threads, clocks or logging. The `avocet` crate schedules its row and slice jobs
   (wavefront analysis, per-slice entropy coding, pipelined deblocking) and holds the only

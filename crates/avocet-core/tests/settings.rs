@@ -5,8 +5,8 @@
 mod common;
 
 use avocet_core::params::{
-    ConfigError, Crf, Deblock, DeblockSetting, Entropy, Fps, Keyint, KeyintSetting, LevelChoice, Preset, RateControl,
-    Settings, TuneSet, X264_DEFAULT_ANNEXB, X264_DEFAULT_FPS, X264_DEFAULT_PRESET,
+    ConfigError, Crf, Deblock, DeblockSetting, Fps, Keyint, KeyintSetting, LevelChoice, Preset, RateControl, Settings,
+    TuneSet, X264_DEFAULT_ANNEXB, X264_DEFAULT_FPS, X264_DEFAULT_PRESET,
 };
 use common::settings::{buildable, err, ok};
 use core::num::NonZeroU32;
@@ -41,7 +41,7 @@ fn x264_defaults_are_medium_crf23_25fps_annexb() {
 fn ultrafast_keyint1_cqp_resolves() {
     let r = ok(&buildable(26));
     assert_eq!(r.params.rate, RateControl::Cqp { qp: 26 });
-    assert_eq!(r.params.entropy, Entropy::Cavlc);
+    assert_eq!(r.params.entropy, avocet_core::params::presets::CABAC);
     assert_eq!(
         r.params.deblock,
         Deblock::Off,

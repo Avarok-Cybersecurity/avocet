@@ -9,14 +9,14 @@ use avocet_core::params::{Metric, PRESETS, Params, Partitions, Preset, Settings,
 use common::settings::{buildable, ok};
 
 #[test]
-fn only_ultrafast_measures_by_sad_and_every_row_has_inter_nxn() {
+fn only_ultrafast_measures_by_sad_and_has_no_inter_nxn() {
     for r in &PRESETS {
-        let metric = match r.preset {
-            Preset::Ultrafast => Metric::Sad,
-            _ => Metric::Satd,
+        let (metric, nxn) = match r.preset {
+            Preset::Ultrafast => (Metric::Sad, false),
+            _ => (Metric::Satd, true),
         };
         let knobs = (r.motion.subpel_metric, r.decision_metric, r.intra_nxn_inter);
-        assert_eq!(knobs, (metric, metric, true), "{:?}", r.preset);
+        assert_eq!(knobs, (metric, metric, nxn), "{:?}", r.preset);
     }
 }
 
@@ -38,7 +38,7 @@ fn parts(i4x4: bool) -> Partitions {
 
 #[test]
 fn partitions_decide_the_inter_picture_intra_search() {
-    assert!(with(&|_| {}).intra_nxn_inter, "ultrafast");
+    assert!(!with(&|_| {}).intra_nxn_inter, "ultrafast");
     assert!(with(&|s| s.partitions = Some(parts(true))).intra_nxn_inter);
     assert!(!with(&|s| s.partitions = Some(parts(false))).intra_nxn_inter);
 }
@@ -58,14 +58,14 @@ fn knobs(f: &dyn Fn(&mut Settings)) -> (SubpelRing, Metric, Metric, bool) {
 fn each_setting_overrides_its_own_knob_only() {
     use Metric::{Sad, Satd};
     use SubpelRing::{Cross, Square};
-    assert_eq!(knobs(&|_| {}), (Cross, Sad, Sad, true), "ultrafast's row");
-    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Sad, Sad, true));
-    assert_eq!(knobs(&|s| s.subpel_metric = Some(Satd)), (Cross, Satd, Sad, true));
-    assert_eq!(knobs(&|s| s.decision_metric = Some(Satd)), (Cross, Sad, Satd, true));
-    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(false)), (Cross, Sad, Sad, false));
+    assert_eq!(knobs(&|_| {}), (Cross, Sad, Sad, false), "ultrafast's row");
+    assert_eq!(knobs(&|s| s.subpel_ring = Some(Square)), (Square, Sad, Sad, false));
+    assert_eq!(knobs(&|s| s.subpel_metric = Some(Satd)), (Cross, Satd, Sad, false));
+    assert_eq!(knobs(&|s| s.decision_metric = Some(Satd)), (Cross, Sad, Satd, false));
+    assert_eq!(knobs(&|s| s.intra_nxn_inter = Some(true)), (Cross, Sad, Sad, true));
     assert_eq!(
         knobs(&|s| s.subme = Some(9)),
-        (Cross, Sad, Sad, true),
+        (Cross, Sad, Sad, false),
         "subme sets the level"
     );
     let both = with(&|s| {
