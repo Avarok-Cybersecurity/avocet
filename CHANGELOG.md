@@ -39,6 +39,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `faster` and every slower preset recognise a picture that scrolled vertically: the distance is
+  read off the rows that repeat exactly and becomes a candidate of the motion search, and a
+  scroll is no scene cut. Their streams change where pictures scroll. At `medium`, the
+  bits at equal PSNR fall by 73 % on `wikipedia_1080p30` and by 18 % on the generated screen
+  share; camera clips keep their streams. `Params::scroll`.
 - `ultrafast` codes CABAC instead of CAVLC and no longer tries Intra 4x4 in P and B pictures;
   its streams change. x264's ultrafast codes CAVLC. The profile stays Main, except where B
   pictures are turned off by hand (`--bframes 0`, keyint 1): those streams were Constrained

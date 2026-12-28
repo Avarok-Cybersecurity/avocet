@@ -157,6 +157,9 @@ pub struct Params {
     pub rc: RcKnobs,
     /// Explicit weighted prediction of P slices (weighted_pred_flag, a Main-profile tool).
     pub weighted_pred: bool,
+    /// Whether the motion search tries the distance the picture scrolled by
+    /// (`analysis::scroll`).
+    pub scroll: bool,
 }
 
 impl Params {
@@ -192,6 +195,7 @@ impl Params {
             motion: row.motion,
             rc: row.rc,
             weighted_pred: row.weighted_pred,
+            scroll: row.scroll,
         };
         if !p.admits_bframes() {
             p.bframes = 0;

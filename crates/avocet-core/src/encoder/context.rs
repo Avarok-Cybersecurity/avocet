@@ -130,11 +130,12 @@ impl Context {
         l1: &'a [&'a RefPicture],
         weighted: Option<&'a RefPicture>,
     ) -> PictureJob<'a> {
-        let inter = |refs: &'a [&'a RefPicture], weights: PredWeights| InterParams {
+        let inter = |refs: &'a [&'a RefPicture], scroll: &'a [crate::inter::Mv], weights: PredWeights| InterParams {
             refs,
             search: refs,
             weights,
             motion: self.params.motion,
+            scroll,
             limits: self.limits,
         };
         PictureJob {
@@ -142,8 +143,8 @@ impl Context {
             sps: &self.sps,
             pps: &self.pps,
             analysis: &self.analysis,
-            inter: inter(l0, task.weights),
-            inter1: inter(l1, PredWeights::NONE),
+            inter: inter(l0, &task.scroll0, task.weights),
+            inter1: inter(l1, &task.scroll1, PredWeights::NONE),
             weighted,
             col: l1.first().map_or(&[], |r| &r.col[..]),
             poc_lsb: self

@@ -1,0 +1,77 @@
+//! `analysis::scroll`: the distance a picture scrolled by, read off rows that repeat exactly.
+
+use avocet_core::analysis::scroll::RowHashes;
+use avocet_core::frame::Plane;
+use avocet_core::params::Preset;
+use avocet_core::params::presets::PRESETS;
+
+const W: usize = 64;
+const H: usize = 192;
+
+/// Row `y` of an endless page: noise, or one flat colour where `flat` says so.
+fn page(y: i32, x: usize, flat: fn(i32) -> bool) -> u8 {
+    let mut s = (y as u32).wrapping_mul(0x9e37_79b9) ^ (x as u32).wrapping_mul(0x85eb_ca6b);
+    s = (s ^ (s >> 15)).wrapping_mul(0x2c1b_3c6d);
+    if flat(y) { 200 } else { (s >> 24) as u8 }
+}
+
+fn picture(px: impl Fn(usize, usize) -> u8) -> RowHashes {
+    let mut p = Plane::new(W, H);
+    for y in 0..H {
+        for x in 0..W {
+            p.set(x, y, px(x, y));
+        }
+    }
+    RowHashes::of(&p)
+}
+
+fn scrolled(by: i32, flat: fn(i32) -> bool) -> RowHashes {
+    picture(|x, y| page(y as i32 + by, x, flat))
+}
+
+#[test]
+fn a_scrolled_page_gives_its_distance_in_either_direction() {
+    let never = |_| false;
+    let first = scrolled(1000, never);
+    for by in [-150, -49, -1, 1, 37, 64, 150] {
+        assert_eq!(scrolled(1000 + by, never).distance_from(&first), by, "scrolled by {by}");
+    }
+}
+
+#[test]
+fn flat_rows_do_not_vote() {
+    // Nine rows in ten are blank; the others still say how far the page went.
+    let blank = |y: i32| y % 10 != 0;
+    assert_eq!(scrolled(47, blank).distance_from(&scrolled(0, blank)), 47);
+}
+
+#[test]
+fn a_still_or_an_unrelated_picture_has_distance_0() {
+    let never = |_| false;
+    let first = scrolled(0, never);
+    assert_eq!(first.distance_from(&first), 0, "still");
+    assert_eq!(scrolled(5000, never).distance_from(&first), 0, "unrelated");
+}
+
+#[test]
+fn a_repeating_pattern_gives_no_distance() {
+    // Every row occurs many times, so none says where it came from.
+    let stripes = |by: usize| picture(move |x, y| if (y + by) % 8 < 4 { x as u8 } else { 255 - x as u8 });
+    assert_eq!(stripes(3).distance_from(&stripes(0)), 0);
+}
+
+#[test]
+fn a_few_rows_that_match_by_chance_are_no_scroll() {
+    let never = |_| false;
+    let first = scrolled(0, never);
+    let mostly_new = picture(|x, y| page(if y < 7 { y as i32 + 20 } else { y as i32 + 9000 }, x, never));
+    assert_eq!(mostly_new.distance_from(&first), 0);
+}
+
+#[test]
+fn the_rows_from_faster_on_search_for_scrolls() {
+    for r in PRESETS {
+        let fast = matches!(r.preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast);
+        assert_eq!(r.scroll, !fast, "{:?}", r.preset);
+    }
+}

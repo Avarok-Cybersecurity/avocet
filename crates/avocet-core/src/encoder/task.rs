@@ -9,6 +9,7 @@ use super::core::{CoreEncoder, FrameKind};
 use crate::analysis::weights::estimate;
 use crate::frame::RefMeta;
 use crate::input::SourceFrame;
+use crate::inter::Mv;
 use crate::inter::weight::PredWeights;
 use crate::params::Keyint;
 use crate::ratecontrol::{FrameCost, FrameType};
@@ -36,6 +37,10 @@ pub struct FrameTask {
     pub becomes: Option<RefMeta>,
     /// The explicit weights of RefPicList0[0] (P pictures of a weighted stream; else none).
     pub weights: PredWeights,
+    /// The vectors the picture scrolled by since each picture of `l0` and `l1`; empty where the
+    /// stream does not search for scrolls (`Params::scroll`).
+    pub scroll0: Vec<Mv>,
+    pub scroll1: Vec<Mv>,
     pub cost: FrameCost,
     pub src: Arc<SourceFrame>,
 }
@@ -64,6 +69,16 @@ impl FrameTask {
     }
 }
 
+/// The vector of a scroll by `distance` luma samples; the search clamps it to its window.
+fn scroll_vector(distance: i32) -> Mv {
+    Mv::new(
+        0,
+        distance
+            .saturating_mul(4)
+            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+    )
+}
+
 impl CoreEncoder {
     /// frame_num of the next picture: 0 for an IDR picture, else one more than the last
     /// reference picture's (B pictures are not references and do not advance it), modulo
@@ -81,8 +96,8 @@ impl CoreEncoder {
     pub(super) fn plan_task(
         &mut self,
         src: Arc<SourceFrame>,
-        display: u64,
-        poc: i32,
+        (display, poc): (u64, i32),
+        scroll: i32,
         cost: FrameCost,
         kind: FrameKind,
     ) -> FrameTask {
@@ -111,6 +126,14 @@ impl CoreEncoder {
             "a B picture has a later reference"
         );
         let weights = self.weights_of(kind, &src, &l0);
+        let vectors = |list: &[RefMeta]| -> Vec<Mv> {
+            let listed = if self.ctx.params.scroll { list } else { &[] };
+            listed
+                .iter()
+                .map(|r| scroll_vector(scroll.saturating_sub(r.scroll)))
+                .collect()
+        };
+        let (scroll0, scroll1) = (vectors(&l0), vectors(&l1));
         let mut task = FrameTask {
             seq: self.next_seq,
             display,
@@ -123,6 +146,8 @@ impl CoreEncoder {
             l1,
             becomes: None,
             weights,
+            scroll0,
+            scroll1,
             cost,
             src,
         };
@@ -140,6 +165,7 @@ impl CoreEncoder {
                     frame_num,
                     poc,
                     id: self.next_ref_id,
+                    scroll,
                 };
                 self.next_ref_id = self.next_ref_id.wrapping_add(1);
                 let _ = self.dpb.insert(meta);

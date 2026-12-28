@@ -46,6 +46,7 @@ fn search(r: &RefPicture, src: &[u8; 256], subpel_metric: Metric, metric: Metric
         refs: &refs,
         search: &refs,
         weights: PredWeights::NONE,
+        scroll: &[],
         motion: Motion {
             method: SearchPattern::Diamond,
             range: 16,
