@@ -146,10 +146,14 @@ pub const MAX_DOWN_REACH: i16 = 64;
 
 impl MvLimits {
     pub fn for_level(max_vmvr: u32) -> MvLimits {
-        let v = i16::try_from(4 * max_vmvr).expect("MaxVmvR fits i16 quarter samples");
+        // Level 6 and up: -32768, whose opposite does not fit.
+        let v = 4 * max_vmvr as i32;
         MvLimits {
             x: (-8192, 8191),
-            y: (-v, (v - 1).min(4 * MAX_DOWN_REACH - 1)),
+            y: (
+                i16::try_from(-v).expect("MaxVmvR fits i16 quarter samples"),
+                (v - 1).min(4 * i32::from(MAX_DOWN_REACH) - 1) as i16,
+            ),
         }
     }
 
