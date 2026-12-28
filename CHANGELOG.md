@@ -44,6 +44,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `faster` and every slower preset choose between the 4x4 and the 8x8 transform in inter
+  macroblocks too, as `superfast` does; their streams change. At `medium` the bits at equal PSNR
+  fall by 1.4 % on the mean of seven clips.
 - `faster` and every slower preset (so the default, `medium`) code a B picture where the content
   favours it: on half-resolution pictures the encoder estimates whether a frame costs less as
   a B picture. Scrolled pictures stay P. Their streams change, and frames come back late, as

@@ -238,7 +238,7 @@ jobs:
       - name: npm ci and the browsers
         run: |
           npm ci
-          npx playwright install --with-deps chromium webkit
+          ../../scripts/install-browsers.sh
 
       - name: Build both modules (kernels-are-vector runs inside)
         run: npm run build
