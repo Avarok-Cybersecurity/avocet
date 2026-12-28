@@ -1,7 +1,8 @@
 //! The levels `analysis::rd::trellis` chooses cost no more than any others it may choose, counted
 //! here from the binarization itself, and the meter counts what the arithmetic coder writes.
 
-use avocet_core::analysis::rd::trellis::{Costs, STEP, choose};
+use avocet_core::analysis::rd::rates::Rates;
+use avocet_core::analysis::rd::trellis::{Costs, STEP, choose, may_have_level};
 use avocet_core::bitstream::BitWriter;
 use avocet_core::entropy::cabac::binarize::{BinCtx, BinSink};
 use avocet_core::entropy::cabac::meter::BIT;
@@ -79,15 +80,18 @@ fn check<const N: usize>(cat: BlockCat, qp: u8, mags: [u32; N], others: impl Int
     let ctxs = (N < 64).then(|| BlockCtxs::of(cat));
     let (empty, coded) = ctxs.map_or((100, 300), |c| (meter.cost(c.coded, false), meter.cost(c.coded, true)));
     let c = Costs {
-        meter: &meter,
-        flags: |i| ctxs.map_or_else(|| flags8(i), |c| c.flags(i)),
-        abs: ctxs.map_or(COEFF_ABS_LEVEL_MINUS1_8X8, |c| c.abs),
+        rates: &Rates::of(
+            &meter,
+            |i| ctxs.map_or_else(|| flags8(i), |c| c.flags(i)),
+            ctxs.map_or(COEFF_ABS_LEVEL_MINUS1_8X8, |c| c.abs),
+        ),
         empty,
         coded,
         lambda: LAMBDA,
     };
+    let may = (0..N).fold(0, |may, k| may | u64::from(may_have_level(mags[k])) << k);
     let mut out = [0; N];
-    let chosen = choose(&c, &mags, 2063, &mut out);
+    let chosen = choose(&c, |k| mags[k], may, 2063, &mut out);
     let levels: [u16; N] = core::array::from_fn(|k| if chosen.map >> k & 1 != 0 { out[k] } else { 0 });
     let total = |l: &[u16; N]| cost(&meter, cat, empty, coded, &mags, l);
     let (best, none) = (total(&levels), total(&[0; N]));

@@ -3,28 +3,30 @@
 //! after it only through the entry of `LEVEL_CTX` they lead to, so eight states and "none so
 //! far" hold every history. Each level is tried at the nearest value and one below it, and
 //! at 0; contexts are taken as they stand when the block starts. Not normative.
+//!
+//! A path is counted as if zeros led from its first level to the block's start, and against the
+//! distortion of a block without levels: a position left at 0 then changes no path's cost, and
+//! only those that may have a level are visited.
 
-use crate::entropy::cabac::Meter;
-use crate::entropy::cabac::ctxinc::{LEVEL_CTX, LevelCtx};
-use crate::entropy::cabac::meter::BIT;
+use super::rates::Rates;
+use crate::entropy::cabac::ctxinc::LEVEL_CTX;
 
 /// One quantiser step in the unit of the magnitudes a block is given in.
 pub const STEP: u32 = 256;
-/// The state before the block's last level.
-const NONE: usize = LEVEL_CTX.len();
-const STATES: usize = NONE + 1;
-/// The values a level is tried at besides 0, and the UEG0 prefix's length (9.3.2.3).
+const STATES: usize = LEVEL_CTX.len();
+/// The entry of `LEVEL_CTX` after one level above 1.
+const FIRST_ABOVE_ONE: usize = 4;
+/// No path leads here; far enough from the end of the range to add to.
+const UNREACHED: i64 = i64::MAX / 2;
+/// The values a level is tried at besides 0.
 const TRIED: u32 = 2;
-const U_COFF: u32 = 14;
+/// The state before the block's last level: none leads to the first entry of `LEVEL_CTX`.
+const NONE: usize = 0;
 
-/// The contexts and fixed costs of one block.
+/// What the choice for one block depends on besides its magnitudes.
 #[derive(Debug)]
-pub struct Costs<'a, F> {
-    pub meter: &'a Meter,
-    /// The contexts of significant_coeff_flag and last_significant_coeff_flag by position.
-    pub flags: F,
-    /// Where coeff_abs_level_minus1's contexts start.
-    pub abs: u16,
+pub struct Costs<'a, const N: usize> {
+    pub rates: &'a Rates<N>,
     /// The bits that say the block has no level, and that it has some.
     pub empty: u32,
     pub coded: u32,
@@ -40,119 +42,96 @@ pub struct Chosen {
     pub gain: u64,
 }
 
-/// Chooses the levels of the magnitudes `mags` (coding order, in 1 / `STEP`) into `out`,
-/// which only the positions of the map returned are read from. `max_level` bounds them.
-pub fn choose<const N: usize, F: Fn(usize) -> (u16, u16)>(
-    c: &Costs<'_, F>,
-    mags: &[u32; N],
+/// Whether the level nearest to the magnitude `m` is not 0.
+#[inline(always)]
+pub fn may_have_level(m: u32) -> bool {
+    m >= STEP / 2
+}
+
+/// Chooses the levels of the magnitudes `mag` gives by position (coding order, in 1 / `STEP`)
+/// into `out`, which only the positions of the map returned are read from. `may` holds the
+/// positions whose magnitude `may_have_level`; `max_level` bounds the levels.
+#[inline]
+pub fn choose<const N: usize>(
+    c: &Costs<'_, N>,
+    mag: impl Fn(usize) -> u32,
+    may: u64,
     max_level: u32,
     out: &mut [u16; N],
 ) -> Chosen {
-    let nearest = |m: u32| ((m + STEP / 2) / STEP).min(max_level);
-    let Some(top) = mags.iter().rposition(|&m| nearest(m) > 0) else {
+    if may == 0 {
         return Chosen::default();
-    };
-    let rate = |bits: u32| u64::from(c.lambda) * u64::from(bits);
-    let distortion = |m: u32, level: u32| {
-        let d = u64::from(m.abs_diff(level * STEP));
-        16 * d * d
-    };
-    // What a level after `s` costs beyond its flags, at magnitude 1 and above it.
-    let bits: [LevelBits; NONE] = core::array::from_fn(|s| LevelBits::of(c, LEVEL_CTX[s]));
-    // The way into each state: the state before it, and `TRIED` high bits telling the level
-    // from the nearest one. A row of zeros is "from the same state, with level 0".
-    let mut steps = [[0u8; NONE]; N];
-    let mut cost = [u64::MAX; STATES];
-    cost[NONE] = 0;
-    for i in (0..=top).rev() {
-        let m = mags[i];
-        // The block's last position has neither flag: a level there is inferred.
-        let flags = (i < N - 1).then(|| (c.flags)(i));
-        let set = |bin: bool| flags.map_or(0, |(sig, _)| c.meter.cost(sig, bin));
-        let ends = |bin: bool| flags.map_or(0, |(_, last)| c.meter.cost(last, bin));
-        let was = cost;
-        let zero = distortion(m, 0);
-        let unset = zero + rate(set(false));
-        for at in cost[..NONE].iter_mut().filter(|at| **at != u64::MAX) {
-            *at += unset;
-        }
-        cost[NONE] += zero;
+    }
+    let nearest = |m: u32| ((m + STEP / 2) / STEP).min(max_level);
+    let lambda = i64::from(c.lambda);
+    let rate = |bits: u32| lambda * i64::from(bits);
+    let r = c.rates;
+    // The way into each state, by position visited: the state before it, and `TRIED` high bits
+    // telling the level from the nearest one. Zeros say "from the same state, with level 0".
+    let mut steps = [[0u8; STATES]; N];
+    let mut cost = [UNREACHED; STATES];
+    let (mut left, mut visited) = (may, 0);
+    let (mut ones, mut above) = (1, FIRST_ABOVE_ONE);
+    while left != 0 {
+        let i = left.ilog2() as usize % N;
+        left &= !(1 << i);
+        let m = mag(i);
         let high = nearest(m);
-        if high == 0 {
-            continue;
-        }
-        let (goes_on, stops) = (rate(set(true) + ends(false)), rate(set(true) + ends(true)));
+        let mut was = cost;
+        // The first level coded pays for all zeros before it, a later one for no zero here.
+        let (starts, goes_on) = (rate(r.stops[i]), lambda * i64::from(r.goes_on[i]));
+        was.iter_mut().for_each(|w| *w += goes_on);
+        was[NONE] = starts;
+        let steps = &mut steps[visited];
+        visited += 1;
         for less in 0..TRIED.min(high) {
             let level = high - less;
-            let d = distortion(m, level);
-            for (s, &before) in was.iter().enumerate().filter(|(_, b)| **b != u64::MAX) {
-                let (s_bits, flags) = if s == NONE { (0, stops) } else { (s, goes_on) };
-                let total = before + d + flags + rate(bits[s_bits].of_level(level));
-                let at = LEVEL_CTX[s_bits];
-                let to = usize::from(if level == 1 { at.after_one } else { at.after_more });
-                if total < cost[to] {
-                    cost[to] = total;
-                    steps[i][to] = (less as u8 + 1) << 4 | s as u8;
+            let l = i64::from(level * STEP);
+            // m^2 - (m - l)^2, what the level takes from the distortion.
+            let gained = 16 * l * (2 * i64::from(m) - l);
+            // The states before the first level above 1 and those after it, as far as reached.
+            for states in [0..ones, FIRST_ABOVE_ONE..above] {
+                for s in states {
+                    let total = was[s] - gained + rate(r.levels[s].of(level));
+                    let at = LEVEL_CTX[s];
+                    let to = usize::from(if level == 1 { at.after_one } else { at.after_more }) % STATES;
+                    let better = total < cost[to];
+                    cost[to] = if better { total } else { cost[to] };
+                    steps[to] = if better {
+                        (less as u8 + 1) << 4 | s as u8
+                    } else {
+                        steps[to]
+                    };
                 }
             }
         }
+        ones = (ones + 1).min(FIRST_ABOVE_ONE);
+        if high > 1 {
+            above = (above + 1).min(STATES);
+        }
     }
-    let (mut at, least) = (0..NONE)
+    let (mut at, least) = (1..STATES)
         .map(|s| (s, cost[s]))
         .min_by_key(|s| s.1)
-        .expect("eight states");
-    let none = cost[NONE] + rate(c.empty);
-    if least == u64::MAX || none <= least + rate(c.coded) {
+        .expect("seven states");
+    let gain = rate(c.empty) - least - rate(c.coded);
+    if gain <= 0 {
         return Chosen::default();
     }
-    let mut map = 0;
-    for i in 0..=top {
-        // Past the last level nothing is left to follow.
-        let step = if at == NONE { 0 } else { steps[i][at] };
+    let (mut left, mut map) = (may, 0);
+    // Before the first level visited nothing is left to follow.
+    for step in steps[..visited].iter().rev() {
+        let i = left.trailing_zeros() as usize % N;
+        left &= left - 1;
+        let step = step[at];
         if step != 0 {
-            out[i] = (nearest(mags[i]) - u32::from(step >> 4) + 1) as u16;
+            out[i] = (nearest(mag(i)) - u32::from(step >> 4) + 1) as u16;
             map |= 1 << i;
-            at = usize::from(step & 15);
+            at = usize::from(step) % STATES;
+            if at == NONE {
+                break;
+            }
         }
     }
-    Chosen {
-        map,
-        gain: none - least - rate(c.coded),
-    }
-}
-
-/// The bits of coeff_abs_level_minus1 and coeff_sign_flag after one history.
-#[derive(Clone, Copy)]
-struct LevelBits {
-    one: u32,
-    /// Of magnitude 2, each one more up to `U_COFF`, and the prefix's end.
-    more: u32,
-    step: u32,
-    end: u32,
-}
-
-impl LevelBits {
-    fn of<F>(c: &Costs<'_, F>, at: LevelCtx) -> LevelBits {
-        let (first, rest) = (c.abs + u16::from(at.first), c.abs + u16::from(at.rest));
-        LevelBits {
-            one: c.meter.cost(first, false) + BIT,
-            more: c.meter.cost(first, true) + BIT,
-            step: c.meter.cost(rest, true),
-            end: c.meter.cost(rest, false),
-        }
-    }
-
-    fn of_level(&self, level: u32) -> u32 {
-        let minus1 = level - 1;
-        if minus1 == 0 {
-            return self.one;
-        }
-        let tail = if minus1 < U_COFF {
-            self.end
-        } else {
-            // Exp-Golomb of order 0 (Equation 9-6).
-            BIT * (2 * (minus1 - U_COFF + 1).ilog2() + 1)
-        };
-        self.more + (minus1.min(U_COFF) - 1) * self.step + tail
-    }
+    Chosen { map, gain: gain as u64 }
 }
