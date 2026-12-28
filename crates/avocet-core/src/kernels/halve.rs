@@ -2,6 +2,11 @@
 //! (`ratecontrol::lowres`): the portable form of the `halve` slot, and the reference its SIMD
 //! versions are tested against.
 
+use super::Kernels;
+use alloc::vec;
+use alloc::vec::Vec;
+use avocet_simd::HALVE_MIN_WIDTH;
+
 /// `avocet_simd::HalveFn`: output (x, y) is `(a + b + c + d + 2) >> 2` of the samples at
 /// columns 2x and 2x + 1 of rows 2y and 2y + 1. Rows are independent, so one call of `h`
 /// rows gives what `h` calls of one row give.
@@ -44,4 +49,16 @@ pub fn row_from(out: &mut [u8], r0: &[u8], r1: &[u8], from: usize) {
         let s = u16::from(a[0]) + u16::from(a[1]) + u16::from(b[0]) + u16::from(b[1]);
         *o = ((s + 2) >> 2) as u8;
     }
+}
+
+/// `w`x`h` samples, each the rounded average of a 2x2 block of `px` (the `halve` kernel, whose
+/// native forms take rows of `HALVE_MIN_WIDTH` outputs or more).
+pub fn half_size(px: &[u8], stride: usize, (w, h): (usize, usize), k: &Kernels) -> Vec<u8> {
+    let mut out = vec![0u8; w * h];
+    if w >= HALVE_MIN_WIDTH {
+        k.halve(&mut out, w, px, stride, w, h);
+    } else {
+        halve(&mut out, w, px, stride, w, h);
+    }
+    out
 }

@@ -192,6 +192,7 @@ pub fn analyse_p_mb(
     }
     let search = MbSearch {
         src: &src.y,
+        addr: ctx.addr,
         x0,
         y0,
         nb: mnb,

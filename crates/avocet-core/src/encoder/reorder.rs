@@ -12,6 +12,7 @@ use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
 use crate::frame::Picture;
 use crate::input::SourceFrame;
+use crate::inter::Mv;
 use crate::ratecontrol::FrameCost;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -36,6 +37,8 @@ pub(super) struct Waiting {
     display: u64,
     poc: i32,
     scroll: i32,
+    /// The lookahead's vectors from the anchors before and after it.
+    pub(super) near: [Vec<Mv>; 2],
 }
 
 /// The frames waiting for their anchor, and the output-order counters.
@@ -118,7 +121,7 @@ impl CoreEncoder {
         self.reorder.scroll = self.reorder.scroll.saturating_add(distance);
         let scroll = self.reorder.scroll;
         if self.ctx.params.bframes == 0 {
-            tasks.push(self.plan_task(src, (display, 0), scroll, cost, kind));
+            tasks.push(self.plan_task(src, (display, 0), scroll, cost, kind, [Vec::new(), Vec::new()]));
             return;
         }
         if matches!(kind, FrameKind::Idr | FrameKind::I) {
@@ -138,6 +141,7 @@ impl CoreEncoder {
             display,
             poc,
             scroll,
+            near: [Vec::new(), Vec::new()],
         };
         match kind {
             FrameKind::P => {
@@ -164,9 +168,16 @@ impl CoreEncoder {
 
     /// Plans `frame` as `kind`, then the frames waiting before it as B pictures.
     pub(super) fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
-        tasks.push(self.plan_task(frame.src, (frame.display, frame.poc), frame.scroll, frame.cost, kind));
+        tasks.push(self.plan_task(
+            frame.src,
+            (frame.display, frame.poc),
+            frame.scroll,
+            frame.cost,
+            kind,
+            frame.near,
+        ));
         for b in core::mem::take(&mut self.reorder.waiting) {
-            tasks.push(self.plan_task(b.src, (b.display, b.poc), b.scroll, b.cost, FrameKind::B));
+            tasks.push(self.plan_task(b.src, (b.display, b.poc), b.scroll, b.cost, FrameKind::B, b.near));
         }
     }
 
