@@ -58,6 +58,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
         search: &refs,
         weights: PredWeights::NONE,
         scroll: &[],
+        near: &[],
         motion: Motion {
             method: SearchPattern::Diamond,
             range: 16,
@@ -74,6 +75,7 @@ fn chosen(shift: usize, left: Mv) -> Mv {
     };
     let k = Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
     let s = MbSearch {
+        addr: 0,
         src: &src,
         x0: x0 as isize,
         y0: y0 as isize,

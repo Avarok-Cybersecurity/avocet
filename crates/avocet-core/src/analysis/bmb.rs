@@ -76,6 +76,7 @@ pub fn analyse_b_mb(
     let search = |list: usize, ip: &InterParams| {
         let s = MbSearch {
             src: &src.y,
+            addr: ctx.addr,
             x0,
             y0,
             nb: mnb[list],

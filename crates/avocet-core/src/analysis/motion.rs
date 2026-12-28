@@ -24,6 +24,8 @@ pub struct InterParams<'a> {
     pub motion: Motion,
     /// The scroll from the picture to each of `refs` (`scroll`), or empty: a candidate.
     pub scroll: &'a [Mv],
+    /// The lookahead's vector of each macroblock from `refs[0]`, or empty: a candidate.
+    pub near: &'a [Mv],
     pub limits: MvLimits,
 }
 
@@ -49,6 +51,8 @@ pub struct MbSearch<'a> {
     pub src: &'a [u8; 256],
     pub x0: isize,
     pub y0: isize,
+    /// The macroblock's address.
+    pub addr: usize,
     pub nb: &'a MotionNb,
     pub ip: &'a InterParams<'a>,
     pub lambda: u32,
@@ -90,12 +94,13 @@ impl MbSearch<'_> {
             window: bounds,
             k: self.k,
         };
-        let mut cands = [Mv::ZERO; 8];
+        let mut cands = [Mv::ZERO; 9];
         let mut n = 0;
         let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right, self.nb.top_left];
         for mv in seeds
             .iter()
             .chain(self.ip.scroll.get(ref_idx))
+            .chain(self.ip.near.get(self.addr).filter(|_| ref_idx == 0))
             .copied()
             .chain(nbs.into_iter().flatten().filter(|b| b.ref_idx >= 0).map(|b| b.mv))
         {

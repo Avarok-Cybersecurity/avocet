@@ -9,14 +9,20 @@ use super::core::{CoreEncoder, FrameKind};
 use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
 use crate::input::SourceFrame;
+use crate::inter::Mv;
 use crate::kernels::Kernels;
 use crate::ratecontrol::LowRes;
 use crate::ratecontrol::pairs::{Field, Look};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-/// What a B picture's cost counts, in percent of a P picture's: it is coded at a higher QP.
-const B_COST_PERCENT: u64 = 90;
+/// What a B picture's cost `between` its anchors counts, in hundredths of a P picture's: less,
+/// as it is coded at a higher QP, but more where prediction leaves most of the `intra` cost.
+/// Motion that torn needs the smaller partitions, which only P macroblocks have here.
+fn b_cost(between: u64, intra: u64) -> u64 {
+    let percent = if 100 * between > 55 * intra { 110 } else { 90 };
+    percent * between
+}
 
 /// The frames in sight in output order: the last anchor, then those not yet divided. A frame's
 /// number counts from the stream's first anchor.
@@ -80,6 +86,13 @@ impl Sight {
         best.last().expect("the anchor's entry").1
     }
 
+    /// The vector of each macroblock of frame `n` in sight from frame `from`, where it was
+    /// predicted from it.
+    pub(super) fn vectors(&self, n: usize, from: usize) -> Vec<Mv> {
+        let field = self.fields.get(&(self.first + n, self.first + from));
+        field.map_or(Vec::new(), |f| f.full_resolution().collect())
+    }
+
     /// The cost of a P picture `last` predicted from `from`, with B pictures between them.
     fn cost(&mut self, from: usize, last: usize, k: &Kernels) -> u64 {
         for b in from + 1..=last {
@@ -91,9 +104,10 @@ impl Sight {
         let field = |b: usize, r: usize| &self.fields[&(self.first + b, self.first + r)];
         let between = |b: usize| {
             let sides = [from, last].map(|r| (&self.frames[r].look, field(b, r)));
-            self.frames[b].look.between(sides, k)
+            let look = &self.frames[b].look;
+            b_cost(look.between(sides, k), look.intra_total())
         };
-        100 * field(last, from).cost + B_COST_PERCENT * (from + 1..last).map(between).sum::<u64>()
+        100 * field(last, from).cost + (from + 1..last).map(between).sum::<u64>()
     }
 
     /// Computes the prediction of `frame` from `from` unless it is known.
@@ -112,6 +126,9 @@ impl CoreEncoder {
         let n = if self.ctx.params.adapt_b {
             let bframes = usize::from(self.ctx.params.bframes);
             let n = self.reorder.sight.next_length(bframes, self.ctx.kernels());
+            for (i, w) in self.reorder.waiting[..n].iter_mut().enumerate() {
+                w.near = [0, n].map(|from| self.reorder.sight.vectors(i + 1, from));
+            }
             self.reorder.sight.anchor_at(n);
             n
         } else {

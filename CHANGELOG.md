@@ -44,6 +44,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `faster` and every slower preset find fast motion: the look-ahead that chooses B pictures
+  searches from pictures halved up to three times, as far as 128 samples a frame, and its
+  vectors are candidates of the motion search. B pictures are rarer where prediction leaves
+  most of the picture. Their streams change.
 - `faster` and every slower preset choose between the 4x4 and the 8x8 transform in inter
   macroblocks too, as `superfast` does; their streams change. At `medium` the bits at equal PSNR
   fall by 1.4 % on the mean of seven clips.

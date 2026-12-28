@@ -3,19 +3,28 @@
 //! B pictures go between two anchors (`encoder::minigop`). Costs are sums over the blocks of
 //! 8x8 SATD, at most the block's intra cost. Nothing here is normative.
 
-use super::lowres::{B, LowRes, RANGE, search};
+use super::lowres::{B, LowRes, search};
+use crate::inter::Mv;
 use crate::kernels::Kernels;
 use alloc::vec::Vec;
 
 type Vector = (i32, i32);
 
+/// How far a frame's search goes per frame of distance, in half-resolution samples.
+const REACH: i32 = 64;
+
 /// The rate of a vector other than the left neighbour's, in SATD units.
 const VECTOR_COST: u32 = 4;
+
+/// How many halvings below the half-resolution picture the search starts.
+const COARSE: usize = 3;
 
 /// A frame's half-resolution picture and its blocks' intra costs.
 #[derive(Clone, Debug)]
 pub struct Look {
     low: LowRes,
+    /// `low` halved again and again, the smallest last: fast motion is found there first.
+    coarse: Vec<LowRes>,
     intra: Vec<u32>,
 }
 
@@ -39,30 +48,46 @@ impl LowRes {
     }
 }
 
+impl Field {
+    /// The vectors in quarter samples of the full-resolution picture.
+    pub fn full_resolution(&self) -> impl Iterator<Item = Mv> + use<'_> {
+        self.vectors
+            .iter()
+            .map(|&(x, y)| Mv::new((8 * x) as i16, (8 * y) as i16))
+    }
+}
+
 impl Look {
     pub fn new(low: LowRes, k: &Kernels) -> Look {
         let intra = low.positions().map(|(x, y)| low.intra_cost(x, y, &low.block(x, y), k));
         Look {
             intra: intra.collect(),
+            coarse: core::iter::successors(low.halved(k), |l| l.halved(k))
+                .take(COARSE)
+                .collect(),
             low,
         }
     }
 
-    /// Predicts the frame from `from`, `distance` frames away in either direction. Each block's
-    /// search starts from its neighbours' vectors, within `RANGE` samples per frame.
+    /// The cost of the frame without prediction from others.
+    pub fn intra_total(&self) -> u64 {
+        self.intra.iter().copied().map(u64::from).sum()
+    }
+
+    /// Predicts the frame from `from`, `distance` frames away in either direction: the vectors
+    /// of each halved picture, from the smallest up, start the search in the next.
     pub fn predict_from(&self, from: &Look, distance: usize, k: &Kernels) -> Field {
-        let across = self.low.blocks().0;
-        let mut vectors: Vec<Vector> = Vec::with_capacity(self.intra.len());
-        let mut cost = 0;
-        for (at, (x, y)) in self.low.positions().enumerate() {
-            let left = if x > 0 { vectors[at - 1] } else { (0, 0) };
-            let top = if y > 0 { vectors[at - across] } else { (0, 0) };
-            let (range, src) = (RANGE * distance as i32, self.low.block(x, y));
-            let (satd, v) = search(&from.low, (x, y), &src, &[(0, 0), left, top], range, k);
-            let rate = if v == left { 0 } else { VECTOR_COST };
-            cost += u64::from((satd + rate).min(self.intra[at]));
-            vectors.push(v);
+        let range = REACH * distance as i32;
+        let mut parents: Option<(usize, Vec<Vector>)> = None;
+        for (level, (cur, prev)) in self.coarse.iter().zip(&from.coarse).enumerate().rev() {
+            let found = field(cur, prev, parents.as_ref(), range >> (level + 1), k, |_, _, _| {});
+            parents = Some((cur.blocks().0, found));
         }
+        let mut cost = 0;
+        let vectors = field(&self.low, &from.low, parents.as_ref(), range, k, |at, satd, v_left| {
+            let rate = if v_left { 0 } else { VECTOR_COST };
+            cost += u64::from((satd + rate).min(self.intra[at]));
+        });
         Field { vectors, cost }
     }
 
@@ -80,4 +105,33 @@ impl Look {
         };
         self.low.positions().enumerate().map(block).map(u64::from).sum()
     }
+}
+
+/// The vector of each block of `cur` from `prev`, its search started from its neighbours' and
+/// from its parent's, the block over it in the picture half the size (`parents`: blocks across, and
+/// their vectors). `each` learns a block's index, its SATD and whether its vector is the left one's.
+fn field(
+    cur: &LowRes,
+    prev: &LowRes,
+    parents: Option<&(usize, Vec<Vector>)>,
+    range: i32,
+    k: &Kernels,
+    mut each: impl FnMut(usize, u32, bool),
+) -> Vec<Vector> {
+    let across = cur.blocks().0;
+    let mut vectors: Vec<Vector> = Vec::with_capacity(across * cur.blocks().1);
+    for (at, (x, y)) in cur.positions().enumerate() {
+        let left = if x > 0 { vectors[at - 1] } else { (0, 0) };
+        let top = if y > 0 { vectors[at - across] } else { (0, 0) };
+        let parent = parents.map_or((0, 0), |(wide, v)| {
+            let tall = v.len() / wide;
+            let (px, py) = ((x / B / 2).min(wide - 1), (y / B / 2).min(tall - 1));
+            let (dx, dy) = v[wide * py + px];
+            (2 * dx, 2 * dy)
+        });
+        let (satd, v) = search(prev, (x, y), &cur.block(x, y), &[(0, 0), left, top, parent], range, k);
+        each(at, satd, v == left);
+        vectors.push(v);
+    }
+    vectors
 }

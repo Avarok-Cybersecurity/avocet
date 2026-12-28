@@ -41,6 +41,8 @@ pub struct FrameTask {
     /// stream does not search for scrolls (`Params::scroll`).
     pub scroll0: Vec<Mv>,
     pub scroll1: Vec<Mv>,
+    /// The lookahead's vectors of each macroblock from `l0[0]` and `l1[0]`, or empty.
+    pub near: [Vec<Mv>; 2],
     pub cost: FrameCost,
     pub src: Arc<SourceFrame>,
 }
@@ -100,6 +102,7 @@ impl CoreEncoder {
         scroll: i32,
         cost: FrameCost,
         kind: FrameKind,
+        near: [Vec<Mv>; 2],
     ) -> FrameTask {
         let frame_num = self.frame_num_of(kind);
         let (l0, l1): (Vec<RefMeta>, Vec<RefMeta>) = match kind {
@@ -148,6 +151,7 @@ impl CoreEncoder {
             weights,
             scroll0,
             scroll1,
+            near,
             cost,
             src,
         };

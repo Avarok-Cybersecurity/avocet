@@ -47,6 +47,7 @@ fn search(r: &RefPicture, src: &[u8; 256], subpel_metric: Metric, metric: Metric
         search: &refs,
         weights: PredWeights::NONE,
         scroll: &[],
+        near: &[],
         motion: Motion {
             method: SearchPattern::Diamond,
             range: 16,
@@ -62,6 +63,7 @@ fn search(r: &RefPicture, src: &[u8; 256], subpel_metric: Metric, metric: Metric
         },
     };
     let s = MbSearch {
+        addr: 0,
         src,
         x0: 32,
         y0: 32,
