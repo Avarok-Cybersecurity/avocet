@@ -16,7 +16,7 @@ mod neon;
 mod neon_filter;
 #[cfg(target_arch = "aarch64")]
 pub use {
-    neon::{V16, dot4, rot},
+    neon::{V16, dot4, rot, rot_near},
     neon_filter::{Taps, filter_h, filter_v, filter_v16},
 };
 #[cfg(target_arch = "x86_64")]
@@ -27,7 +27,7 @@ mod x86;
 mod x86_filter;
 #[cfg(target_arch = "x86_64")]
 pub use {
-    x86::{V16, dot4, rot},
+    x86::{V16, dot4, rot, rot_near},
     x86_filter::{Taps, filter_h, filter_v, filter_v16},
 };
 

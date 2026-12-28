@@ -48,13 +48,16 @@ impl Filters {
                 filter_v(r, &self.0[s.y])
             }),
             _ => {
-                let mut r: [V16; 6] = core::array::from_fn(|t| across(s.at + t * stride - 2 * stride));
-                core::array::from_fn(|y| {
-                    if y > 0 {
-                        r.rotate_left(1);
-                        r[5] = across(s.at + (y + 3) * stride);
+                // Rows -2..H + 3; the five more than H are why 16 is the most.
+                let r: [V16; 21] = core::array::from_fn(|t| {
+                    if t < H + 5 {
+                        across(s.at + t * stride - 2 * stride)
+                    } else {
+                        V16::splat(0)
                     }
-                    filter_v16(r, &self.0[s.y])
+                });
+                core::array::from_fn(|y| {
+                    filter_v16([r[y], r[y + 1], r[y + 2], r[y + 3], r[y + 4], r[y + 5]], &self.0[s.y])
                 })
             }
         }

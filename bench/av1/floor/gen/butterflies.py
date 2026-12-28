@@ -3,7 +3,8 @@
 
 The inverse DCT is section 7.13.2.3, the inverse ADST8 and ADST16 are 7.13.2.7 and 7.13.2.8, with
 every loop unrolled and every permutation a renaming. The forward transforms are the same flow
-graphs transposed: steps in reverse order, each rotation by the opposite angle.
+graphs transposed: steps in reverse order, each rotation by the opposite angle,
+and up to 16 points the rotations round to within 1 only (32 points would add up to more).
 tests/transform.rs checks the result against the specification's steps written as loops.
 """
 
@@ -96,7 +97,7 @@ def emit(name, size, graph, forward):
             angle, flip = rest
             if forward and flip:
                 t[a], t[b] = t[b], t[a]
-            call = f"rot({t[a]}, {t[b]}, {cos128(angle)}, {-sin128(angle) if forward else sin128(angle)})"
+            call = f"{'rot_near' if forward and size < 32 else 'rot'}({t[a]}, {t[b]}, {cos128(angle)}, {-sin128(angle) if forward else sin128(angle)})"
         x, y = f"t{count}", f"t{count + 1}"
         count += 2
         body.append(f"    let ({x}, {y}) = {call};")
@@ -117,7 +118,7 @@ for direction in ("forward", "inverse"):
             if not part:
                 continue
             lines = ["// Written by gen/butterflies.py from the steps of the AV1 specification, 7.13.2; do not edit.",
-                     "use crate::lanes::{V16, half, rot};"]
+                     f"use crate::lanes::{{V16, half, {'rot_near' if direction == 'forward' and part != [5] else 'rot'}}};"]
             for n in part:
                 lines += ["", *emit(f"{direction[0]}{kind}{1 << n}", 1 << n, make(n), direction == "forward")]
             with open(os.path.join(OUT, f"{direction}_{kind}{'32' if part == [5] else ''}.rs"), "w") as f:

@@ -11,6 +11,7 @@ struct Step {
     mul: u16,
     round: i16,
     cap: i16,
+    dead: i16,
 }
 
 /// The quantiser of a picture for one group of transform sizes.
@@ -21,6 +22,8 @@ pub struct Quant {
     mul: [V16; 2],
     round: [V16; 2],
     cap: [V16; 2],
+    /// The greatest magnitude that becomes level 0.
+    dead: [V16; 2],
     shift: [u32; 2],
     /// 1 where the specification's dqDenom is 2 (32x32).
     denom: u32,
@@ -30,10 +33,17 @@ pub struct Quant {
 /// `((|c| + round) x mul >> 16) >> shift`; both steps of a quantiser share the shift.
 fn step(q: u16, denom: u32, shift: u32) -> Step {
     let units = f64::from(q) / f64::from(1u32 << denom);
+    let (mul, round) = (
+        (f64::from(1u32 << (16 + shift)) / units).min(65535.0) as u16,
+        (units * 3.0 / 8.0) as i16,
+    );
+    // The least sum the multiplier takes to 1, less 1 and the rounding.
+    let one = (1u32 << (16 + shift)).div_ceil(u32::from(mul)) as i16;
     Step {
         q,
-        mul: (f64::from(1u32 << (16 + shift)) / units).min(65535.0) as u16,
-        round: (units * 3.0 / 8.0) as i16,
+        mul,
+        round,
+        dead: one - 1 - round,
         cap: (32767.0 / units) as i16,
     }
 }
@@ -57,6 +67,7 @@ impl Quant {
             mul: both(|s| s.mul as i16),
             round: both(|s| s.round),
             cap: both(|s| s.cap),
+            dead: both(|s| s.dead),
             shift: [shift; 2],
             denom,
         }
@@ -64,11 +75,16 @@ impl Quant {
 
     /// Quantises `coef` in place and writes the dequantised values; `last` holds each coefficient's
     /// place in the scan plus one. Returns the greatest such place of a level in every lane: the
-    /// greatest over a block's lanes is its end of block (`end`).
+    /// greatest over a block's lanes is its end of block (`end`). When everything becomes 0 it says so
+    /// early and leaves both arrays as they were.
     #[inline(always)]
     pub fn block(&self, coef: &mut [i16], dequant: &mut [i16], last: &[i16]) -> [i16; 16] {
         assert!(coef.len() == dequant.len() && coef.len() == last.len() && coef.len().is_multiple_of(16));
         let (zero, mut end) = (V16::splat(0), V16::splat(0));
+        let above = |any: V16, (i, c): (usize, &[i16])| any.or(V16::load(c).abs().gt(self.dead[usize::from(i != 0)]));
+        if !coef.chunks_exact(16).enumerate().fold(zero, above).any() {
+            return [0; 16];
+        }
         for (i, ((c, d), l)) in coef
             .chunks_exact_mut(16)
             .zip(dequant.chunks_exact_mut(16))

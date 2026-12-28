@@ -92,19 +92,27 @@ fn levels_come_back() {
 fn quantiser_divides_and_the_specification_scales_back() {
     use av1_floor::generated::tables::{AC_QLOOKUP, DC_QLOOKUP};
     let mut r = Random(6);
-    for qindex in [1, 40, 128, 192, 255] {
+    for (qindex, small) in [1, 40, 128, 192, 255].into_iter().flat_map(|q| [(q, false), (q, true)]) {
         for size in [4usize, 8, 16, 32] {
+            // Around the least magnitude that is coded, where whole calls come out zero, or anything.
+            let edge = i32::from(DC_QLOOKUP[0][qindex]) * 5 / 8 / if size == 32 { 2 } else { 1 };
+            let most = if small { [1, edge, edge + 1] } else { [30, 3000, 32000] };
             let quant = Quant::new(qindex, size);
             let scan = Scan::new(size.ilog2() as usize - 2);
             let (last, lanes) = (side_by_side(&scan.last, size), size.max(16));
             let input: Vec<i16> = (0..size * lanes)
                 .map(|_| {
-                    let v = [30, 3000, 32000][r.next(3) as usize];
+                    let v = most[r.next(3) as usize];
                     r.signed(v) as i16
                 })
                 .collect();
             let (mut level, mut dq) = (input.clone(), vec![0; input.len()]);
             let ends = quant.block(&mut level, &mut dq, &last);
+            if ends == [0; 16] {
+                // All zero: nothing is written, and every magnitude must be one that rounds to 0.
+                level.fill(0);
+                dq.fill(0);
+            }
             let denom = if size == 32 { 2 } else { 1 };
             for x in (0..lanes).step_by(size) {
                 let at = |c: usize| c / size * lanes + x + c % size;
@@ -130,7 +138,7 @@ fn quantiser_divides_and_the_specification_scales_back() {
                     let scaled = (l * q).abs() / denom * l.signum();
                     assert_eq!(i32::from(dq[at(c)]), scaled, "q {qindex} size {size}");
                     assert!(
-                        (v - scaled).abs() <= q / denom + 1,
+                        (v - scaled).abs() <= 5 * q / (8 * denom) + 2,
                         "{v} became {scaled} with step {q}/{denom}"
                     );
                 }

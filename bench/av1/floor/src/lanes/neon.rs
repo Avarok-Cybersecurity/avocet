@@ -219,6 +219,14 @@ pub fn rot(a: V16, b: V16, c: i16, s: i16) -> (V16, V16) {
     (mul([c, -s]), mul([s, c]))
 }
 
+/// `rot` to within 1: each product rounded alone, in 16 bits. For the forward transforms, which the
+/// specification leaves free.
+#[inline(always)]
+pub fn rot_near(a: V16, b: V16, c: i16, s: i16) -> (V16, V16) {
+    let mul = |v: V16, k: i16| v.each(|v| neon!(vqrdmulhq_n_s16(v, k << 3)));
+    (mul(a, c).subs(mul(b, s)), mul(a, s).adds(mul(b, c)))
+}
+
 /// Round2 by 12 of k0 x0 + k1 x1 + k2 x2 + k3 x3.
 #[inline(always)]
 pub fn dot4(x: [V16; 4], k: [i16; 4]) -> V16 {
