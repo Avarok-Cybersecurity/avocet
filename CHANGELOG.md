@@ -8,10 +8,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- `faster` and slower presets code B pictures where the content favours them: for each P
-  picture and the frame before it the encoder estimates on half-resolution pictures whether
-  that frame costs less as a B picture (`Params::adapt_b`). Scrolling text and other content
-  that B pictures hurt keep P pictures. `--bframes` sets the most between two anchors.
 - `avocet-core`: a `no_std` + `alloc` H.264/AVC encoder core with no `unsafe` code and no I/O:
   I and P frames (P16x16 to P8x8, P_Skip, up to 16 reference frames), CAVLC and CABAC, intra
   4x4 and 16x16 prediction, deblocking and slices. No B-frames: every frame is returned by the
@@ -43,6 +39,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `faster` and every slower preset (so the default, `medium`) code a B picture where the content
+  favours it: on half-resolution pictures the encoder estimates whether a frame costs less as
+  a B picture. Scrolled pictures stay P. Their streams change, and frames come back late, as
+  from `veryfast` and faster: `--bframes 0` or `--tune zerolatency` returns each at once. At
+  `medium` the bits at equal PSNR fall by 7.5 % on the mean of seven clips. `Params::adapt_b`;
+  `--bframes` sets the most between two anchors.
 - `faster` and every slower preset recognise a picture that scrolled vertically: the distance is
   read off the rows that repeat exactly and becomes a candidate of the motion search, and a
   scroll is no scene cut. Their streams change where pictures scroll. At `medium`, the

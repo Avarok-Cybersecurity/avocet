@@ -129,7 +129,7 @@ export interface PresetRow {
   keyint: number | "infinite";
   /** Scene-cut sensitivity, 0 (off) to 100. */
   scenecut: number;
-  /** Non-reference B pictures between anchors (frames are then returned late; see flush). */
+  /** The most non-reference B pictures between anchors (frames are then returned late; see flush). */
   bframes: number;
   /** Variance AQ strength, or null when AQ is off. */
   aqStrength: number | null;
