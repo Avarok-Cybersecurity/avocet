@@ -12,6 +12,7 @@ mod lag;
 pub mod lowres;
 pub mod math;
 pub mod model;
+pub mod pairs;
 pub mod predictor;
 pub mod types;
 pub mod vbv;

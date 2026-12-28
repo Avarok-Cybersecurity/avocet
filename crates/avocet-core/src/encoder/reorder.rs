@@ -6,6 +6,7 @@
 //! reference. POC counts 2 per frame from the last IDR picture.
 
 use super::core::{CoreEncoder, EncodedFrame, FrameKind};
+use super::minigop::Sight;
 use super::schedule::{Schedule, Sequential};
 use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
@@ -29,7 +30,7 @@ pub struct Output<'a> {
 }
 
 #[derive(Debug)]
-struct Waiting {
+pub(super) struct Waiting {
     src: Arc<SourceFrame>,
     cost: FrameCost,
     display: u64,
@@ -40,12 +41,14 @@ struct Waiting {
 /// The frames waiting for their anchor, and the output-order counters.
 #[derive(Debug)]
 pub struct Reorder {
-    waiting: Vec<Waiting>,
+    pub(super) waiting: Vec<Waiting>,
+    /// The last anchor and the waiting frames as the choice by content sees them (`adapt_b`).
+    pub(super) sight: Sight,
     pub(super) next_display: u64,
     idr_display: u64,
     /// The rows of the last frame admitted, where the stream searches for scrolls, and how far
     /// it had scrolled since the stream began.
-    rows: Option<RowHashes>,
+    pub(super) rows: Option<RowHashes>,
     scroll: i32,
     /// Picture storage handed back by `recycle`.
     spare: Vec<Picture>,
@@ -55,6 +58,7 @@ impl Reorder {
     pub(super) fn new() -> Reorder {
         Reorder {
             waiting: Vec::new(),
+            sight: Sight::default(),
             next_display: 0,
             idr_display: 0,
             rows: None,
@@ -117,8 +121,14 @@ impl CoreEncoder {
             tasks.push(self.plan_task(src, (display, 0), scroll, cost, kind));
             return;
         }
-        if kind == FrameKind::Idr {
+        if matches!(kind, FrameKind::Idr | FrameKind::I) {
             self.drain(tasks);
+        }
+        if self.ctx.params.adapt_b {
+            let low = self.ctx.lowres(&src);
+            self.reorder.sight.push(low, distance != 0, self.ctx.kernels());
+        }
+        if kind == FrameKind::Idr {
             self.reorder.idr_display = display;
         }
         let poc = 2 * (display - self.reorder.idr_display) as i32;
@@ -130,40 +140,30 @@ impl CoreEncoder {
             scroll,
         };
         match kind {
-            FrameKind::P if self.reorder.waiting.len() < usize::from(self.ctx.params.bframes) => {
+            FrameKind::P => {
                 self.reorder.waiting.push(frame);
+                if self.reorder.waiting.len() > usize::from(self.ctx.params.bframes) {
+                    self.close_one(tasks);
+                }
             }
-            FrameKind::P => self.anchor(frame, FrameKind::P, tasks),
-            FrameKind::I => {
-                self.drain(tasks);
-                self.anchor(frame, FrameKind::I, tasks);
+            FrameKind::I | FrameKind::Idr => {
+                // It is the only frame in sight but for the anchor before it.
+                self.reorder.sight.restart();
+                self.anchor(frame, kind, tasks);
             }
-            FrameKind::Idr => self.anchor(frame, FrameKind::Idr, tasks),
             FrameKind::B => unreachable!("the keyframe planner decides I, IDR or P"),
         }
     }
 
-    /// Appends the tasks of the frames still waiting: the last as a P picture, the others as
-    /// B pictures.
+    /// Appends the tasks of the frames still waiting, the last as a P picture.
     pub fn drain(&mut self, tasks: &mut Vec<FrameTask>) {
-        if let Some(last) = self.reorder.waiting.pop() {
-            self.anchor(last, FrameKind::P, tasks);
+        while !self.reorder.waiting.is_empty() {
+            self.close_one(tasks);
         }
-    }
-
-    /// How far `src`, the next frame in output order, scrolled since the one before it.
-    fn scrolled(&mut self, src: &SourceFrame) -> i32 {
-        if !self.ctx.params.scroll {
-            return 0;
-        }
-        let rows = RowHashes::of(&src.picture().y);
-        let distance = self.reorder.rows.as_ref().map_or(0, |prev| rows.distance_from(prev));
-        self.reorder.rows = Some(rows);
-        distance
     }
 
     /// Plans `frame` as `kind`, then the frames waiting before it as B pictures.
-    fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
+    pub(super) fn anchor(&mut self, frame: Waiting, kind: FrameKind, tasks: &mut Vec<FrameTask>) {
         tasks.push(self.plan_task(frame.src, (frame.display, frame.poc), frame.scroll, frame.cost, kind));
         for b in core::mem::take(&mut self.reorder.waiting) {
             tasks.push(self.plan_task(b.src, (b.display, b.poc), b.scroll, b.cost, FrameKind::B));

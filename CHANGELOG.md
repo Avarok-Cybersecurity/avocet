@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `faster` and slower presets code B pictures where the content favours them: for each P
+  picture and the frame before it the encoder estimates on half-resolution pictures whether
+  that frame costs less as a B picture (`Params::adapt_b`). Scrolling text and other content
+  that B pictures hurt keep P pictures. `--bframes` sets the most between two anchors.
 - `avocet-core`: a `no_std` + `alloc` H.264/AVC encoder core with no `unsafe` code and no I/O:
   I and P frames (P16x16 to P8x8, P_Skip, up to 16 reference frames), CAVLC and CABAC, intra
   4x4 and 16x16 prediction, deblocking and slices. No B-frames: every frame is returned by the

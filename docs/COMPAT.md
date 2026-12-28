@@ -117,7 +117,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | C54 | `--dump-yuv` | reconstruction | same | same | `conformance::matrix_sample` |
 | C55 | `--help --longhelp --fullhelp --version` | x264 text | avocet text | differs: wording | `cli::help_exit0` |
 | C56 | `--bframes` | 0–16 | 0 silent; > 0 warns, uses 0 | differs: no B-frames | `cli::bframes_warns` |
-| C57 | `--b-adapt --b-bias --b-pyramid --weightb --no-weightb --direct --open-gop` | B-frame tools | warn, ignore | differs: ignored | `cli::ignored_b_options` |
+| C57 | `--b-adapt --b-bias --b-pyramid --weightb --no-weightb --direct --open-gop` | B-frame tools | warn, ignore; `faster` and slower choose B pictures by content, the faster presets code a fixed pattern | differs: ignored | `cli::ignored_b_options` |
 | C58 | `--rc-lookahead --mbtree --no-mbtree --qcomp --cplxblur --qblur --pbratio --crf-max` | RC heuristics | warn, ignore | differs: ignored | `cli::ignored_rc_options` |
 | C59 | `--psy --no-psy --psy-rd --trellis --deadzone-inter --deadzone-intra --nr --no-dct-decimate` | psy/quant heuristics | warn, ignore | differs: ignored | `cli::ignored_psy_options` |
 | C60 | `--weightp --mixed-refs --no-mixed-refs --no-chroma-me` | analysis options | warn, ignore | differs: ignored | `cli::ignored_analysis_options` |

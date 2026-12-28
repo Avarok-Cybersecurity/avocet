@@ -27,6 +27,8 @@ fn header_fields(entropy: Entropy, slice_type: SliceType) -> (Option<u64>, i64) 
     let mut params = Params::from_preset(Preset::Medium, size, Fps { num: 25, den: 1 }, rate);
     params.entropy = entropy;
     params.refs = 2;
+    // POC type 2, whose P headers carry no picture order count.
+    params.bframes = 0;
     // Without pred_weight_table, which tests/weighted.rs reads back.
     params.weighted_pred = false;
     let enc = CoreEncoder::new(

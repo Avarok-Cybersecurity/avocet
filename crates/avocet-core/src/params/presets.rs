@@ -49,6 +49,8 @@ pub struct PresetRow {
     pub refs: u8,
     /// B pictures between anchors (0: none).
     pub bframes: u8,
+    /// Whether the content chooses how many, `bframes` at most.
+    pub adapt_b: bool,
     pub keyint: Keyint,
     /// Scene-cut threshold (spec 03: 0 in ultrafast, 40 elsewhere).
     pub scenecut: u32,
@@ -159,13 +161,11 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         chroma_qp_offset: 0,
         refs,
         // One non-reference B picture between anchors where measured (18-bframes-record):
-        // 0.3-1.3 dB more PSNR-Y at each clip's target bitrate for -10 % to +30 % speed.
-        // The slower rows were not measured and code none.
-        bframes: if matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast) {
-            1
-        } else {
-            0
-        },
+        // 0.3-1.3 dB more PSNR-Y at each clip's target bitrate for -10 % to +30 % speed. More
+        // cost bits on fast motion (tractor, sintel) while B macroblocks have one partition.
+        bframes: 1,
+        // The fast rows spend no time on it: fixed, they lose on scrolling text.
+        adapt_b: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
         keyint: KEYINT_250,
         scenecut,
         motion: motion(row_metric(preset), search),

@@ -19,13 +19,18 @@ fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
 fn bframes_resolve_and_clamp() {
     assert_eq!(with(|_| {}).bframes, 1, "design 18: the ultrafast row codes one");
     for (preset, want) in [
-        (Preset::Superfast, 1),
-        (Preset::Veryfast, 1),
-        (Preset::Faster, 0),
-        (Preset::Medium, 0),
+        (Preset::Superfast, false),
+        (Preset::Veryfast, false),
+        (Preset::Faster, true),
+        (Preset::Medium, true),
+        (Preset::Slower, true),
     ] {
         let p = with(|s| (s.preset, s.cabac) = (preset, Some(false)));
-        assert_eq!(p.bframes, want, "{preset:?}: measured rows only");
+        assert_eq!(
+            (p.bframes, p.adapt_b),
+            (1, want),
+            "{preset:?}: the slower rows choose by content"
+        );
     }
     for (b, want) in [(0, 0), (1, 1), (3, 3), (16, 16), (40, 16)] {
         assert_eq!(with(|s| s.bframes = Some(b)).bframes, want, "--bframes {b}");
