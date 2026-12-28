@@ -44,6 +44,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `faster` and every slower preset (so the default, `medium`) code a B picture where the content
+  favours it: on half-resolution pictures the encoder estimates whether a frame costs less as
+  a B picture. Scrolled pictures stay P. Their streams change, and frames come back late, as
+  from `veryfast` and faster: `--bframes 0` or `--tune zerolatency` returns each at once. At
+  `medium` the bits at equal PSNR fall by 7.5 % on the mean of seven clips. `Params::adapt_b`;
+  `--bframes` sets the most between two anchors.
 - `faster` and every slower preset recognise a picture that scrolled vertically: the distance is
   read off the rows that repeat exactly and becomes a candidate of the motion search, and a
   scroll is no scene cut. Their streams change where pictures scroll. At `medium`, the

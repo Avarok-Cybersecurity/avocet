@@ -15,7 +15,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 |---|---|---|---|---|---|
 | R1 | `Result<T>` | alias of `Result<T, Error>` | same alias | same | `api::r01_result_alias` |
 | R2 | `Error` | unit struct, Clone/Copy/Debug/Eq/Hash/PartialEq | same; also `Display`, `std::error::Error` | same (additive impls) | `api::r02_error_traits` |
-| R3 | `Setup::default` | library defaults (medium, CRF 23, 3 B-frames, ref 3) | avocet's medium row, CRF 23 | differs: tool values are avocet's, no B-frames | `api::r03_default_is_medium_crf23` |
+| R3 | `Setup::default` | library defaults (medium, CRF 23, 3 B-frames, ref 3) | avocet's medium row, CRF 23 | differs: tool values are avocet's, at most 1 B-frame | `api::r03_default_is_medium_crf23` |
 | R4 | `Setup::preset` | preset + psy tune + fastdecode + zerolatency | avocet rows (ultrafast codes CABAC, where x264's codes CAVLC; its profile is Main either way, as it codes B pictures; decoding cost: `docs/bench/decode-cost.md`); fastdecode = CAVLC, no deblock; zerolatency drops B pictures and frame threads (no delay), and at ultrafast codes CAVLC, which gives Constrained Baseline as in x264 | differs: values | `api::r04_preset_rows` |
 | R5 | `Setup::fastfirstpass` | first-pass speedups | accepted, no effect | differs: no-op (one pass only) | `api::r05_fastfirstpass_noop` |
 | R6 | `Setup::fps` | rational fps, sets VUI timing | same (Q8) | same | `api::r06_fps_vui_timing` |
@@ -117,7 +117,7 @@ does not have are listed in [design chapter 1.2](design/01-interface.md).
 | C54 | `--dump-yuv` | reconstruction | same | same | `conformance::matrix_sample` |
 | C55 | `--help --longhelp --fullhelp --version` | x264 text | avocet text | differs: wording | `cli::help_exit0` |
 | C56 | `--bframes` | 0–16 | 0 silent; > 0 warns, uses 0 | differs: no B-frames | `cli::bframes_warns` |
-| C57 | `--b-adapt --b-bias --b-pyramid --weightb --no-weightb --direct --open-gop` | B-frame tools | warn, ignore | differs: ignored | `cli::ignored_b_options` |
+| C57 | `--b-adapt --b-bias --b-pyramid --weightb --no-weightb --direct --open-gop` | B-frame tools | warn, ignore; `faster` and slower choose B pictures by content, the faster presets code a fixed pattern | differs: ignored | `cli::ignored_b_options` |
 | C58 | `--rc-lookahead --mbtree --no-mbtree --qcomp --cplxblur --qblur --pbratio --crf-max` | RC heuristics | warn, ignore | differs: ignored | `cli::ignored_rc_options` |
 | C59 | `--psy --no-psy --psy-rd --trellis --deadzone-inter --deadzone-intra --nr --no-dct-decimate` | psy/quant heuristics | warn, ignore | differs: ignored | `cli::ignored_psy_options` |
 | C60 | `--weightp --mixed-refs --no-mixed-refs --no-chroma-me` | analysis options | warn, ignore | differs: ignored | `cli::ignored_analysis_options` |

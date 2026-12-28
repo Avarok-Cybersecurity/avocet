@@ -145,9 +145,11 @@ pub struct Params {
     pub aud: bool,
     /// Reference frames for P pictures, 1..=16 (`dpb_frames` is max_num_ref_frames).
     pub refs: u8,
-    /// Non-reference B pictures between two anchors in display order (a fixed pattern,
-    /// x264's `--b-adapt 0` without pyramid), 0..=16. 0 with keyint 1 or lossless coding.
+    /// Non-reference B pictures between two anchors in display order (without `adapt_b` a fixed
+    /// pattern, x264's `--b-adapt 0` without pyramid), 0..=16. 0 with keyint 1 or lossless coding.
     pub bframes: u8,
+    /// Whether the content says how many, `bframes` at most (`encoder::minigop`).
+    pub adapt_b: bool,
     pub keyint: Keyint,
     pub min_keyint: MinKeyint,
     /// Scene-cut threshold; 0 turns detection off (an IDR exactly every keyint frames).
@@ -189,6 +191,7 @@ impl Params {
             aud: false,
             refs: row.refs,
             bframes: row.bframes,
+            adapt_b: row.adapt_b,
             keyint: row.keyint,
             min_keyint: MinKeyint::Auto,
             scenecut: row.scenecut,
