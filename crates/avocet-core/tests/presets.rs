@@ -53,8 +53,10 @@ fn table_total_and_monotone() {
             "{:?} searches less",
             slow.preset
         );
+        // The first row that codes its candidates to compare them needs fewer vectors estimated.
+        let starts_rd = fast.rd.is_none() && slow.rd.is_some();
         assert!(
-            fm.subpel_ring <= sm.subpel_ring,
+            starts_rd || fm.subpel_ring <= sm.subpel_ring,
             "{:?} refines fewer neighbours",
             slow.preset
         );
@@ -110,16 +112,12 @@ fn table_total_and_monotone() {
         assert_eq!(rc.vbv_init, VbvInit::Permille(900));
         // ultrafast: the cross ring, measured (14-wp9-record, round 2): 6-10 % faster and
         // still at or above x264 ultrafast on every clip.
-        let ring = if r.preset == Preset::Ultrafast {
-            SubpelRing::Cross
-        } else {
-            SubpelRing::Square
+        // medium and slow: 13 % fewer instructions for 0.2-0.4 % more bits (PR of the RD tiers).
+        let ring = match r.preset {
+            Preset::Ultrafast | Preset::Medium | Preset::Slow => SubpelRing::Cross,
+            _ => SubpelRing::Square,
         };
-        assert_eq!(
-            r.motion.subpel_ring, ring,
-            "{:?}: sub-sample ring (WP9 round 2)",
-            r.preset
-        );
+        assert_eq!(r.motion.subpel_ring, ring, "{:?}: sub-sample ring", r.preset);
         // 32 samples around the search's start in every row: 1.5 % lower BD-rate than 16 on
         // average over five clips at ultrafast to veryfast, for no more instructions.
         assert_eq!(r.motion.range, 32, "{:?}: search range", r.preset);

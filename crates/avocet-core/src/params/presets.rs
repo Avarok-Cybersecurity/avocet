@@ -166,15 +166,16 @@ use SubpelRing::{Cross, Square};
 
 /// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
-/// codes without AQ or deblocking (`row`).
+/// codes without AQ or deblocking (`row`). medium and slow, which decide by rate and
+/// distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits.
 pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Ultrafast, 1, (Diamond, (2, Cross), false, true)),
     row(Preset::Superfast, 1, (Diamond, (2, Square), false, true)),
     row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
     row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, 3, (Hexagon, (3, Square), true, true)),
-    row(Preset::Slow, 3, (Hexagon, (3, Square), true, true)),
+    row(Preset::Medium, 2, (Hexagon, (3, Cross), true, true)),
+    row(Preset::Slow, 5, (Hexagon, (3, Cross), true, true)),
     row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
     row(Preset::Veryslow, 16, (Hexagon, (3, Square), true, true)),
     row(Preset::Placebo, 16, (Hexagon, (3, Square), true, false)),

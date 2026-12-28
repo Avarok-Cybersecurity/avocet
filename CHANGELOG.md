@@ -53,9 +53,11 @@ All notable changes to this project are documented here. The format follows
   on the mean of nine clips. They rise by XPSNR on `blue_sky` (7 to 8 %), `old_town_cross` (3 % at
   `slow` and `slower`) and the generated screen share (1 to 3 %), and on `sintel` at `slow` and
   `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
-- `slow` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
+- `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
-  a trellis chooses the transform levels. Their streams change. `Params::rd`.
+  a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`
+  and `slower` more of them; `medium` searches 2 references, `slow` 5, and
+  both refine vectors over four neighbours instead of eight. Their streams change. `Params::rd`.
 - `faster` and every slower preset find fast motion: the look-ahead that chooses B pictures
   searches from pictures halved up to three times, as far as 128 samples a frame, and its
   vectors are candidates of the motion search. B pictures are rarer where prediction leaves

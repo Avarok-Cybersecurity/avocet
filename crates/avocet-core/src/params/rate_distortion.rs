@@ -7,24 +7,19 @@ pub struct RateDistortion {
     /// Candidates whose estimated cost is at most this percentage of the cheapest one's are coded
     /// whole.
     pub within_percent: u16,
-    /// Whether inter candidates are coded with both transforms; otherwise with the one their
-    /// residual suggests.
-    pub both_transforms: bool,
 }
 
 impl RateDistortion {
-    /// A row's: from slow on, where the time against x264's same preset allows it.
+    /// A row's: from medium on, each trying more than the one before as far as the time
+    /// against x264's same preset allows it. At medium only the candidate that looks cheapest is
+    /// coded, against skipping and with both transforms.
     pub(super) const fn of(preset: Preset) -> Option<RateDistortion> {
-        match preset {
-            Preset::Slow => Some(RateDistortion {
-                within_percent: 110,
-                both_transforms: false,
-            }),
-            Preset::Slower | Preset::Veryslow | Preset::Placebo => Some(RateDistortion {
-                within_percent: 125,
-                both_transforms: true,
-            }),
-            _ => None,
-        }
+        let within_percent = match preset {
+            Preset::Medium => 100,
+            Preset::Slow => 125,
+            Preset::Slower | Preset::Veryslow | Preset::Placebo => 200,
+            _ => return None,
+        };
+        Some(RateDistortion { within_percent })
     }
 }

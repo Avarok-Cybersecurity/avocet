@@ -1,7 +1,7 @@
 //! The candidates of one macroblock coded whole, one after another, and the cheapest kept.
 
 use super::{Rd, chroma, intra, residual};
-use crate::analysis::decide::{AnalysisParams, inter_transform};
+use crate::analysis::decide::AnalysisParams;
 use crate::analysis::decision::{LumaMode, MbHead, TransformSize};
 use crate::analysis::neighbours::Neighbours;
 use crate::analysis::state::{MbPixels, MbState, SourceMb};
@@ -13,7 +13,7 @@ pub(super) struct Choice<'a> {
     src: &'a SourceMb,
     ap: &'a AnalysisParams,
     qp: u8,
-    best: u64,
+    pub best: u64,
     trial: MbState,
     out: &'a mut MbState,
 }
@@ -52,14 +52,13 @@ impl<'a> Choice<'a> {
     /// The inter macroblock `mode`, whose prediction is `pred`, with each transform it may have.
     pub fn inter(&mut self, mode: LumaMode, pred: &MbPixels) {
         self.trial.recon.clone_from(pred);
-        let own = inter_transform(&mode, self.src, self.qp, self.ap, &self.trial);
-        let both = self.rd.search.both_transforms && TransformSize::may_be_8x8(&mode, self.ap);
+        let both = TransformSize::may_be_8x8(&mode, self.ap);
         let qpc = chroma_qp(self.qp, self.ap.chroma_qp_offset);
         self.trial.head = MbHead::new(mode, 0, self.qp);
         // Both transforms leave the same chroma.
         chroma::code(self.rd, self.src, self.qp, qpc, self.ap, &mut self.trial);
         for size in [TransformSize::T4x4, TransformSize::T8x8] {
-            if size == own || both {
+            if size == TransformSize::T4x4 || both {
                 self.trial.recon.y = pred.y;
                 residual::luma(self.rd, self.src, self.qp, self.ap, size, &mut self.trial);
                 if self.take() && size == TransformSize::T4x4 && both {
