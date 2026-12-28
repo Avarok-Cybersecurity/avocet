@@ -39,6 +39,22 @@ fn a_scrolled_page_gives_its_distance_in_either_direction() {
 }
 
 #[test]
+fn the_moved_macroblocks_are_named() {
+    let still = |_| false;
+    let copied = scrolled(5, still).copied_from(&scrolled(0, still), 5);
+    let across = 4;
+    assert_eq!(copied.len() % across, 0);
+    let last = copied.len() - across;
+    assert!(copied[..last].iter().all(|&c| c), "moved whole");
+    assert!(
+        !copied[last..].iter().any(|&c| c),
+        "their rows come from below the picture"
+    );
+    let wrong = scrolled(5, still).copied_from(&scrolled(0, still), 4);
+    assert!(!wrong.iter().any(|&c| c));
+}
+
+#[test]
 fn flat_rows_do_not_vote() {
     // Nine rows in ten are blank; the others still say how far the page went.
     let blank = |y: i32| y % 10 != 0;

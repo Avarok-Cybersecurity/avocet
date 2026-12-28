@@ -109,7 +109,7 @@ impl PictureTask {
             ..
         } = self;
         if started.is_none() {
-            let offsets = ctx.aq_offsets(&task.src);
+            let offsets = ctx.qp_offsets(task);
             let job = ctx.job(task, *qp, offsets.as_deref(), &[], &[], None);
             let chain = Chain::new(&job);
             *started = Some(Started {

@@ -76,7 +76,7 @@ impl RateController {
             RateControl::Cqp { qp } => (Mode::Cqp { qp }, false),
             RateControl::Crf { crf, .. } => (
                 Mode::Crf {
-                    qp: crf_qp(crf.hundredths()),
+                    qp: crf_qp(crf.hundredths(), params.propagates()),
                     lift: crf_lift(crf.hundredths()),
                 },
                 true,

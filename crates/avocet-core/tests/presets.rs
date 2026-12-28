@@ -77,14 +77,9 @@ fn table_total_and_monotone() {
         "8x8 from superfast on (x264's 8x8dct row)"
     );
     for pair in PRESETS.windows(2) {
-        let (fast, slow) = (&pair[0].rc, &pair[1].rc);
-        let strength = |aq: Aq| match aq {
-            Aq::Off => 0,
-            Aq::Variance { strength_x100 } => strength_x100,
-        };
         assert!(
-            strength(fast.aq) <= strength(slow.aq),
-            "{:?} weakens AQ",
+            pair[0].lookahead <= pair[1].lookahead,
+            "{:?} looks less far ahead",
             pair[1].preset
         );
         assert!(
@@ -92,6 +87,16 @@ fn table_total_and_monotone() {
             "{:?} detects fewer cuts",
             pair[1].preset
         );
+    }
+    // ultrafast: AQ off, measured (14-wp9-record, round 2): at x264 ultrafast's bitrate it cost
+    // 2.4-2.9 VMAF on pedestrian_area and sintel and helped no clip.
+    assert_eq!(PRESETS[0].rc.aq, Aq::Off);
+    for r in &PRESETS[1..] {
+        assert_eq!(r.rc.aq, Aq::Variance { strength_x100: 100 }, "{:?}", r.preset);
+        // Where the lookahead follows what later pictures copy, B pictures nearer to their
+        // anchors were measured better.
+        let want = if r.lookahead > 0 { 130 } else { 160 };
+        assert_eq!(r.rc.pb_ratio_x100, want, "{:?}", r.preset);
     }
     for r in &PRESETS {
         // x264's documented rate-control values (spec 03, spec 05 §1), the same in every row.
@@ -127,14 +132,6 @@ fn table_total_and_monotone() {
             Deblock::On { alpha: 0, beta: 0 }
         };
         assert_eq!(r.deblock, deblock, "{:?}: deblocking (WP9 round 2)", r.preset);
-        // ultrafast: AQ off, measured (14-wp9-record, round 2): at x264 ultrafast's bitrate it
-        // cost 2.4-2.9 VMAF on pedestrian_area and sintel and helped no clip.
-        let want = if r.preset == Preset::Ultrafast {
-            Aq::Off
-        } else {
-            Aq::Variance { strength_x100: 100 }
-        };
-        assert_eq!(rc.aq, want, "{:?}: AQ (design 2.4, WP9 round 2)", r.preset);
         // ultrafast: lossless macroblocks try Intra_16x16 only, measured (16-wp9r3-record):
         // 1.1-1.8x faster lossless for 0.1-2.4 % more bits, as x264 ultrafast (no I4x4).
         assert_eq!(

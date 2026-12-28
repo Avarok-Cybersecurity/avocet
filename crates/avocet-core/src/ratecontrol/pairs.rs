@@ -31,8 +31,24 @@ pub struct Look {
 /// A frame predicted from another: the vector of each block, and the whole cost.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
-    vectors: Vec<Vector>,
+    pub vectors: Vec<Vector>,
+    /// Each block's cost, at most its intra cost, without its vector's.
+    pub costs: Vec<u32>,
     pub cost: u64,
+}
+
+/// A frame predicted from two others: each block's cost, and how many halves of it come from
+/// the second one.
+#[derive(Clone, Debug)]
+pub struct Blend {
+    pub costs: Vec<u32>,
+    pub second: Vec<u8>,
+}
+
+impl Blend {
+    pub fn cost(&self) -> u64 {
+        self.costs.iter().copied().map(u64::from).sum()
+    }
 }
 
 impl LowRes {
@@ -69,6 +85,11 @@ impl Look {
         }
     }
 
+    /// The blocks' costs without prediction from others.
+    pub fn intra(&self) -> &[u32] {
+        &self.intra
+    }
+
     /// The cost of the frame without prediction from others.
     pub fn intra_total(&self) -> u64 {
         self.intra.iter().copied().map(u64::from).sum()
@@ -84,26 +105,30 @@ impl Look {
             parents = Some((cur.blocks().0, found));
         }
         let mut cost = 0;
+        let mut costs = Vec::with_capacity(self.intra.len());
         let vectors = field(&self.low, &from.low, parents.as_ref(), range, k, |at, satd, v_left| {
             let rate = if v_left { 0 } else { VECTOR_COST };
             cost += u64::from((satd + rate).min(self.intra[at]));
+            costs.push(satd.min(self.intra[at]));
         });
-        Field { vectors, cost }
+        Field { vectors, costs, cost }
     }
 
-    /// The cost of the frame between two others, each block predicted from the better of them or
+    /// The frame between two others, each block predicted from the better of them or
     /// from the average of both, with the vectors `predict_from` found into each.
-    pub fn between(&self, sides: [(&Look, &Field); 2], k: &Kernels) -> u64 {
+    pub fn between(&self, sides: [(&Look, &Field); 2], k: &Kernels) -> Blend {
         let block = |(at, (x, y)): (usize, (usize, usize))| {
             let src = self.low.block(x, y);
             let [a, b] = sides.map(|(from, f)| from.low.block_moved(x, y, f.vectors[at]));
             let both = core::array::from_fn(|i| (u16::from(a[i]) + u16::from(b[i])).div_ceil(2) as u8);
-            [a, b, both]
-                .iter()
-                .map(|p| k.satd(&src, B, p, B, B, B))
-                .fold(self.intra[at], u32::min)
+            let [a, b, both] = [a, b, both].map(|p| k.satd(&src, B, &p, B, B, B));
+            let (cost, second) = [(b, 2), (both, 1)]
+                .into_iter()
+                .fold((a, 0), |m, c| if c.0 < m.0 { c } else { m });
+            (cost.min(self.intra[at]), second)
         };
-        self.low.positions().enumerate().map(block).map(u64::from).sum()
+        let (costs, second) = self.low.positions().enumerate().map(block).unzip();
+        Blend { costs, second }
     }
 }
 

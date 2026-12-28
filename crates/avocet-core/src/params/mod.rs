@@ -5,9 +5,11 @@ mod error;
 pub mod geometry;
 pub mod level;
 mod level_name;
+mod lookahead;
 mod motion;
 #[allow(clippy::module_inception)]
 pub mod params;
+mod preset_rate;
 pub mod presets;
 pub mod profile;
 pub mod rate;
