@@ -124,9 +124,9 @@ pub(crate) fn least_satd(src: &[u8; B * B], dc: u8, top: Option<&[u8; B]>, left:
     [vertical, horizontal].into_iter().flatten().fold(flat, u32::min)
 }
 
-/// Diamond search around the candidates, within `range` samples and as many steps; returns the SATD at the best SAD position. The
-/// position a step came from cannot win again: away from the edges its SAD is taken with the
-/// other three, at them it is left out.
+/// Diamond search around the candidates, within `range` samples and as many steps; returns the
+/// SATD at the best SAD position. The position a step came from cannot win again: away from the
+/// edges its SAD is taken with the other three, at them it is left out.
 pub(super) fn search(
     prev: &LowRes,
     (x0, y0): (usize, usize),
