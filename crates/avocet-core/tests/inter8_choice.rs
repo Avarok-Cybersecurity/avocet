@@ -108,7 +108,7 @@ fn a_smooth_residual_takes_8x8_and_a_local_one_4x4() {
 }
 
 #[test]
-fn only_superfast_chooses() {
+fn the_measured_rows_choose() {
     let size = FrameSize { width: 64, height: 64 };
     let fps = Fps { num: 25, den: 1 };
     let rate = RateControl::Crf {
@@ -128,6 +128,10 @@ fn only_superfast_chooses() {
         Preset::Placebo,
     ] {
         let p = Params::from_preset(preset, size, fps, rate);
-        assert_eq!(p.inter8x8, preset == Preset::Superfast, "{preset:?}");
+        assert_eq!(
+            p.inter8x8,
+            !matches!(preset, Preset::Ultrafast | Preset::Veryfast),
+            "{preset:?}"
+        );
     }
 }
