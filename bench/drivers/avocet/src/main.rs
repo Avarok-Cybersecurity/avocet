@@ -3,8 +3,8 @@
 //! Options (x264's meanings, applied over the preset row through `Settings`):
 //! `--recon <file.yuv>`, `--subme <n>`, `--merange <n>`, `--partitions <i4x4>,<p8x8>`
 //! (each 0 or 1), `--no-deblock`, `--deblock <alpha>:<beta>`, `--aq-mode <n>`, `--aq-strength <x>`,
-//! `--keyint <n>`, `--bframes <n>`, `--pbratio <x>`, `--cabac`, `--no-cabac`, `--8x8dct`,
-//! `--no-8x8dct`, `--ref <n>`, `--me <dia | hex>`, `--scenecut <n>`, `--fast-pskip`,
+//! `--keyint <n>`, `--bframes <n>`, `--pbratio <x>`, `--rc-lookahead <n>`, `--cabac`, `--no-cabac`,
+//! `--8x8dct`, `--no-8x8dct`, `--ref <n>`, `--me <dia | hex>`, `--scenecut <n>`, `--fast-pskip`,
 //! `--no-fast-pskip`, `--weightp <n>` (0 off, else on); and avocet's own `--subpel-ring
 //! <cross|square>`, `--subpel-metric <satd|sad>`, `--decision-metric <satd|sad>`,
 //! `--intra-nxn-inter <0|1>`. Each sets one `Settings` field; an option not given leaves the
