@@ -1,0 +1,68 @@
+name: av1-floor
+
+# Measurement A of the AV1 study: the time of an encoder's unavoidable work in Rust (bench/av1/floor)
+# beside SVT-AV1's whole time, on the same core of the same runner. Measurement only.
+
+on:
+  push:
+    branches: ["av1-floor/**"]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  floor:
+    name: ${{ matrix.clip }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        clip: [pedestrian_area_1080p25_300f, sintel_trailer_1080p24_f480_300f, wikipedia_1080p30]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      CLIP: ${{ matrix.clip }}
+    defaults:
+      run:
+        working-directory: bench/av1/floor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && lscpu | head -25
+      - name: Format, lint, correctness
+        run: |
+          cargo fmt -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - run: cargo build --release --locked
+      - name: FFmpeg with SVT-AV1 (pinned, SHA-256 checked)
+        run: |
+          base=https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45
+          if [ "$(uname -m)" = aarch64 ]; then
+            file=ffmpeg-n9.1-7-gb19b76de55-linuxarm64-gpl-9.1.tar.xz
+            sum=4d1269102e02fc809d6564c8c914b955e8210c7cda4a0ae6abaa8601a6388c0f
+          else
+            file=ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-9.1.tar.xz
+            sum=1baa4ab43583a6c9882e7c7e61ed3bf16f8f09254c9a4265d616c30fe1fdf173
+          fi
+          dir="$RUNNER_TEMP/ffmpeg-static"
+          mkdir -p "$dir"
+          curl -sSL --fail --retry 5 -o "$dir/ffmpeg.tar.xz" "$base/$file"
+          echo "$sum  $dir/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf "$dir/ffmpeg.tar.xz" -C "$dir" --strip-components 2 --wildcards '*/bin/*'
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Clip in RAM
+        run: python3 ../../ci/fetch_clips.py /dev/shm/clips --clips "$CLIP"
+      - name: Measure
+        run: |
+          python3 run.py --clip "$CLIP" --clips-dir /dev/shm/clips --floor target/release/av1-floor --repeats 7 --out "$RUNNER_TEMP/floor.jsonl"
+          python3 report.py "$RUNNER_TEMP/floor.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: floor-${{ matrix.clip }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/floor.jsonl
+          if-no-files-found: error

@@ -1,0 +1,107 @@
+// Written by gen/butterflies.py from the steps of the AV1 specification, 7.13.2; do not edit.
+use crate::lanes::{V16, half, rot};
+
+#[inline(always)]
+pub fn idct32(x: [V16; 32]) -> [V16; 32] {
+    let (t0, t1) = rot(x[1], x[31], 201, 4091);
+    let (t2, t3) = rot(x[17], x[15], 3035, 2751);
+    let (t4, t5) = rot(x[9], x[23], 1751, 3703);
+    let (t6, t7) = rot(x[25], x[7], 3857, 1380);
+    let (t8, t9) = rot(x[5], x[27], 995, 3973);
+    let (t10, t11) = rot(x[21], x[11], 3513, 2106);
+    let (t12, t13) = rot(x[13], x[19], 2440, 3290);
+    let (t14, t15) = rot(x[29], x[3], 4052, 601);
+    let (t16, t17) = rot(x[2], x[30], 401, 4076);
+    let (t18, t19) = rot(x[18], x[14], 3166, 2598);
+    let (t20, t21) = rot(x[10], x[22], 1931, 3612);
+    let (t22, t23) = rot(x[26], x[6], 3920, 1189);
+    let (t24, t25) = half(t0, t2);
+    let (t26, t27) = half(t6, t4);
+    let (t28, t29) = half(t8, t10);
+    let (t30, t31) = half(t14, t12);
+    let (t32, t33) = half(t15, t13);
+    let (t34, t35) = half(t9, t11);
+    let (t36, t37) = half(t7, t5);
+    let (t38, t39) = half(t1, t3);
+    let (t40, t41) = rot(x[4], x[28], 799, 4017);
+    let (t42, t43) = rot(x[20], x[12], 3406, 2276);
+    let (t44, t45) = half(t16, t18);
+    let (t46, t47) = half(t22, t20);
+    let (t48, t49) = half(t23, t21);
+    let (t50, t51) = half(t17, t19);
+    let (t52, t53) = rot(t39, t25, 799, 4017);
+    let (t54, t55) = rot(t37, t27, -4017, 799);
+    let (t56, t57) = rot(t35, t29, 3406, 2276);
+    let (t58, t59) = rot(t33, t31, -2276, 3406);
+    let (t60, t61) = rot(x[0], x[16], 2896, 2896);
+    let (t62, t63) = rot(x[8], x[24], 1567, 3784);
+    let (t64, t65) = half(t40, t42);
+    let (t66, t67) = half(t41, t43);
+    let (t68, t69) = rot(t51, t45, 1567, 3784);
+    let (t70, t71) = rot(t49, t47, -3784, 1567);
+    let (t72, t73) = half(t24, t26);
+    let (t74, t75) = half(t52, t54);
+    let (t76, t77) = half(t30, t28);
+    let (t78, t79) = half(t58, t56);
+    let (t80, t81) = half(t32, t34);
+    let (t82, t83) = half(t59, t57);
+    let (t84, t85) = half(t38, t36);
+    let (t86, t87) = half(t53, t55);
+    let (t88, t89) = half(t61, t63);
+    let (t90, t91) = half(t60, t62);
+    let (t92, t93) = rot(t67, t65, 2896, 2896);
+    let (t94, t95) = half(t44, t46);
+    let (t96, t97) = half(t68, t70);
+    let (t98, t99) = half(t50, t48);
+    let (t100, t101) = half(t69, t71);
+    let (t102, t103) = rot(t87, t75, 1567, 3784);
+    let (t104, t105) = rot(t85, t73, 1567, 3784);
+    let (t106, t107) = rot(t81, t77, -3784, 1567);
+    let (t108, t109) = rot(t83, t79, -3784, 1567);
+    let (t110, t111) = half(t88, t66);
+    let (t112, t113) = half(t90, t93);
+    let (t114, t115) = half(t91, t92);
+    let (t116, t117) = half(t89, t64);
+    let (t118, t119) = rot(t101, t97, 2896, 2896);
+    let (t120, t121) = rot(t99, t95, 2896, 2896);
+    let (t122, t123) = half(t72, t76);
+    let (t124, t125) = half(t74, t78);
+    let (t126, t127) = half(t102, t108);
+    let (t128, t129) = half(t104, t106);
+    let (t130, t131) = half(t84, t80);
+    let (t132, t133) = half(t86, t82);
+    let (t134, t135) = half(t103, t109);
+    let (t136, t137) = half(t105, t107);
+    let (t138, t139) = half(t110, t98);
+    let (t140, t141) = half(t112, t100);
+    let (t142, t143) = half(t114, t119);
+    let (t144, t145) = half(t116, t121);
+    let (t146, t147) = half(t117, t120);
+    let (t148, t149) = half(t115, t118);
+    let (t150, t151) = half(t113, t96);
+    let (t152, t153) = half(t111, t94);
+    let (t154, t155) = rot(t137, t129, 2896, 2896);
+    let (t156, t157) = rot(t135, t127, 2896, 2896);
+    let (t158, t159) = rot(t133, t125, 2896, 2896);
+    let (t160, t161) = rot(t131, t123, 2896, 2896);
+    let (t162, t163) = half(t138, t130);
+    let (t164, t165) = half(t140, t132);
+    let (t166, t167) = half(t142, t134);
+    let (t168, t169) = half(t144, t136);
+    let (t170, t171) = half(t146, t155);
+    let (t172, t173) = half(t148, t157);
+    let (t174, t175) = half(t150, t159);
+    let (t176, t177) = half(t152, t161);
+    let (t178, t179) = half(t153, t160);
+    let (t180, t181) = half(t151, t158);
+    let (t182, t183) = half(t149, t156);
+    let (t184, t185) = half(t147, t154);
+    let (t186, t187) = half(t145, t128);
+    let (t188, t189) = half(t143, t126);
+    let (t190, t191) = half(t141, t124);
+    let (t192, t193) = half(t139, t122);
+    [
+        t162, t164, t166, t168, t170, t172, t174, t176, t178, t180, t182, t184, t186, t188, t190, t192, t193, t191,
+        t189, t187, t185, t183, t181, t179, t177, t175, t173, t171, t169, t167, t165, t163,
+    ]
+}

@@ -1,0 +1,36 @@
+[package]
+name = "av1-floor"
+description = "Times the unavoidable work of an AV1 encoder, before any decisions exist (measurement A of the AV1 study)"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+# A workspace of its own: a measurement, not a part of avocet's build, lints or lock file.
+[workspace]
+
+[dependencies]
+avocet-core = { path = "../../../crates/avocet-core" }
+avocet-simd = { path = "../../../crates/avocet-simd", features = ["std"] }
+
+# `unsafe` only in src/lanes, whose module documentation gives the reason.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+# Lanes add, multiply and negate by name, as their intrinsics do (`adds` saturates, `add` wraps); rows
+# are cut by a number so that every kernel reads the same; and a kernel's operands are what they are.
+[lints.clippy]
+should_implement_trait = "allow"
+too_many_arguments = "allow"
+chunks_exact_to_as_chunks = "allow"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[profile.test]
+opt-level = 2
