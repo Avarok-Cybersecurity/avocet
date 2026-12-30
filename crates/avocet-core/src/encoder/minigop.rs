@@ -21,9 +21,12 @@ use core::num::NonZeroI32;
 
 /// What a B picture's cost `between` its anchors counts, in hundredths of a P picture's: less,
 /// as it is coded at a higher QP, but more where prediction leaves most of the `intra` cost.
-/// Motion that torn needs the smaller partitions, which only P macroblocks have here.
-fn b_cost(between: u64, intra: u64) -> u64 {
-    let percent = if 100 * between > 55 * intra { 110 } else { 90 };
+/// Motion that torn needs the smaller partitions, which only P macroblocks have here. One of
+/// `several` between two anchors counts more from a smaller part on: the anchors are further
+/// apart then, and a smooth or noisy picture gains less from them than from a nearer one.
+fn b_cost(between: u64, intra: u64, several: bool) -> u64 {
+    let most = if several { 45 } else { 55 };
+    let percent = if 100 * between > most * intra { 110 } else { 90 };
     percent * between
 }
 
@@ -111,7 +114,7 @@ impl Sight {
         let field = |b: usize, r: usize| &self.fields[&(self.first + b, self.first + r)];
         let between = |b: usize| {
             let blend = &self.blends[&(self.first + b, self.first + from, self.first + last)];
-            b_cost(blend.cost(), self.frames[b].look.intra_total())
+            b_cost(blend.cost(), self.frames[b].look.intra_total(), last - from > 2)
         };
         100 * field(last, from).cost + (from + 1..last).map(between).sum::<u64>()
     }

@@ -34,9 +34,13 @@ fn clip(w: usize, h: usize, luma: impl Fn(usize, usize, usize) -> u8) -> Vec<Vec
 /// Soft texture that moves 3 samples a frame under fresh noise, which averaging two
 /// references halves.
 fn camera(w: usize, h: usize) -> Vec<Vec<u8>> {
+    noisy_camera(w, h, 13)
+}
+
+fn noisy_camera(w: usize, h: usize, noise: usize) -> Vec<Vec<u8>> {
     clip(w, h, |x, y, t| {
         let (x3, wave) = (x + 3 * t, |p: usize, n: usize| (p % n).abs_diff(n / 2) * 160 / n);
-        (60 + wave(x3 + y / 2, 46) + wave(y + x3 / 3, 34) + hash(x, y, t) as usize % 13) as u8
+        (60 + wave(x3 + y / 2, 46) + wave(y + x3 / 3, 34) + hash(x, y, t) as usize % noise) as u8
     })
 }
 
@@ -79,6 +83,18 @@ fn content_decides_and_the_streams_decode() {
         verify(&format!("text {size:?}"), &e, size.0, size.1, bin.as_ref());
         assert_eq!(b_pictures(&e), 0, "text {size:?}: {:?}", e.frames);
     }
+}
+
+/// Between anchors that predict them well B pictures follow each other; where the noise leaves
+/// much of what intra costs, there is one at a time.
+#[test]
+fn several_b_pictures_only_where_prediction_is_good() {
+    let longest = |noise| {
+        let e = encode((320, 240), 3, &noisy_camera(320, 240, noise));
+        let runs = e.frames.split(|f| f.0 != FrameKind::B).map(<[_]>::len);
+        runs.max().expect("a run")
+    };
+    assert_eq!((longest(4), longest(44)), (3, 1));
 }
 
 /// The frame before a cut, and the last one, are anchors; every frame is coded once.
