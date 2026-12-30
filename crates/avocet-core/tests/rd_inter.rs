@@ -49,8 +49,8 @@ fn wave(amplitude: f64, shift: f64, noise: u64) -> Picture {
 
 fn source(pic: &Picture) -> MbPixels {
     let mut mb = MbPixels::ZERO;
-    for i in 0..256 {
-        mb.y[i] = pic.y.at(AT + i % 16, AT + i / 16);
+    for (i, y) in mb.y.iter_mut().enumerate() {
+        *y = pic.y.at(AT + i % 16, AT + i / 16);
     }
     (mb.cb, mb.cr) = ([128; 64], [128; 64]);
     mb
