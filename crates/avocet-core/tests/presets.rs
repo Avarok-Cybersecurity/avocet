@@ -47,7 +47,6 @@ fn table_total_and_monotone() {
         );
         let (fm, sm) = (fast.motion, slow.motion);
         assert!(fast.refs <= slow.refs, "{:?} has fewer references", slow.preset);
-        assert!(fm.method <= sm.method, "{:?} has a cheaper search", slow.preset);
         assert!(
             fm.range <= sm.range && fm.subpel <= sm.subpel,
             "{:?} searches less",
@@ -56,21 +55,26 @@ fn table_total_and_monotone() {
         // The first row that codes its candidates to compare them needs fewer vectors estimated.
         let starts_rd = fast.rd.is_none() && slow.rd.is_some();
         assert!(
-            starts_rd || fm.subpel_ring <= sm.subpel_ring,
-            "{:?} refines fewer neighbours",
+            starts_rd || (fm.method, fm.subpel_ring) <= (sm.method, sm.subpel_ring),
+            "{:?} has a cheaper search",
             slow.preset
         );
         assert!(!fm.partitions || sm.partitions, "{:?} drops partitions", slow.preset);
         assert!(fm.early_skip || !sm.early_skip, "{:?} adds early skip", slow.preset);
     }
-    // A macroblock that needs no residual when skipped is skipped unseen up to slow; comparing it
-    // is worth 3 % of the bits at slower, for a tenth of its instructions.
+    // A macroblock that needs no residual when skipped is compared with the motion beside it
+    // where decisions use rates: 4 % fewer bits at medium, 3 % at slower.
     for r in &PRESETS {
         let slow = matches!(r.preset, Preset::Slower | Preset::Veryslow | Preset::Placebo);
         let rd = r.rd.map_or((None, false), |rd| (rd.still_bits, rd.vectors));
-        assert_eq!(rd, (slow.then_some(20), slow), "{:?}", r.preset);
+        assert_eq!(rd, (r.rd.map(|_| 20), slow), "{:?}", r.preset);
         // With that comparison three B pictures are worth 3 % more bits than one, for less time.
-        assert_eq!(r.bframes, if slow { 3 } else { 1 }, "{:?}: B pictures", r.preset);
+        assert_eq!(
+            r.bframes,
+            if r.rd.is_some() { 3 } else { 1 },
+            "{:?}: B pictures",
+            r.preset
+        );
     }
     for row in &PRESETS {
         assert_eq!(

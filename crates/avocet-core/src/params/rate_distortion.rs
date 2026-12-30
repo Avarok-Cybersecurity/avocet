@@ -21,8 +21,8 @@ impl RateDistortion {
     /// coded, against skipping and with both transforms.
     pub(super) const fn of(preset: Preset) -> Option<RateDistortion> {
         let (within_percent, still_bits, vectors) = match preset {
-            Preset::Medium => (100, None, false),
-            Preset::Slow => (125, None, false),
+            Preset::Medium => (100, Some(20), false),
+            Preset::Slow => (125, Some(20), false),
             Preset::Slower | Preset::Veryslow | Preset::Placebo => (200, Some(20), true),
             _ => return None,
         };

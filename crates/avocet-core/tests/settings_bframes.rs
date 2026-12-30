@@ -22,7 +22,7 @@ fn bframes_resolve_and_clamp() {
         (Preset::Superfast, 1, false),
         (Preset::Veryfast, 1, false),
         (Preset::Faster, 1, true),
-        (Preset::Medium, 1, true),
+        (Preset::Medium, 3, true),
         (Preset::Slower, 3, true),
     ] {
         let p = with(|s| (s.preset, s.cabac) = (preset, Some(false)));
