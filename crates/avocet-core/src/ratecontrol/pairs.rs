@@ -6,6 +6,7 @@
 use super::lowres::{B, LowRes, search};
 use crate::inter::Mv;
 use crate::kernels::Kernels;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 type Vector = (i32, i32);
@@ -22,7 +23,7 @@ const COARSE: usize = 3;
 /// A frame's half-resolution picture and its blocks' intra costs.
 #[derive(Clone, Debug)]
 pub struct Look {
-    low: LowRes,
+    low: Arc<LowRes>,
     /// `low` halved again and again, the smallest last: fast motion is found there first.
     coarse: Vec<LowRes>,
     intra: Vec<u32>,
@@ -74,7 +75,7 @@ impl Field {
 }
 
 impl Look {
-    pub fn new(low: LowRes, k: &Kernels) -> Look {
+    pub fn new(low: Arc<LowRes>, k: &Kernels) -> Look {
         let intra = low.positions().map(|(x, y)| low.intra_cost(x, y, &low.block(x, y), k));
         Look {
             intra: intra.collect(),

@@ -61,6 +61,10 @@ All notable changes to this project are documented here. The format follows
   the hexagon. `slower`, `veryslow` and `placebo` move the chosen vectors by a quarter sample where
   rate and distortion favour it. Their streams change. `RateDistortion::still_bits`,
   `RateDistortion::still_refined`, `RateDistortion::vectors`.
+- With several threads, `medium` and every slower preset read the frames for planning (scrolls,
+  half-resolution pictures, adaptive quantisation, the choice of B pictures) on the workers
+  instead of the calling thread. Streams unchanged. `Context::reading`, `Reading`, `Estimates`,
+  `CoreEncoder::admit_read`.
 - `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`

@@ -19,7 +19,7 @@ mod shared;
 mod task;
 
 use crate::pool::workers::Workers;
-use avocet_core::encoder::{Context, CoreEncoder, EncodedFrame, FrameTask, Output};
+use avocet_core::encoder::{Context, CoreEncoder, EncodedFrame, FrameTask, Output, Reading};
 use avocet_core::frame::RefPicture;
 use avocet_core::input::SourceFrame;
 use avocet_core::ratecontrol::{FrameCost, Verdict};
@@ -46,8 +46,8 @@ pub(crate) struct Frames {
     in_flight: usize,
     ctx: Arc<Context>,
     look: look::Chain,
-    /// Frames waiting for their costs, in input order.
-    looking: VecDeque<(Arc<SourceFrame>, Receiver<FrameCost>)>,
+    /// Frames being read for planning, in input order.
+    looking: VecDeque<(Arc<SourceFrame>, Receiver<Reading>)>,
     /// Pictures planned and not yet on a thread, in coding order.
     planned: VecDeque<FrameTask>,
     flying: VecDeque<Flying>,
@@ -83,8 +83,8 @@ impl Frames {
     pub(crate) fn push(&mut self, core: &mut CoreEncoder, src: SourceFrame, out: &mut impl FnMut(Output<'_>)) {
         let src = Arc::new(src);
         if core.reads_costs() {
-            let costs = self.look.queue(&self.workers, &self.ctx, &src);
-            self.looking.push_back((src, costs));
+            let reading = self.look.queue(&self.workers, &self.ctx, &src);
+            self.looking.push_back((src, reading));
         } else {
             let mut tasks = Vec::new();
             core.admit(src, FrameCost::UNREAD, &mut tasks);
@@ -102,21 +102,21 @@ impl Frames {
         self.pump(core, out, true);
     }
 
-    /// Admits the frames whose costs have arrived (all of them when `all`, or while more
+    /// Admits the frames that have been read (all of them when `all`, or while more
     /// than `in_flight` wait).
     fn admit(&mut self, core: &mut CoreEncoder, all: bool) {
-        while let Some((_, costs)) = self.looking.front() {
-            let cost = if all || self.looking.len() > self.in_flight {
-                costs.recv().expect("a lookahead thread failed")
+        while let Some((_, reading)) = self.looking.front() {
+            let reading = if all || self.looking.len() > self.in_flight {
+                reading.recv().expect("a lookahead thread failed")
             } else {
-                match costs.try_recv() {
-                    Ok(c) => c,
+                match reading.try_recv() {
+                    Ok(r) => r,
                     Err(_) => break,
                 }
             };
             let (src, _) = self.looking.pop_front().expect("front");
             let mut tasks = Vec::new();
-            core.admit(src, cost, &mut tasks);
+            core.admit_read(src, reading, &mut &self.workers, &mut tasks);
             self.planned.extend(tasks);
         }
     }

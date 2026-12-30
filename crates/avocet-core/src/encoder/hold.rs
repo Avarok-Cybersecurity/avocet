@@ -34,9 +34,9 @@ impl CoreEncoder {
     }
 
     /// Takes the next frame in coding order, predicted in the lookahead as `ancestry` says.
-    pub(super) fn hold(&mut self, frame: Waiting, kind: FrameKind, ancestry: Ancestry) {
+    pub(super) fn hold(&mut self, mut frame: Waiting, kind: FrameKind, ancestry: Ancestry) {
         let blocks = self.ctx.geo.mb_count();
-        let masking = self.ctx.aq_offsets(&frame.src).unwrap_or_else(|| vec![0; blocks]);
+        let masking = frame.masking.take().unwrap_or_else(|| vec![0; blocks]);
         let error = self.stream_error();
         let parents = ancestry.sides.into_iter().map(|side| Parent {
             display: side.display,
