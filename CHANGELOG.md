@@ -55,11 +55,12 @@ All notable changes to this project are documented here. The format follows
   `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
 - `medium` and every slower preset no longer skip a macroblock just because its residual
   quantises to nothing: unless its error is worth 20 bits or less, it is compared with the best
-  motion in the nearest reference. They code up to three B pictures instead of one, several only
+  motion in the nearest reference (up to `slow` refined below whole samples only where it is no
+  worse than the skip). They code up to three B pictures instead of one, several only
   where prediction leaves little. `medium` and `slow` search motion over the diamond instead of
   the hexagon. `slower`, `veryslow` and `placebo` move the chosen vectors by a quarter sample where
   rate and distortion favour it. Their streams change. `RateDistortion::still_bits`,
-  `RateDistortion::vectors`.
+  `RateDistortion::still_refined`, `RateDistortion::vectors`.
 - `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`

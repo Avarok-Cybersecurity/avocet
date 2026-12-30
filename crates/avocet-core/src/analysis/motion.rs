@@ -70,10 +70,10 @@ struct Found {
     whole: u32,
 }
 
-/// Whether a whole-sample cost is so far above another reference's, the least so far, that
-/// refining it can hardly pay: by half.
-fn far(whole: u32, least: u32) -> bool {
-    u64::from(whole) * 2 > u64::from(least) * 3
+/// The most a whole-sample cost may be for its refinement to pay beside another reference's,
+/// the least so far: half more.
+fn near(least: u32) -> u32 {
+    least.saturating_add(least / 2)
 }
 
 /// Notes in `cur`, by 4x4 block, the motion of the partition over `r` (4x4 units).
@@ -108,8 +108,8 @@ impl MbSearch<'_> {
         }
     }
 
-    /// Best vector for the rectangle `r` (4x4 units) into reference `ref_idx`, refined unless
-    /// the whole-sample one is `far` from `least`.
+    /// Best vector for the rectangle `r` (4x4 units) into reference `ref_idx`, refined where
+    /// the whole-sample one costs at most `most`.
     fn search(
         &self,
         ref_idx: usize,
@@ -117,7 +117,7 @@ impl MbSearch<'_> {
         idx: usize,
         cur: &[BlockMotion; 16],
         seeds: &[Mv],
-        least: u32,
+        most: u32,
     ) -> Found {
         let mvp = predict(self.nb, cur, part, idx, ref_idx as i8);
         let m = &self.ip.motion;
@@ -145,7 +145,7 @@ impl MbSearch<'_> {
         if m.subpel_metric != Metric::Sad {
             best.1 = s.subpel_cost(best.0, m.subpel_metric);
         }
-        let (mv, refined) = if far(best.1, least) {
+        let (mv, refined) = if best.1 > most {
             best
         } else {
             s.refine(best, m.subpel, m.subpel_ring, m.subpel_metric)
@@ -188,22 +188,23 @@ impl MbSearch<'_> {
 
     /// The best 16x16 partition over every reference.
     pub fn best_16x16(&self, skip_mv: Mv) -> Candidate {
-        self.best_16x16_in(self.ip.refs.len(), skip_mv)
+        self.best_16x16_in(self.ip.refs.len(), skip_mv, u32::MAX)
     }
 
-    /// The best 16x16 partition over the first `most` references.
-    pub(super) fn best_16x16_in(&self, most: usize, skip_mv: Mv) -> Candidate {
+    /// The best 16x16 partition over the first `count` references, its vectors refined where
+    /// their whole-sample ones cost at most `most`.
+    pub(super) fn best_16x16_in(&self, count: usize, skip_mv: Mv, most: u32) -> Candidate {
         let (refs, seeds) = (self.ip.refs.len(), [skip_mv, Mv::ZERO]);
         let none = [BlockMotion::INTRA; 16];
-        let into = |r: usize, least| self.search(r, Partition::P16x16, 0, &none, &seeds, least);
-        let mut best = (0, into(0, u32::MAX));
+        let into = |r: usize, most| self.search(r, Partition::P16x16, 0, &none, &seeds, most);
+        let mut best = (0, into(0, most));
         let mut least = best.1.whole;
-        for r in 1..refs.min(most) {
+        for r in 1..refs.min(count) {
             // What a perfect match there would cost: its index and a zero difference.
             if best.1.cost <= self.lambda * (ref_bits(r, refs) + mvd_bits(Mv::ZERO, Mv::ZERO)) {
                 break;
             }
-            let found = into(r, least);
+            let found = into(r, most.min(near(least)));
             least = least.min(found.whole);
             if found.cost < best.1.cost {
                 best = (r, found);

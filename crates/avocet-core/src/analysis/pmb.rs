@@ -105,12 +105,16 @@ pub fn analyse_p_mb(
         k,
     };
     // Beside a skip that codes nothing, only the nearest reference's 16x16 is looked at.
-    let c16 = search.best_16x16_in(if still { 1 } else { ip.refs.len() }, skip);
+    let skipped = still.then(|| k.distortion_n(ap.metric, &src.y, &out.recon.y, 16));
+    let c16 = match (skipped, rd) {
+        (Some(cost), Some(rd)) => search.best_16x16_in(1, skip, rd.refined_beside(cost)),
+        _ => search.best_16x16(skip),
+    };
     let mut best: Candidate = Candidate {
         pred: c16.pred,
         cost: c16.cost + lam * PART_BITS[0].1,
     };
-    if still && k.distortion_n(ap.metric, &src.y, &out.recon.y, 16) <= best.cost {
+    if skipped.is_some_and(|cost| cost <= best.cost) {
         return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), false, out);
     }
     let mut tried = [Some(best), None, None, None];

@@ -120,8 +120,9 @@ impl Look {
         let block = |(at, (x, y)): (usize, (usize, usize))| {
             let src = self.low.block(x, y);
             let [a, b] = sides.map(|(from, f)| from.low.block_moved(x, y, f.vectors[at]));
-            let both = core::array::from_fn(|i| (u16::from(a[i]) + u16::from(b[i])).div_ceil(2) as u8);
-            let [a, b, both] = [a, b, both].map(|p| k.satd(&src, B, &p, B, B, B));
+            let both: [u8; B * B] = core::array::from_fn(|i| (u16::from(a[i]) + u16::from(b[i])).div_ceil(2) as u8);
+            let both = k.satd(&src, B, &both, B, B, B);
+            let [a, b] = sides.map(|(_, f)| f.costs[at]);
             let (cost, second) = [(b, 2), (both, 1)]
                 .into_iter()
                 .fold((a, 0), |m, c| if c.0 < m.0 { c } else { m });

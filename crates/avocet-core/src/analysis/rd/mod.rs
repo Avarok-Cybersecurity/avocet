@@ -106,6 +106,12 @@ impl Rd<'_> {
             .is_none_or(|bits| distortion(src, recon) << 20 <= lambda(qp) * u64::from(BIT) * u64::from(bits))
     }
 
+    /// The most the whole-sample vector compared with a skip that costs `skipped` may cost to be
+    /// refined.
+    pub fn refined_beside(&self, skipped: u32) -> u32 {
+        if self.search.still_refined { u32::MAX } else { skipped }
+    }
+
     /// The cost of `mb` as decided and constructed, against the source `src`.
     pub fn cost(&self, src: &MbPixels, mb: &MbState) -> u64 {
         self.of(mb, distortion(src, &mb.recon))
