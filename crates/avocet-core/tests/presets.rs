@@ -63,11 +63,13 @@ fn table_total_and_monotone() {
         assert!(fm.early_skip || !sm.early_skip, "{:?} adds early skip", slow.preset);
     }
     // A macroblock that needs no residual when skipped is compared with the motion beside it
-    // where decisions use rates: 4 % fewer bits at medium, 3 % at slower.
+    // where decisions use rates: 4 % fewer bits at medium, 3 % at slower. That motion is always
+    // refined from slower on: 2 % fewer bits, for a tenth of medium's instructions.
     for r in &PRESETS {
         let slow = matches!(r.preset, Preset::Slower | Preset::Veryslow | Preset::Placebo);
-        let rd = r.rd.map_or((None, false), |rd| (rd.still_bits, rd.vectors));
-        assert_eq!(rd, (r.rd.map(|_| 20), slow), "{:?}", r.preset);
+        let rd =
+            r.rd.map_or((None, false, false), |rd| (rd.still_bits, rd.still_refined, rd.vectors));
+        assert_eq!(rd, (r.rd.map(|_| 20), slow, slow), "{:?}", r.preset);
         // With that comparison three B pictures are worth 3 % more bits than one, for less time.
         assert_eq!(
             r.bframes,
