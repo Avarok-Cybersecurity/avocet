@@ -7,7 +7,7 @@ use crate::frame::RefPicture;
 use crate::inter::mvpred::{MotionNb, predict};
 use crate::inter::search::{Block, Search, Window, mvd_bits};
 use crate::inter::weight::PredWeights;
-use crate::inter::{Area, BlockMotion, Mv, MvLimits, Partition};
+use crate::inter::{Area, BlockMotion, Mv, MvLimits, PartRect, Partition};
 use crate::kernels::Kernels;
 use crate::params::{Metric, Motion};
 
@@ -76,20 +76,17 @@ fn far(whole: u32, least: u32) -> bool {
     u64::from(whole) * 2 > u64::from(least) * 3
 }
 
+/// Notes in `cur`, by 4x4 block, the motion of the partition over `r` (4x4 units).
+pub(super) fn place(cur: &mut [BlockMotion; 16], r: &PartRect, m: BlockMotion) {
+    for by in r.y..r.y + r.h {
+        cur[4 * by + r.x..4 * by + r.x + r.w].fill(m);
+    }
+}
+
 impl MbSearch<'_> {
-    /// Best vector for the rectangle `r` (4x4 units) into reference `ref_idx`, refined unless
-    /// the whole-sample one is `far` from `least`.
-    fn search(
-        &self,
-        ref_idx: usize,
-        part: Partition,
-        idx: usize,
-        cur: &[BlockMotion; 16],
-        seeds: &[Mv],
-        least: u32,
-    ) -> Found {
-        let r = part.rect(idx);
-        let mvp = predict(self.nb, cur, part, idx, ref_idx as i8);
+    /// The search of the rectangle `r` (4x4 units) in reference `ref_idx`, around `mvp` as far
+    /// as vectors may point.
+    pub(super) fn of(&self, r: &PartRect, ref_idx: usize, mvp: Mv) -> Search<'_> {
         let pic = self.ip.search[ref_idx];
         let block = Block {
             src: &self.src[4 * r.y * 16 + 4 * r.x..],
@@ -101,16 +98,30 @@ impl MbSearch<'_> {
                 h: 4 * r.h,
             },
         };
-        let m = &self.ip.motion;
-        let bounds = Window::bounds(pic, &block, &self.ip.limits);
-        let mut s = Search {
+        Search {
             r: pic,
             block,
             mvp,
             lambda: self.lambda,
-            window: bounds,
+            window: Window::bounds(pic, &block, &self.ip.limits),
             k: self.k,
-        };
+        }
+    }
+
+    /// Best vector for the rectangle `r` (4x4 units) into reference `ref_idx`, refined unless
+    /// the whole-sample one is `far` from `least`.
+    fn search(
+        &self,
+        ref_idx: usize,
+        part: Partition,
+        idx: usize,
+        cur: &[BlockMotion; 16],
+        seeds: &[Mv],
+        least: u32,
+    ) -> Found {
+        let mvp = predict(self.nb, cur, part, idx, ref_idx as i8);
+        let m = &self.ip.motion;
+        let mut s = self.of(&part.rect(idx), ref_idx, mvp);
         let mut cands = [Mv::ZERO; 9];
         let mut n = 0;
         let nbs = [self.nb.left[0], self.nb.top[0], self.nb.top_right, self.nb.top_left];
@@ -129,7 +140,7 @@ impl MbSearch<'_> {
         // Candidates anywhere in the bounds (large motion leaves the median behind); the
         // descent and the refinement stay within the range around the best of them.
         let start = s.start(&cands[..n]);
-        s.window = Window::around(bounds, start.0, m.range);
+        s.window = Window::around(s.window, start.0, m.range);
         let mut best = s.descend_from(start, m.method);
         if m.subpel_metric != Metric::Sad {
             best.1 = s.subpel_cost(best.0, m.subpel_metric);
@@ -169,27 +180,25 @@ impl MbSearch<'_> {
             pred.mv[idx] = mv;
             pred.mvd[idx] = mv - found.mvp;
             cost += found.cost;
-            let r = part.rect(idx);
-            for by in r.y..r.y + r.h {
-                for bx in r.x..r.x + r.w {
-                    cur[4 * by + bx] = BlockMotion {
-                        ref_idx: ref_idx as i8,
-                        mv,
-                    };
-                }
-            }
+            let ref_idx = ref_idx as i8;
+            place(&mut cur, &part.rect(idx), BlockMotion { ref_idx, mv });
         }
         Candidate { pred, cost }
     }
 
     /// The best 16x16 partition over every reference.
     pub fn best_16x16(&self, skip_mv: Mv) -> Candidate {
+        self.best_16x16_in(self.ip.refs.len(), skip_mv)
+    }
+
+    /// The best 16x16 partition over the first `most` references.
+    pub(super) fn best_16x16_in(&self, most: usize, skip_mv: Mv) -> Candidate {
         let (refs, seeds) = (self.ip.refs.len(), [skip_mv, Mv::ZERO]);
         let none = [BlockMotion::INTRA; 16];
         let into = |r: usize, least| self.search(r, Partition::P16x16, 0, &none, &seeds, least);
         let mut best = (0, into(0, u32::MAX));
         let mut least = best.1.whole;
-        for r in 1..refs {
+        for r in 1..refs.min(most) {
             // What a perfect match there would cost: its index and a zero difference.
             if best.1.cost <= self.lambda * (ref_bits(r, refs) + mvd_bits(Mv::ZERO, Mv::ZERO)) {
                 break;

@@ -63,6 +63,13 @@ fn table_total_and_monotone() {
         assert!(!fm.partitions || sm.partitions, "{:?} drops partitions", slow.preset);
         assert!(fm.early_skip || !sm.early_skip, "{:?} adds early skip", slow.preset);
     }
+    // A macroblock that needs no residual when skipped is skipped unseen up to slow; comparing it
+    // is worth 3 % of the bits at slower, for a tenth of its instructions.
+    for r in &PRESETS {
+        let slow = matches!(r.preset, Preset::Slower | Preset::Veryslow | Preset::Placebo);
+        let rd = r.rd.map_or((None, false), |rd| (rd.still_bits, rd.vectors));
+        assert_eq!(rd, (slow.then_some(20), slow), "{:?}", r.preset);
+    }
     for row in &PRESETS {
         assert_eq!(
             row.entropy,

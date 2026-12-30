@@ -9,15 +9,18 @@ mod choice;
 mod chroma;
 pub mod intra;
 mod intra_code;
+mod luma_cost;
 pub mod p;
 pub mod rates;
 mod residual;
 pub mod trellis;
+mod vectors;
 
 use self::rates::BlockRates;
-use super::decision::MbHead;
+use super::decision::{LumaMode, MbHead};
 use super::state::{MbPixels, MbState};
 use super::window::Window;
+use crate::entropy::cabac::meter::BIT;
 use crate::entropy::cabac::{Cabac, InitSet, Meter};
 use crate::entropy::mb_layer::{self, MbLayerCfg};
 use crate::entropy::{MbSummary, SliceKind, SyntaxCtx};
@@ -95,6 +98,14 @@ impl Rd<'_> {
         u64::from(cost) * 100 <= u64::from(least) * u64::from(self.search.within_percent)
     }
 
+    /// Whether the skipped macroblock `recon`, whose residual quantises to nothing, needs no
+    /// comparison with coding one: its error is worth few bits.
+    pub fn settled(&self, src: &MbPixels, recon: &MbPixels, qp: u8) -> bool {
+        self.search
+            .still_bits
+            .is_none_or(|bits| distortion(src, recon) << 20 <= lambda(qp) * u64::from(BIT) * u64::from(bits))
+    }
+
     /// The cost of `mb` as decided and constructed, against the source `src`.
     pub fn cost(&self, src: &MbPixels, mb: &MbState) -> u64 {
         self.of(mb, distortion(src, &mb.recon))
@@ -106,6 +117,14 @@ impl Rd<'_> {
         cabac.meter_mut().reset();
         write(&self.row.slice, self.row.qp_pred, self.win, mb, &mut cabac);
         (distortion << 20) + lambda(mb.head.qp) * u64::from(cabac.meter().bits())
+    }
+
+    /// The bits, in 1 / 256, of mb_type and the motion of the inter macroblock `mode`.
+    fn motion_bits(&self, mode: &LumaMode, syn: &SyntaxCtx) -> u32 {
+        let mut cabac = self.row.cabac.clone();
+        cabac.meter_mut().reset();
+        mb_layer::motion(mode, syn, &mut cabac);
+        cabac.meter().bits()
     }
 
     fn syntax<'b>(&'b self, head: &'b MbHead) -> SyntaxCtx<'b> {

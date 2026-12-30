@@ -72,6 +72,7 @@ pub fn analyse_p_mb(
     // decision lands on it.
     let (sp, k) = (skip_pred(skip), &ap.kernels);
     let mut held = Held::Nothing;
+    let mut still = false;
     if ip.motion.early_skip {
         let sad = if let Some((pred, stride)) = luma_in_place(ip.refs, &ip.weights, (x0, y0), skip) {
             k.sad16(&src.y, 16, pred, stride, 16)
@@ -86,7 +87,8 @@ pub fn analyse_p_mb(
             }
             predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &sp, k, &mut out.recon);
             held = Held::All;
-            if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
+            still = inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels);
+            if still && rd.is_none_or(|rd| rd.settled(src, &out.recon, qp)) {
                 return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), false, out);
             }
         }
@@ -102,19 +104,23 @@ pub fn analyse_p_mb(
         metric: ap.metric,
         k,
     };
-    let c16 = search.best_16x16(skip);
+    // Beside a skip that codes nothing, only the nearest reference's 16x16 is looked at.
+    let c16 = search.best_16x16_in(if still { 1 } else { ip.refs.len() }, skip);
     let mut best: Candidate = Candidate {
         pred: c16.pred,
         cost: c16.cost + lam * PART_BITS[0].1,
     };
+    if still && k.distortion_n(ap.metric, &src.y, &out.recon.y, 16) <= best.cost {
+        return head(LumaMode::PSkip { mv: skip }, qp, LevelMap::default(), false, out);
+    }
     let mut tried = [Some(best), None, None, None];
     // Where 16x16 leaves nothing to code, finer motion has little to gain.
-    let whole = rd.is_some() && {
+    let whole = rd.is_some() && !still && {
         predict_mb_luma(ip.refs, &ip.weights, x0, y0, &best.pred, k, &mut out.recon);
         predict_mb_chroma(ip.refs, &ip.weights, x0, y0, &best.pred, k, &mut out.recon);
         inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels)
     };
-    if ip.motion.partitions && !whole {
+    if ip.motion.partitions && !still && !whole {
         let (r, seed) = (usize::from(c16.pred.ref_idx[0]), c16.pred.mv[0]);
         // Quarters first: where they cost clearly more than the whole, halves do not pay.
         let order = if ip.motion.every_half { [1, 2, 3] } else { [3, 2, 1] };
@@ -136,7 +142,7 @@ pub fn analyse_p_mb(
         }
     }
     if let Some(rd) = rd {
-        return rd::p::decide(rd, ctx, edges, src, ip, ap, sp, (&tried, best.cost), out);
+        return rd::p::decide(rd, ctx, edges, src, ap, sp, (&tried, best.cost), &search, out);
     }
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).

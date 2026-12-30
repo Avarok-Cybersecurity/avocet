@@ -66,7 +66,7 @@ fn luma8(rd: &Rd, src: &MbPixels, qp: u8, ap: &AnalysisParams, out: &mut MbState
     for b8 in 0..4 {
         let (pred, mut l) = (take8(&recon.y, b8), [0; 64]);
         let of_block = (&take8(&src.y, b8), &pred);
-        let coded = block8(rd, quadrant_bits(rd, &syn, cbp, b8), of_block, qp, ap.max_level, &mut l);
+        let coded = block8(rd, quadrant_bits(rd, &syn, cbp, b8), of_block, qp, ap.max_level, &mut l).map;
         if coded == 0 {
             continue;
         }
