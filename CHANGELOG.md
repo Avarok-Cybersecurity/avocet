@@ -50,9 +50,9 @@ All notable changes to this project are documented here. The format follows
   the encoder holds as many source pictures; `--rc-lookahead <n>` sets how many, and
   `--no-mbtree`, `--bframes 0` or `--tune zerolatency` turn it off. These presets also use a
   pbratio of 1.3 instead of 1.6. Bits at equal quality fall by about 12 % (VMAF) and 5 % (XPSNR)
-  on the mean of nine clips. They rise by XPSNR on `blue_sky` (7 to 8 %), `old_town_cross` (3 % at
-  `slow` and `slower`) and the generated screen share (1 to 3 %), and on `sintel` at `slow` and
-  `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
+  on the mean of nine clips. They rise by XPSNR on `old_town_cross` (2 to 5 %) and `blue_sky`
+  (2 % at `medium` and `slow`), and on `sintel` by VMAF NEG and PSNR (3 to 4 %).
+  `Params::lookahead`, `Settings::lookahead`.
 - `medium` and every slower preset no longer skip a macroblock just because its residual
   quantises to nothing: unless its error is worth 20 bits or less, it is compared with the best
   motion in the nearest reference (up to `slow` refined below whole samples only where it is no
