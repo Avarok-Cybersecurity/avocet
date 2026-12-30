@@ -147,7 +147,12 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         // One non-reference B picture between anchors where measured (18-bframes-record):
         // 0.3-1.3 dB more PSNR-Y at each clip's target bitrate for -10 % to +30 % speed. More
         // cost bits on fast motion (tractor, sintel) while B macroblocks have one partition.
-        bframes: 1,
+        // Three where a skip is compared with the motion beside it (`RateDistortion::still_bits`):
+        // before that, B pictures that stood still too soon made more than one lose.
+        bframes: match preset {
+            Preset::Slower | Preset::Veryslow | Preset::Placebo => 3,
+            _ => 1,
+        },
         // The fast rows spend no time on it: fixed, they lose on scrolling text.
         adapt_b: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
         lookahead: lookahead(preset),

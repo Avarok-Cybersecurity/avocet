@@ -69,6 +69,8 @@ fn table_total_and_monotone() {
         let slow = matches!(r.preset, Preset::Slower | Preset::Veryslow | Preset::Placebo);
         let rd = r.rd.map_or((None, false), |rd| (rd.still_bits, rd.vectors));
         assert_eq!(rd, (slow.then_some(20), slow), "{:?}", r.preset);
+        // With that comparison three B pictures are worth 3 % more bits than one, for less time.
+        assert_eq!(r.bframes, if slow { 3 } else { 1 }, "{:?}: B pictures", r.preset);
     }
     for row in &PRESETS {
         assert_eq!(
