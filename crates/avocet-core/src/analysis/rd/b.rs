@@ -1,8 +1,9 @@
 //! A macroblock of a B picture by rate and distortion.
 
-use super::Rd;
 use super::choice::Choice;
-use crate::analysis::bmb::{INTRA_IN_B_BITS, b_inter};
+use super::luma_cost::LumaCost;
+use super::{Rd, vectors};
+use crate::analysis::bmb::{BParams, INTRA_IN_B_BITS, b_inter};
 use crate::analysis::cost::lambda;
 use crate::analysis::ctx::MbCtx;
 use crate::analysis::decide::AnalysisParams;
@@ -24,7 +25,7 @@ pub fn decide(
     ctx: &MbCtx,
     edges: impl FnOnce() -> Neighbours,
     src: &SourceMb,
-    lists: bpred::Lists,
+    bp: &BParams,
     ap: &AnalysisParams,
     (direct, skip): ([BiMotion; 4], LumaMode),
     (cands, mvd, least): (&[Candidate], [Mv; 2], u32),
@@ -32,6 +33,7 @@ pub fn decide(
     out: &mut MbState,
 ) {
     let k = &ap.kernels;
+    let lists = [bp.l0.refs, bp.l1.refs];
     let (x0, y0) = ((16 * ctx.mb_x) as isize, (16 * ctx.mb_y) as isize);
     let mut pred = MbPixels::ZERO;
     let mut choice = Choice::new(rd, src, ap, ctx.qp, out);
@@ -58,6 +60,16 @@ pub fn decide(
                     );
                 }
             }
+        }
+    }
+    if let (true, LumaMode::BInter(from)) = (rd.search.vectors, choice.head().luma_mode) {
+        let head = *choice.head();
+        let to = vectors::b(&mut LumaCost::new(rd, src, ap, &head), (src, ap), bp, (x0, y0), from);
+        if to != from {
+            let all = [to.motion; 4];
+            bpred::luma(lists, x0, y0, &all, &mut pred.y, k);
+            bpred::chroma(lists, x0, y0, &all, &mut pred, k);
+            choice.inter_alike(LumaMode::BInter(to), &pred);
         }
     }
     if intra {

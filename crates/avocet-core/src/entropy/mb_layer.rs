@@ -61,6 +61,22 @@ fn b_pred<W: EntropyWriter>(p: &BPred, ctx: &SyntaxCtx, w: &mut W) {
     }
 }
 
+/// mb_type and the motion of the inter macroblock `mode`, which is not skipped.
+pub fn motion<W: EntropyWriter>(mode: &LumaMode, ctx: &SyntaxCtx, w: &mut W) {
+    match mode {
+        LumaMode::Inter(p) => {
+            w.mb_type(ctx, MbType::P(p.part));
+            inter_pred(p, ctx, w);
+        }
+        LumaMode::BInter(p) => {
+            w.mb_type(ctx, MbType::B(p.mb_type()));
+            b_pred(p, ctx, w);
+        }
+        LumaMode::BDirect { skip: false, .. } => w.mb_type(ctx, MbType::B(0)),
+        _ => unreachable!("neither a skipped nor an intra macroblock codes motion"),
+    }
+}
+
 /// The slice's picture parameters that shape the macroblock syntax.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MbLayerCfg {
@@ -116,27 +132,13 @@ pub fn write<W: EntropyWriter>(
             }
             false
         }
-        LumaMode::Inter(p) => {
-            w.mb_type(ctx, MbType::P(p.part));
+        LumaMode::Inter(_) | LumaMode::BInter(_) | LumaMode::BDirect { .. } | LumaMode::PSkip { .. } => {
+            motion(&d.luma_mode, ctx, w);
             false
-        }
-        LumaMode::BDirect { skip: false, .. } => {
-            w.mb_type(ctx, MbType::B(0));
-            false
-        }
-        LumaMode::BInter(p) => {
-            w.mb_type(ctx, MbType::B(p.mb_type()));
-            false
-        }
-        LumaMode::PSkip { .. } | LumaMode::BDirect { skip: true, .. } => {
-            unreachable!("a skipped macroblock has no macroblock_layer")
         }
     };
-    match &d.luma_mode {
-        LumaMode::Inter(p) => inter_pred(p, ctx, w),
-        LumaMode::BInter(p) => b_pred(p, ctx, w),
-        LumaMode::BDirect { .. } => {}
-        _ => w.intra_pred(ctx, &intra_pred_syntax(d, ctx)),
+    if d.is_intra() {
+        w.intra_pred(ctx, &intra_pred_syntax(d, ctx));
     }
     if !i16 {
         w.cbp(ctx, cbp_l, cbp_c);

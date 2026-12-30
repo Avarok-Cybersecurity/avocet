@@ -36,12 +36,26 @@ pub(super) fn predict_mb_luma(
     out: &mut MbPixels,
 ) {
     for idx in 0..p.part.count() {
-        let (luma, px, py) = part_area(p, idx, x0, y0);
-        let pic = refs[usize::from(p.ref_idx[idx])];
-        predict_luma(pic, luma, p.mv[idx], &mut out.y[py * 16 + px..], 16, k);
-        if let (0, Some(l)) = (p.ref_idx[idx], wp.luma) {
-            weigh(&mut out.y[py * 16 + px..], 16, luma.w, luma.h, wp.luma_log2_denom, l);
-        }
+        predict_part_luma(refs, wp, (x0, y0), p, idx, k, &mut out.y);
+    }
+}
+
+/// `predict_mb_luma` of partition `idx` alone.
+pub(super) fn predict_part_luma(
+    refs: &[&RefPicture],
+    wp: &PredWeights,
+    (x0, y0): (isize, isize),
+    p: &InterPred,
+    idx: usize,
+    k: &Kernels,
+    out: &mut [u8; 256],
+) {
+    let (luma, px, py) = part_area(p, idx, x0, y0);
+    let pic = refs[usize::from(p.ref_idx[idx])];
+    let out = &mut out[py * 16 + px..];
+    predict_luma(pic, luma, p.mv[idx], out, 16, k);
+    if let (0, Some(l)) = (p.ref_idx[idx], wp.luma) {
+        weigh(out, 16, luma.w, luma.h, wp.luma_log2_denom, l);
     }
 }
 

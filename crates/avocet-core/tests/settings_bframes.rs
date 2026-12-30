@@ -18,17 +18,17 @@ fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
 #[test]
 fn bframes_resolve_and_clamp() {
     assert_eq!(with(|_| {}).bframes, 1, "design 18: the ultrafast row codes one");
-    for (preset, want) in [
-        (Preset::Superfast, false),
-        (Preset::Veryfast, false),
-        (Preset::Faster, true),
-        (Preset::Medium, true),
-        (Preset::Slower, true),
+    for (preset, bframes, want) in [
+        (Preset::Superfast, 1, false),
+        (Preset::Veryfast, 1, false),
+        (Preset::Faster, 1, true),
+        (Preset::Medium, 1, true),
+        (Preset::Slower, 3, true),
     ] {
         let p = with(|s| (s.preset, s.cabac) = (preset, Some(false)));
         assert_eq!(
             (p.bframes, p.adapt_b),
-            (1, want),
+            (bframes, want),
             "{preset:?}: the slower rows choose by content"
         );
     }

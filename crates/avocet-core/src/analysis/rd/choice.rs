@@ -31,6 +31,11 @@ impl<'a> Choice<'a> {
         }
     }
 
+    /// The cheapest macroblock so far.
+    pub fn head(&self) -> &MbHead {
+        &self.out.head
+    }
+
     /// Keeps the trial if it is the cheapest; whether it was.
     fn take(&mut self) -> bool {
         let cost = self.rd.cost(self.src, &self.trial);
@@ -51,6 +56,20 @@ impl<'a> Choice<'a> {
 
     /// The inter macroblock `mode`, whose prediction is `pred`, with each transform it may have.
     pub fn inter(&mut self, mode: LumaMode, pred: &MbPixels) {
+        self.inter_as(mode, pred, None);
+    }
+
+    /// The inter macroblock `mode` with the transform of the cheapest so far.
+    pub fn inter_alike(&mut self, mode: LumaMode, pred: &MbPixels) {
+        let size = if self.out.head.inter_8x8 {
+            TransformSize::T8x8
+        } else {
+            TransformSize::T4x4
+        };
+        self.inter_as(mode, pred, Some(size));
+    }
+
+    fn inter_as(&mut self, mode: LumaMode, pred: &MbPixels, only: Option<TransformSize>) {
         self.trial.recon.clone_from(pred);
         let both = TransformSize::may_be_8x8(&mode, self.ap);
         let qpc = chroma_qp(self.qp, self.ap.chroma_qp_offset);
@@ -58,10 +77,10 @@ impl<'a> Choice<'a> {
         // Both transforms leave the same chroma.
         chroma::code(self.rd, self.src, self.qp, qpc, self.ap, &mut self.trial);
         for size in [TransformSize::T4x4, TransformSize::T8x8] {
-            if size == TransformSize::T4x4 || both {
+            if only.map_or(size == TransformSize::T4x4 || both, |only| size == only) {
                 self.trial.recon.y = pred.y;
                 residual::luma(self.rd, self.src, self.qp, self.ap, size, &mut self.trial);
-                if self.take() && size == TransformSize::T4x4 && both {
+                if self.take() && size == TransformSize::T4x4 && both && only.is_none() {
                     self.trial.take_all_but_luma(self.out);
                 }
             }

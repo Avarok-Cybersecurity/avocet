@@ -70,9 +70,11 @@ pub fn analyse_b_mb(
         skip: uniform(&direct),
         motion: direct,
     };
+    let mut still = false;
     if bp.l0.motion.early_skip && ap.kernels.sad16(&src.y, 16, &out.recon.y, 16, 16) < skip_bound {
         bpred::chroma(lists, x0, y0, &direct, &mut out.recon, &ap.kernels);
-        if inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels) {
+        still = inter_code::codes_nothing(src, &out.recon, qp, qpc, ap, &mut out.levels);
+        if still && rd.is_none_or(|rd| rd.settled(src, &out.recon, qp)) {
             return head(skip, qp, LevelMap::default(), false, out);
         }
     }
@@ -125,6 +127,9 @@ pub fn analyse_b_mb(
         ),
     ];
     let best = cands.into_iter().min_by_key(|c| c.1).expect("four candidates");
+    if still && best.0.is_none() {
+        return head(skip, qp, LevelMap::default(), false, out);
+    }
     // Intra is tried only next to intra: left or above intra in both lists' motion, or an
     // intra co-located block in the anchor. Elsewhere it nearly never wins in a B picture
     // and costs 4 % of parkrun's time (18-bframes-record).
@@ -134,17 +139,20 @@ pub fn analyse_b_mb(
         || intra_nb(mnb[0].top[0], mnb[1].top[0])
         || bp.col[ctx.addr].iter().any(|b| b.ref_idx < 0);
     if let Some(rd) = rd {
+        // Beside a skip that codes nothing, only the motion estimated cheapest is coded.
+        let pair = [cands[0], best];
+        let cands = if still { &pair[..] } else { &cands[..] };
         let mvd = [c0.pred.mvd[0], c1.pred.mvd[0]];
         return rd::b::decide(
             rd,
             ctx,
             edges,
             src,
-            lists,
+            bp,
             ap,
             (direct, skip),
-            (&cands, mvd, best.1),
-            near_intra,
+            (cands, mvd, best.1),
+            near_intra && !still,
             out,
         );
     }

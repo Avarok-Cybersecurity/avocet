@@ -125,7 +125,7 @@ pub(super) fn quadrant_bits(rd: &Rd, syn: &SyntaxCtx, cbp: u8, b8: usize) -> [u3
     [false, true].map(|bin| rd.meter().cost(ctx, bin))
 }
 
-/// The levels of an 8x8 block into `out` (raster order), and which are not zero by position;
+/// The levels of an 8x8 block into `out` (raster order), and the choice they are;
 /// `[empty, coded]` are the bits of its coded_block_pattern bin.
 pub(super) fn block8(
     rd: &Rd,
@@ -134,13 +134,13 @@ pub(super) fn block8(
     qp: u8,
     max_level: i32,
     out: &mut [i32; 64],
-) -> u64 {
+) -> Chosen {
     let q = quant8(qp, DeadZone::Inter, max_level);
     let w = dct8::forward8x8(&residual(src, pred));
     let mut raster = [0u32; 64];
     magnitudes(&w, (&q.mf[..], q.qbits - STEP.ilog2()), &mut raster);
     if !raster.iter().fold(false, |any, &m| any | may_have_level(m)) {
-        return 0;
+        return Chosen::default();
     }
     let mag_at = |k: usize| raster[usize::from(ORDER8[k])];
     let may = (0..64).fold(0, |may, k| may | u64::from(may_have_level(mag_at(k))) << k);
@@ -160,5 +160,5 @@ pub(super) fn block8(
             i32::from(mag[k])
         };
     }
-    c.map
+    c
 }

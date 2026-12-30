@@ -41,7 +41,8 @@ pub fn intra8<'a>(
             head.qp,
             max_level,
             &mut out,
-        );
+        )
+        .map;
         cbp |= u8::from(map != 0) << b8;
         out
     }

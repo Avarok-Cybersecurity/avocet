@@ -53,6 +53,11 @@ All notable changes to this project are documented here. The format follows
   on the mean of nine clips. They rise by XPSNR on `blue_sky` (7 to 8 %), `old_town_cross` (3 % at
   `slow` and `slower`) and the generated screen share (1 to 3 %), and on `sintel` at `slow` and
   `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
+- `slower`, `veryslow` and `placebo` no longer skip a macroblock just because its residual
+  quantises to nothing: unless its error is worth 20 bits or less, it is compared with the best
+  motion in the nearest reference. They move the chosen vectors by a quarter sample where rate and
+  distortion favour it, and code up to three B pictures instead of one. Their streams change.
+  `RateDistortion::still_bits`, `RateDistortion::vectors`.
 - `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`
