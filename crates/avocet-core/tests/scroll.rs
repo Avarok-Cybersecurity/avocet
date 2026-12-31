@@ -85,10 +85,9 @@ fn a_few_rows_that_match_by_chance_are_no_scroll() {
 }
 
 #[test]
-fn the_rows_from_faster_on_search_for_scrolls() {
+fn the_rows_from_superfast_on_search_for_scrolls() {
     for r in PRESETS {
-        let fast = matches!(r.preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast);
-        assert_eq!(r.scroll, !fast, "{:?}", r.preset);
+        assert_eq!(r.scroll, r.preset != Preset::Ultrafast, "{:?}", r.preset);
     }
 }
 
