@@ -121,3 +121,34 @@ fn a_scroll_is_looked_for_in_every_fourth_column_first() {
         "only columns outside the sample scrolled"
     );
 }
+
+/// A row that codes no B pictures by content hashes one column in four and reads the distance
+/// off those alone.
+#[test]
+fn a_sample_of_the_columns_gives_the_distance_too() {
+    let page_at = |by: i32| {
+        let mut p = Plane::new(256, H);
+        for y in 0..H {
+            for x in 0..256 {
+                p.set(x, y, page(y as i32 + by, x, |_| false));
+            }
+        }
+        p
+    };
+    let first = RowHashes::sample_of(&page_at(1000));
+    for by in [-49, 5, 64] {
+        let moved = RowHashes::sample_of(&page_at(1000 + by));
+        assert_eq!(moved.distance_from(&first), by, "scrolled by {by}");
+    }
+    assert_eq!(RowHashes::sample_of(&page_at(1000)).distance_from(&first), 0, "still");
+    assert_eq!(
+        RowHashes::sample_of(&page_at(5000)).distance_from(&first),
+        0,
+        "unrelated"
+    );
+    assert_ne!(
+        first,
+        RowHashes::of(&page_at(1000)),
+        "three columns in four are not hashed"
+    );
+}
