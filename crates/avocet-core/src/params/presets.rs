@@ -174,15 +174,17 @@ use SubpelRing::{Cross, Square};
 
 /// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
-/// codes without AQ or deblocking (`row`). medium and slow, which decide by rate and
-/// distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits. Both search
-/// by the diamond, as the lookahead's vectors start them near: 7 % fewer for 0.2-0.3 % more.
+/// codes without AQ or deblocking (`row`). The rows from veryfast to slow, which decide by rate
+/// and distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits at medium.
+/// They search by the diamond, as the lookahead's vectors start them near: 7 % fewer for
+/// 0.2-0.3 % more. veryfast keeps superfast's search otherwise; faster and fast are medium with
+/// one B picture and a short lookahead.
 pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Ultrafast, 1, (Diamond, (2, Cross), false, true)),
     row(Preset::Superfast, 1, (Diamond, (2, Square), false, true)),
-    row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
-    row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
+    row(Preset::Veryfast, 1, (Diamond, (2, Cross), false, true)),
+    row(Preset::Faster, 2, (Diamond, (3, Cross), true, true)),
+    row(Preset::Fast, 2, (Diamond, (3, Cross), true, true)),
     row(Preset::Medium, 2, (Diamond, (3, Cross), true, true)),
     row(Preset::Slow, 5, (Diamond, (3, Cross), true, true)),
     row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
