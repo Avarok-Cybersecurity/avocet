@@ -150,7 +150,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         // Three where a skip is compared with the motion beside it (`RateDistortion::still_bits`):
         // before that, B pictures that stood still too soon made more than one lose.
         bframes: match preset {
-            Preset::Slower | Preset::Veryslow | Preset::Placebo => 3,
+            Preset::Medium | Preset::Slow | Preset::Slower | Preset::Veryslow | Preset::Placebo => 3,
             _ => 1,
         },
         // The fast rows spend no time on it: fixed, they lose on scrolling text.
@@ -172,15 +172,16 @@ use SubpelRing::{Cross, Square};
 /// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
 /// codes without AQ or deblocking (`row`). medium and slow, which decide by rate and
-/// distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits.
+/// distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits. Both search
+/// by the diamond, as the lookahead's vectors start them near: 7 % fewer for 0.2-0.3 % more.
 pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Ultrafast, 1, (Diamond, (2, Cross), false, true)),
     row(Preset::Superfast, 1, (Diamond, (2, Square), false, true)),
     row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
     row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
-    row(Preset::Medium, 2, (Hexagon, (3, Cross), true, true)),
-    row(Preset::Slow, 5, (Hexagon, (3, Cross), true, true)),
+    row(Preset::Medium, 2, (Diamond, (3, Cross), true, true)),
+    row(Preset::Slow, 5, (Diamond, (3, Cross), true, true)),
     row(Preset::Slower, 8, (Hexagon, (3, Square), true, true)),
     row(Preset::Veryslow, 16, (Hexagon, (3, Square), true, true)),
     row(Preset::Placebo, 16, (Hexagon, (3, Square), true, false)),

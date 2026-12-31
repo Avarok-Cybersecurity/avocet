@@ -107,6 +107,7 @@ impl CoreEncoder {
             poc,
             scroll,
             near,
+            masking: _,
         } = frame;
         let frame_num = self.frame_num_of(kind);
         let (l0, l1): (Vec<RefMeta>, Vec<RefMeta>) = match kind {

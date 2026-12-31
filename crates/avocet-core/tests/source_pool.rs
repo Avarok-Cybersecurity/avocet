@@ -8,6 +8,7 @@ use avocet_core::frame::{PaddedPlane, RefPicture};
 use avocet_core::input::{Layout, PlaneRef, SourceFrame};
 use avocet_core::inter::interp::{half_planes, half_planes_band_with};
 use avocet_core::kernels::Kernels;
+use avocet_core::params::presets::lookup;
 use avocet_core::params::{Crf, Fps, FrameSize, Params, Preset, RateControl};
 use std::collections::HashSet;
 
@@ -73,15 +74,15 @@ fn recycled_sources_code_the_same_stream() {
             fresh == pooled,
             "{preset:?}: recycled source storage changed the stream"
         );
-        // The frames waiting for an anchor, in flight and kept for weights: a handful, not 16,
-        // and those the lookahead holds.
+        // The frames waiting for an anchor (the B pictures), in flight and kept for weights: a
+        // handful, not 16, and those the lookahead holds.
         let held = if preset == Preset::Medium {
             usize::from(LOOKAHEAD)
         } else {
             0
         };
         assert!(
-            buffers <= 4 + held,
+            buffers <= 3 + usize::from(lookup(preset).bframes) + held,
             "{preset:?}: {buffers} source buffers for 16 frames"
         );
     }

@@ -76,6 +76,15 @@ pub fn own_weight(offset: i8) -> f32 {
     exp2(-f64::from(offset) / 3.0) as f32
 }
 
+/// `own_weight` of each of a picture's blocks.
+pub fn own_weights(offsets: &[i8]) -> Vec<f32> {
+    let of: [f32; 2 * MAX_OFFSET as usize + 1] = core::array::from_fn(|i| own_weight((i as i32 - MAX_OFFSET) as i8));
+    offsets
+        .iter()
+        .map(|&o| of[(i32::from(o) + MAX_OFFSET) as usize])
+        .collect()
+}
+
 /// The QP offset of a block that has `offset` for masking, weighs `own` in its own picture and
 /// `inherited` in later ones.
 pub fn lowered(offset: i8, own: f32, inherited: f32) -> i8 {
@@ -88,23 +97,29 @@ impl Parent {
     /// Adds to `sums`, the weights the parent's blocks inherit, what blocks weighing `weights`
     /// take from each: by the area of the parent's block under the moved one.
     fn hand_back(&self, weights: &[f32], across: usize, sums: &mut [f32]) {
-        for (at, (&(dx, dy), &share)) in self.vectors.iter().zip(&self.shares).enumerate() {
-            if share == 0.0 {
-                continue;
-            }
-            let part = weights[at] * share / (B * B) as f32;
-            let x = ((B * (at % across)) as i32 + dx) as usize;
-            let y = ((B * (at / across)) as i32 + dy) as usize;
-            let (to, right, down) = (y / B * across + x / B, x % B, y % B);
-            let mut add = |to: usize, area: usize| {
-                if area > 0 {
-                    sums[to] += part * area as f32;
+        let rows = weights.chunks_exact(across).zip(self.vectors.chunks_exact(across));
+        for (by, ((weights, vectors), shares)) in rows.zip(self.shares.chunks_exact(across)).enumerate() {
+            for (bx, ((&weight, &(dx, dy)), &share)) in weights.iter().zip(vectors).zip(shares).enumerate() {
+                if share == 0.0 {
+                    continue;
                 }
-            };
-            add(to, (B - right) * (B - down));
-            add(to + 1, right * (B - down));
-            add(to + across, (B - right) * down);
-            add(to + across + 1, right * down);
+                let part = weight * share / (B * B) as f32;
+                let (x, y) = (((B * bx) as i32 + dx) as usize, ((B * by) as i32 + dy) as usize);
+                let (to, right, down) = (y / B * across + x / B, x % B, y % B);
+                if right == 0 && down == 0 {
+                    sums[to] += part * (B * B) as f32;
+                    continue;
+                }
+                let mut add = |to: usize, area: usize| {
+                    if area > 0 {
+                        sums[to] += part * area as f32;
+                    }
+                };
+                add(to, (B - right) * (B - down));
+                add(to + 1, right * (B - down));
+                add(to + across, (B - right) * down);
+                add(to + across + 1, right * down);
+            }
         }
     }
 }

@@ -11,6 +11,9 @@ pub struct RateDistortion {
     /// worth at most this many bits; elsewhere it is compared with the nearest motion. `None`: it
     /// always is.
     pub still_bits: Option<u16>,
+    /// Whether the motion compared with such a skip is refined below whole samples even where its
+    /// whole-sample vector costs more than the skip.
+    pub still_refined: bool,
     /// Whether the chosen macroblock's vectors are moved by a quarter sample where that costs less.
     pub vectors: bool,
 }
@@ -20,16 +23,17 @@ impl RateDistortion {
     /// against x264's same preset allows it. At medium only the candidate that looks cheapest is
     /// coded, against skipping and with both transforms.
     pub(super) const fn of(preset: Preset) -> Option<RateDistortion> {
-        let (within_percent, still_bits, vectors) = match preset {
-            Preset::Medium => (100, None, false),
-            Preset::Slow => (125, None, false),
+        let (within_percent, still_bits, thorough) = match preset {
+            Preset::Medium => (100, Some(20), false),
+            Preset::Slow => (125, Some(20), false),
             Preset::Slower | Preset::Veryslow | Preset::Placebo => (200, Some(20), true),
             _ => return None,
         };
         Some(RateDistortion {
             within_percent,
             still_bits,
-            vectors,
+            still_refined: thorough,
+            vectors: thorough,
         })
     }
 }

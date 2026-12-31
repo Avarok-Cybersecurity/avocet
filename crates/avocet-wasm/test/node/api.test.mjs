@@ -125,7 +125,7 @@ test("presetDefaults returns the preset table row", async () => {
   assert.equal(medium.scenecut, 40);
   assert.equal(medium.aqStrength, 1);
   assert.deepEqual(medium.deblock, { alpha: 0, beta: 0 });
-  assert.equal(medium.bframes, 1, "at most one, where the content favours it");
+  assert.equal(medium.bframes, 3, "at most three, where the content favours them");
 });
 
 test("a keyint above 1 codes P and B frames after the IDR, late, and flush ends them", async () => {

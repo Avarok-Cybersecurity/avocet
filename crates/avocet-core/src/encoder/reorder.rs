@@ -7,7 +7,8 @@
 
 use super::core::{CoreEncoder, EncodedFrame, FrameKind};
 use super::hold::Held;
-use super::minigop::Sight;
+use super::minigop::{Seen, Sight};
+use super::reading::{Estimates, Reading};
 use super::schedule::{Schedule, Sequential};
 use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
@@ -41,6 +42,8 @@ pub(super) struct Waiting {
     pub(super) scroll: i32,
     /// The lookahead's vectors from the anchors before and after it.
     pub(super) near: [Vec<Mv>; 2],
+    /// `Reading::masking`.
+    pub(super) masking: Option<Vec<i8>>,
 }
 
 /// The frames waiting for their anchor, and the output-order counters.
@@ -58,7 +61,7 @@ pub struct Reorder {
     pub(super) rows: Option<RowHashes>,
     scroll: i32,
     /// Picture storage handed back by `recycle`.
-    spare: Vec<Picture>,
+    pub(super) spare: Vec<Picture>,
 }
 
 impl Reorder {
@@ -86,9 +89,9 @@ impl CoreEncoder {
     /// `push` with the pictures' parts run as `sched` runs them.
     pub fn push_with<S: Schedule>(&mut self, src: SourceFrame, sched: &mut S, out: &mut impl FnMut(Output<'_>)) {
         let src = Arc::new(src);
-        let cost = self.lookahead(&src, sched);
+        let reading = self.lookahead(&src, sched);
         let mut tasks = Vec::new();
-        self.admit(src, cost, &mut tasks);
+        self.admit_read(src, reading, &mut Sequential, &mut tasks);
         self.run_all(tasks, sched, out);
     }
 
@@ -109,9 +112,28 @@ impl CoreEncoder {
     /// to `tasks`, in coding order. Drivers that code tasks themselves call this and `drain`
     /// instead of `push` and `flush`; they must code every task and commit it in order.
     pub fn admit(&mut self, src: Arc<SourceFrame>, cost: FrameCost, tasks: &mut Vec<FrameTask>) {
+        let reading = self.ctx.reading(&src, None, cost);
+        self.admit_read(src, reading, &mut Sequential, tasks);
+    }
+
+    /// `admit` with the frame read already (`Context::reading`) and the estimates its place among
+    /// the others needs run by `estimates`.
+    pub fn admit_read(
+        &mut self,
+        src: Arc<SourceFrame>,
+        reading: Reading,
+        estimates: &mut impl Estimates,
+        tasks: &mut Vec<FrameTask>,
+    ) {
+        let Reading {
+            cost,
+            rows,
+            look,
+            masking,
+        } = reading;
         let display = self.reorder.next_display;
         self.reorder.next_display += 1;
-        let scrolled = self.scrolled(&src);
+        let scrolled = rows.and_then(|r| self.scrolled(r));
         let distance = scrolled.as_ref().map_or(0, |s| s.distance.get());
         // A scrolled picture is the one before it, moved: no scene cut, whatever the lookahead
         // (whose search does not reach that far) makes of it.
@@ -127,11 +149,10 @@ impl CoreEncoder {
         self.reorder.scroll = self.reorder.scroll.saturating_add(distance);
         let scroll = self.reorder.scroll;
         if matches!(kind, FrameKind::Idr | FrameKind::I) {
-            self.close_all(tasks);
+            self.close_all(estimates, tasks);
         }
-        if self.ctx.params.chooses_bframes() {
-            let low = self.ctx.lowres(&src);
-            self.reorder.sight.push(low, scrolled, self.ctx.kernels());
+        if let Some(look) = look {
+            self.reorder.sight.frames.push(Seen { look, scrolled });
         }
         if kind == FrameKind::Idr {
             self.reorder.idr_display = display;
@@ -147,12 +168,13 @@ impl CoreEncoder {
             poc,
             scroll,
             near: [Vec::new(), Vec::new()],
+            masking,
         };
         match kind {
             FrameKind::P => {
                 self.reorder.waiting.push(frame);
                 if self.reorder.waiting.len() > usize::from(self.ctx.params.bframes) {
-                    self.close_one(tasks);
+                    self.close_one(estimates, tasks);
                 }
             }
             FrameKind::I | FrameKind::Idr => {
@@ -172,7 +194,7 @@ impl CoreEncoder {
 
     /// Appends the tasks of the frames still waiting, the last as a P picture.
     pub fn drain(&mut self, tasks: &mut Vec<FrameTask>) {
-        self.close_all(tasks);
+        self.close_all(&mut Sequential, tasks);
         self.release(0, tasks);
     }
 
@@ -187,37 +209,6 @@ impl CoreEncoder {
         }
         self.prune(&[]);
         tasks.into_iter().for_each(|t| self.recycle_source(t.src));
-    }
-
-    /// Takes back a coded task's source frame: its storage serves a later frame
-    /// (`source_storage`) once nothing else holds it (planning keeps the last reference's
-    /// source for the next weights, a driver may keep it in flight).
-    pub fn recycle_source(&mut self, src: Arc<SourceFrame>) {
-        if let Ok(src) = Arc::try_unwrap(src) {
-            self.sources.push(src.into_picture());
-        }
-    }
-
-    /// Storage for the caller's next source frame (`SourceFrame::convert_into`): a recycled
-    /// source's, or new.
-    pub fn source_storage(&mut self) -> Picture {
-        self.sources.pop().unwrap_or_else(|| Picture::new(&self.ctx.geo))
-    }
-
-    /// Lends a picture an `Output` carried back to the encoder, whose next pictures are
-    /// constructed in it instead of in new storage.
-    pub fn recycle(&mut self, pic: Picture) {
-        assert_eq!(
-            (pic.y.width(), pic.y.height()),
-            (self.recon.y.width(), self.recon.y.height())
-        );
-        self.reorder.spare.push(pic);
-    }
-
-    /// A picture's storage for a driver that constructs pictures itself: one handed back by
-    /// `recycle`, or new.
-    pub fn picture(&mut self) -> Picture {
-        self.reorder.spare.pop().unwrap_or_else(|| Picture::new(&self.ctx.geo))
     }
 
     /// Hands the constructed picture to `out`; the next picture is constructed elsewhere

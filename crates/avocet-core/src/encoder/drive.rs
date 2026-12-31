@@ -6,6 +6,7 @@
 //! same order, so the stream is the same (decision D2, design 20).
 
 use super::core::{CoreEncoder, EncodedFrame};
+use super::reading::Reading;
 use super::schedule::{Schedule, Sequential};
 use super::task::FrameTask;
 use crate::analysis::MbRecord;
@@ -33,9 +34,9 @@ impl CoreEncoder {
             "a stream with B pictures is coded with push"
         );
         let src = Arc::new(src.clone());
-        let cost = self.lookahead(&src, sched);
+        let reading = self.lookahead(&src, sched);
         let mut tasks = Vec::new();
-        self.admit(src, cost, &mut tasks);
+        self.admit_read(src, reading, &mut Sequential, &mut tasks);
         let task = tasks.pop().expect("without B pictures every frame is coded at once");
         let frame = self.run(&task, sched);
         self.prune(&[]);
@@ -71,19 +72,19 @@ impl CoreEncoder {
         self.rc.lag()
     }
 
-    /// The costs of `src` (after the previous frame's), its half-resolution picture kept for
-    /// the next frame's.
-    pub(super) fn lookahead<S: Schedule>(&mut self, src: &SourceFrame, sched: &mut S) -> FrameCost {
-        let lowres: Option<LowRes> = self.reads_costs().then(|| self.ctx.lowres(src));
+    /// What planning reads of `src`, its costs after the previous frame's; its half-resolution
+    /// picture is kept for the next frame's.
+    pub(super) fn lookahead<S: Schedule>(&mut self, src: &SourceFrame, sched: &mut S) -> Reading {
+        let lowres: Option<Arc<LowRes>> = self.reads_costs().then(|| Arc::new(self.ctx.lowres(src)));
         let cost = lowres.as_ref().map_or(FrameCost::UNREAD, |l| {
             sched.frame_cost(
                 l,
-                self.ctx.cost_prev(self.prev_lowres.as_ref()),
+                self.ctx.cost_prev(self.prev_lowres.as_deref()),
                 &self.ctx.analysis.kernels,
             )
         });
-        self.prev_lowres = lowres;
-        cost
+        self.prev_lowres.clone_from(&lowres);
+        self.ctx.reading(src, lowres, cost)
     }
 
     /// Codes `task` (the next in coding order): its QP from the rate controller, the

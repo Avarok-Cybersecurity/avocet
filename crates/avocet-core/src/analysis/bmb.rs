@@ -78,6 +78,11 @@ pub fn analyse_b_mb(
             return head(skip, qp, LevelMap::default(), false, out);
         }
     }
+    let skipped = ap.kernels.distortion_n(ap.metric, &src.y, &out.recon.y, 16);
+    let most = match rd {
+        Some(rd) if still => rd.refined_beside(skipped),
+        _ => u32::MAX,
+    };
     let search = |list: usize, ip: &InterParams| {
         let s = MbSearch {
             src: &src.y,
@@ -90,7 +95,7 @@ pub fn analyse_b_mb(
             metric: ap.metric,
             k: &ap.kernels,
         };
-        s.best_16x16(direct[0].list(list).mv)
+        s.best_16x16_in(ip.refs.len(), direct[0].list(list).mv, most)
     };
     let (c0, c1) = (search(0, &bp.l0), search(1, &bp.l1));
     let one = |p: &InterPred| BlockMotion {
@@ -115,10 +120,7 @@ pub fn analyse_b_mb(
     bpred::luma(lists, x0, y0, &[both; 4], &mut bi_luma, &ap.kernels);
     let bi_bits = rate(&c0.pred) + rate(&c1.pred) + BI_BITS;
     let cands = [
-        (
-            None,
-            ap.kernels.distortion_n(ap.metric, &src.y, &out.recon.y, 16) + lam * DIRECT_BITS,
-        ),
+        (None, skipped + lam * DIRECT_BITS),
         (Some(only0), c0.cost + lam * ONE_LIST_BITS),
         (Some(only1), c1.cost + lam * ONE_LIST_BITS),
         (

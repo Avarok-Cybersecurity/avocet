@@ -67,7 +67,7 @@ pub struct CoreEncoder {
     pub(super) rc: RateController,
     pub(super) keyframes: KeyframePlanner,
     /// The half-resolution luma of the previous source frame (the scene-cut and P costs).
-    pub(super) prev_lowres: Option<LowRes>,
+    pub(super) prev_lowres: Option<Arc<LowRes>>,
     /// Frames waiting for the anchor that follows them to be coded (B pictures).
     pub(super) reorder: Reorder,
     /// The weighted copy of RefPicList0[0] that a weighted P picture's search reads

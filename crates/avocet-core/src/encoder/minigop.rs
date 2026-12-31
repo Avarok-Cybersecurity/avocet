@@ -7,23 +7,27 @@
 
 use super::ancestry::{Ancestry, Scroll};
 use super::core::{CoreEncoder, FrameKind};
+use super::reading::{Estimate, Estimates};
 use super::reorder::Waiting;
 use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
-use crate::input::SourceFrame;
 use crate::inter::Mv;
 use crate::kernels::Kernels;
-use crate::ratecontrol::LowRes;
 use crate::ratecontrol::pairs::{Blend, Field, Look};
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroI32;
 
 /// What a B picture's cost `between` its anchors counts, in hundredths of a P picture's: less,
 /// as it is coded at a higher QP, but more where prediction leaves most of the `intra` cost.
-/// Motion that torn needs the smaller partitions, which only P macroblocks have here.
-fn b_cost(between: u64, intra: u64) -> u64 {
-    let percent = if 100 * between > 55 * intra { 110 } else { 90 };
+/// Motion that torn needs the smaller partitions, which only P macroblocks have here. One of
+/// `several` between two anchors counts more from a smaller part on: the anchors are further
+/// apart then, and a smooth or noisy picture gains less from them than from a nearer one.
+fn b_cost(between: u64, intra: u64, several: bool) -> u64 {
+    let most = if several { 45 } else { 55 };
+    let percent = if 100 * between > most * intra { 110 } else { 90 };
     percent * between
 }
 
@@ -41,17 +45,12 @@ pub(super) struct Sight {
 
 #[derive(Debug)]
 pub(super) struct Seen {
-    pub(super) look: Look,
+    pub(super) look: Arc<Look>,
     /// How the picture scrolled since the one before it, if it did.
     pub(super) scrolled: Option<Scroll>,
 }
 
 impl Sight {
-    pub(super) fn push(&mut self, low: LowRes, scrolled: Option<Scroll>, k: &Kernels) {
-        let look = Look::new(low, k);
-        self.frames.push(Seen { look, scrolled });
-    }
-
     /// Keeps only the newest frame, which is the next anchor.
     pub(super) fn restart(&mut self) {
         if let Some(last) = self.frames.len().checked_sub(1) {
@@ -70,16 +69,13 @@ impl Sight {
 
     /// How many of the frames after the last anchor its next mini-GOP takes, at most
     /// `bframes` and the anchor that ends it.
-    pub(super) fn next_length(&mut self, bframes: usize, k: &Kernels) -> usize {
+    pub(super) fn next_length(&mut self, bframes: usize, estimates: &mut impl Estimates, k: &Kernels) -> usize {
+        self.predict(bframes, estimates, k);
         // Entry n: the least cost of coding n frames, and the length of their first mini-GOP.
         let mut best: Vec<(u64, usize)> = alloc::vec![(0, 0)];
         for last in 1..self.frames.len() {
             let mut least = (u64::MAX, 1);
-            for from in last.saturating_sub(bframes + 1)..last {
-                let scrolled = self.frames[from + 1..=last].iter().any(|f| f.scrolled.is_some());
-                if last - from > 1 && scrolled {
-                    continue;
-                }
+            for from in self.starts(last, bframes) {
                 let (before, first) = best[from];
                 let cost = before + self.cost(from, last, k);
                 // Of equal costs the first, the longer mini-GOP.
@@ -101,17 +97,13 @@ impl Sight {
 
     /// The cost of a P picture `last` predicted from `from`, with B pictures between them.
     fn cost(&mut self, from: usize, last: usize, k: &Kernels) -> u64 {
-        for b in from + 1..=last {
-            self.predict(b, from, k);
-            if b < last {
-                self.predict(b, last, k);
-                self.blend(b, from, last, k);
-            }
+        for b in from + 1..last {
+            self.blend(b, from, last, k);
         }
         let field = |b: usize, r: usize| &self.fields[&(self.first + b, self.first + r)];
         let between = |b: usize| {
             let blend = &self.blends[&(self.first + b, self.first + from, self.first + last)];
-            b_cost(blend.cost(), self.frames[b].look.intra_total())
+            b_cost(blend.cost(), self.frames[b].look.intra_total(), last - from > 2)
         };
         100 * field(last, from).cost + (from + 1..last).map(between).sum::<u64>()
     }
@@ -119,39 +111,62 @@ impl Sight {
     /// Computes how `frame` is predicted between `from` and `last` unless it is known.
     fn blend(&mut self, frame: usize, from: usize, last: usize, k: &Kernels) {
         let number = |i: usize| self.first + i;
-        let sides = [from, last].map(|r| (&self.frames[r].look, &self.fields[&(number(frame), number(r))]));
+        let sides = [from, last].map(|r| (&*self.frames[r].look, &self.fields[&(number(frame), number(r))]));
         let key = (number(frame), number(from), number(last));
         self.blends
             .entry(key)
             .or_insert_with(|| self.frames[frame].look.between(sides, k));
     }
 
-    /// Computes the prediction of `frame` from `from` unless it is known.
-    fn predict(&mut self, frame: usize, from: usize, k: &Kernels) {
-        let (cur, r) = (&self.frames[frame].look, &self.frames[from].look);
-        self.fields
-            .entry((self.first + frame, self.first + from))
-            .or_insert_with(|| cur.predict_from(r, frame.abs_diff(from), k));
+    /// The frames a mini-GOP of at most `bframes` B pictures that ends with `last` may follow: the
+    /// one before it, and those further back that nothing scrolled since.
+    fn starts(&self, last: usize, bframes: usize) -> Vec<usize> {
+        let still = |from: usize| self.frames[from + 1..=last].iter().all(|f| f.scrolled.is_none());
+        (last.saturating_sub(bframes + 1)..last)
+            .filter(|&from| last - from == 1 || still(from))
+            .collect()
+    }
+
+    /// Computes the predictions that `cost` reads for every mini-GOP of at most `bframes` B
+    /// pictures, but for those known.
+    fn predict(&mut self, bframes: usize, estimates: &mut impl Estimates, k: &Kernels) {
+        let mut wanted: Vec<(usize, usize)> = Vec::new();
+        for last in 1..self.frames.len() {
+            for from in self.starts(last, bframes) {
+                wanted.push((last, from));
+                wanted.extend((from + 1..last).flat_map(|b| [(b, from), (b, last)]));
+            }
+        }
+        wanted.sort_unstable();
+        wanted.dedup();
+        wanted.retain(|&(b, r)| !self.fields.contains_key(&(self.first + b, self.first + r)));
+        let job = |&(b, r): &(usize, usize)| -> Estimate {
+            let ([cur, from], k) = ([b, r].map(|i| Arc::clone(&self.frames[i].look)), *k);
+            Box::new(move || cur.predict_from(&from, b.abs_diff(r), &k))
+        };
+        let found = estimates.all(wanted.iter().map(job).collect());
+        let numbers = wanted.iter().map(|&(b, r)| (self.first + b, self.first + r));
+        self.fields.extend(numbers.zip(found));
     }
 }
 
 impl CoreEncoder {
     /// Decides the kinds of all the waiting frames, the last of which is an anchor.
-    pub(super) fn close_all(&mut self, tasks: &mut Vec<FrameTask>) {
+    pub(super) fn close_all(&mut self, estimates: &mut impl Estimates, tasks: &mut Vec<FrameTask>) {
         while !self.reorder.waiting.is_empty() {
-            self.close_one(tasks);
+            self.close_one(estimates, tasks);
         }
     }
 
     /// Decides the next mini-GOP of the waiting frames: all of them, or as many as the content
     /// asks for (`adapt_b`), the last as a P picture and the others as B pictures before it.
-    pub(super) fn close_one(&mut self, tasks: &mut Vec<FrameTask>) {
+    pub(super) fn close_one(&mut self, estimates: &mut impl Estimates, tasks: &mut Vec<FrameTask>) {
         let mut n = self.reorder.waiting.len();
         let mut ancestries = Vec::new();
         if self.ctx.params.chooses_bframes() {
             let bframes = usize::from(self.ctx.params.bframes);
             let sight = &mut self.reorder.sight;
-            n = sight.next_length(bframes, &self.ctx.analysis.kernels);
+            n = sight.next_length(bframes, estimates, &self.ctx.analysis.kernels);
             for (i, w) in self.reorder.waiting[..n].iter_mut().enumerate() {
                 w.near = [0, n].map(|from| sight.vectors(i + 1, from));
             }
@@ -186,12 +201,8 @@ impl CoreEncoder {
         }
     }
 
-    /// How `src`, the next frame in output order, scrolled since the one before it, if it did.
-    pub(super) fn scrolled(&mut self, src: &SourceFrame) -> Option<Scroll> {
-        if !self.ctx.params.scroll {
-            return None;
-        }
-        let rows = RowHashes::of(&src.picture().y);
+    /// How the next frame in output order, whose rows are `rows`, scrolled since the one before it, if it did.
+    pub(super) fn scrolled(&mut self, rows: RowHashes) -> Option<Scroll> {
         let prev = self.reorder.rows.replace(rows)?;
         let rows = self.reorder.rows.as_ref().expect("just put there");
         let distance = NonZeroI32::new(rows.distance_from(&prev))?;

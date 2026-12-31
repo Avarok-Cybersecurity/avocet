@@ -50,14 +50,22 @@ All notable changes to this project are documented here. The format follows
   the encoder holds as many source pictures; `--rc-lookahead <n>` sets how many, and
   `--no-mbtree`, `--bframes 0` or `--tune zerolatency` turn it off. These presets also use a
   pbratio of 1.3 instead of 1.6. Bits at equal quality fall by about 12 % (VMAF) and 5 % (XPSNR)
-  on the mean of nine clips. They rise by XPSNR on `blue_sky` (7 to 8 %), `old_town_cross` (3 % at
-  `slow` and `slower`) and the generated screen share (1 to 3 %), and on `sintel` at `slow` and
-  `slower` by VMAF NEG (2 %) and PSNR (4 %). `Params::lookahead`, `Settings::lookahead`.
-- `slower`, `veryslow` and `placebo` no longer skip a macroblock just because its residual
+  on the mean of nine clips. They rise by XPSNR on `old_town_cross` (2 to 5 %) and `blue_sky`
+  (2 % at `medium` and `slow`), and on `sintel` by VMAF NEG and PSNR (3 to 4 %).
+  `Params::lookahead`, `Settings::lookahead`.
+- `medium` and every slower preset no longer skip a macroblock just because its residual
   quantises to nothing: unless its error is worth 20 bits or less, it is compared with the best
-  motion in the nearest reference. They move the chosen vectors by a quarter sample where rate and
-  distortion favour it, and code up to three B pictures instead of one. Their streams change.
-  `RateDistortion::still_bits`, `RateDistortion::vectors`.
+  motion in the nearest reference (up to `slow` refined below whole samples only where it is no
+  worse than the skip). They code up to three B pictures instead of one, several only
+  where prediction leaves little. `medium` and `slow` search motion over the diamond instead of
+  the hexagon. `slower`, `veryslow` and `placebo` move the chosen vectors by a quarter sample where
+  rate and distortion favour it. Their streams change. `RateDistortion::still_bits`,
+  `RateDistortion::still_refined`, `RateDistortion::vectors`.
+- With several threads, `medium` and every slower preset read the frames for planning (scrolls,
+  half-resolution pictures, adaptive quantisation, the choice of B pictures) on the workers
+  instead of the calling thread, and up to twice as many pictures as threads are in flight
+  instead of 1.5 times. Streams unchanged. `Context::reading`, `Reading`, `Estimates`,
+  `CoreEncoder::admit_read`.
 - `medium` and every slower preset decide by rate and distortion where they code CABAC: a macroblock's
   promising candidates are coded whole and compared by squared error and counted bits, and
   a trellis chooses the transform levels. `medium` codes the candidate that looks cheapest, `slow`

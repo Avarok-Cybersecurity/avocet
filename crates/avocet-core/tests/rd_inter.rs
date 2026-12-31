@@ -136,6 +136,7 @@ fn slower() -> RateDistortion {
 fn a_still_looking_macroblock_that_moved_is_not_skipped() {
     let eager = RateDistortion {
         still_bits: None,
+        still_refined: true,
         ..slower()
     };
     let (here, moved) = (wave(12.0, 0.0, 0), wave(12.0, 1.0, 0));
