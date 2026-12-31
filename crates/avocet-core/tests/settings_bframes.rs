@@ -138,11 +138,11 @@ fn the_lookahead_resolves_and_needs_waiting_frames() {
     assert_eq!(crf(|s| s.lookahead = Some(7)).lookahead, 7);
     assert_eq!(crf(|s| s.lookahead = Some(1000)).lookahead, 250);
     let ahead: Vec<u16> = PRESETS[..6].iter().map(|r| r.lookahead).collect();
-    assert_eq!(ahead, [0, 10, 10, 10, 10, 40], "ten frames from superfast to fast");
-    let fast = crf(|s| s.preset = Preset::Fast);
+    assert_eq!(ahead, [0, 10, 10, 0, 0, 40], "ten frames at superfast and veryfast");
+    let fast = crf(|s| s.preset = Preset::Veryfast);
     assert!(
         fast.lookahead == 10 && fast.propagates(),
-        "the faster rows look ten frames ahead"
+        "veryfast looks ten frames ahead"
     );
     let without: [(&str, Change); 5] = [
         ("--rc-lookahead 0", |s| s.lookahead = Some(0)),
