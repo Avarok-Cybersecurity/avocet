@@ -52,7 +52,7 @@ pub struct Reorder {
     pub(super) waiting: Vec<Waiting>,
     /// The frames after them in coding order, whose kind is decided.
     pub(super) held: VecDeque<Held>,
-    /// The last anchor and the waiting frames as the choice by content sees them (`adapt_b`).
+    /// The last anchor and the waiting frames as the choice by content sees them (`b_choice`).
     pub(super) sight: Sight,
     pub(super) next_display: u64,
     idr_display: u64,
