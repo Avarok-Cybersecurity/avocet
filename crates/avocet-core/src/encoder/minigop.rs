@@ -1,5 +1,5 @@
 //! How many of the waiting frames become B pictures before the next anchor, chosen by content
-//! (`Params::adapt_b`): the division of the frames in sight into anchors with B pictures
+//! (`Params::b_choice`): the division of the frames in sight into anchors with B pictures
 //! before them that costs least on the half-resolution pictures (`ratecontrol::pairs`). A B
 //! picture must cost clearly less than the P picture it would be, as its anchor then predicts
 //! from further away; across a scroll there is none, since each picture is the last one moved
@@ -13,6 +13,7 @@ use super::task::FrameTask;
 use crate::analysis::scroll::RowHashes;
 use crate::inter::Mv;
 use crate::kernels::Kernels;
+use crate::params::BChoice;
 use crate::ratecontrol::pairs::{Blend, Field, Look};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -68,9 +69,26 @@ impl Sight {
     }
 
     /// How many of the frames after the last anchor its next mini-GOP takes, at most
-    /// `bframes` and the anchor that ends it.
-    pub(super) fn next_length(&mut self, bframes: usize, estimates: &mut impl Estimates, k: &Kernels) -> usize {
-        self.predict(bframes, estimates, k);
+    /// `bframes` and the anchor that ends it: `by_cost`, or else as many as did not scroll.
+    pub(super) fn next_length(
+        &mut self,
+        bframes: usize,
+        by_cost: bool,
+        estimates: &mut impl Estimates,
+        k: &Kernels,
+    ) -> usize {
+        if !by_cost {
+            let last = (self.frames.len() - 1).min(bframes + 1);
+            let still = |n: &usize| self.frames[1..=*n].iter().all(|f| f.scrolled.is_none());
+            let n = (2..=last).rev().find(still).unwrap_or(1);
+            self.predict(&[(0, n)], estimates, k);
+            (1..n).for_each(|b| self.blend(b, 0, n, k));
+            return n;
+        }
+        let ends = 1..self.frames.len();
+        let gops = |last: usize| self.starts(last, bframes).into_iter().map(move |from| (from, last));
+        let all: Vec<_> = ends.flat_map(gops).collect();
+        self.predict(&all, estimates, k);
         // Entry n: the least cost of coding n frames, and the length of their first mini-GOP.
         let mut best: Vec<(u64, usize)> = alloc::vec![(0, 0)];
         for last in 1..self.frames.len() {
@@ -127,15 +145,13 @@ impl Sight {
             .collect()
     }
 
-    /// Computes the predictions that `cost` reads for every mini-GOP of at most `bframes` B
-    /// pictures, but for those known.
-    fn predict(&mut self, bframes: usize, estimates: &mut impl Estimates, k: &Kernels) {
+    /// Computes the predictions that `cost` reads for each of the mini-GOPs `gops`, from the
+    /// anchor before it to its own, but for those known.
+    fn predict(&mut self, gops: &[(usize, usize)], estimates: &mut impl Estimates, k: &Kernels) {
         let mut wanted: Vec<(usize, usize)> = Vec::new();
-        for last in 1..self.frames.len() {
-            for from in self.starts(last, bframes) {
-                wanted.push((last, from));
-                wanted.extend((from + 1..last).flat_map(|b| [(b, from), (b, last)]));
-            }
+        for &(from, last) in gops {
+            wanted.push((last, from));
+            wanted.extend((from + 1..last).flat_map(|b| [(b, from), (b, last)]));
         }
         wanted.sort_unstable();
         wanted.dedup();
@@ -159,14 +175,15 @@ impl CoreEncoder {
     }
 
     /// Decides the next mini-GOP of the waiting frames: all of them, or as many as the content
-    /// asks for (`adapt_b`), the last as a P picture and the others as B pictures before it.
+    /// asks for (`b_choice`), the last as a P picture and the others as B pictures before it.
     pub(super) fn close_one(&mut self, estimates: &mut impl Estimates, tasks: &mut Vec<FrameTask>) {
         let mut n = self.reorder.waiting.len();
         let mut ancestries = Vec::new();
         if self.ctx.params.chooses_bframes() {
             let bframes = usize::from(self.ctx.params.bframes);
             let sight = &mut self.reorder.sight;
-            n = sight.next_length(bframes, estimates, &self.ctx.analysis.kernels);
+            let by_cost = self.ctx.params.b_choice == BChoice::Cost;
+            n = sight.next_length(bframes, by_cost, estimates, &self.ctx.analysis.kernels);
             for (i, w) in self.reorder.waiting[..n].iter_mut().enumerate() {
                 w.near = [0, n].map(|from| sight.vectors(i + 1, from));
             }

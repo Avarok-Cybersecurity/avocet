@@ -24,6 +24,7 @@ pub mod warnings;
 
 pub use geometry::Geometry;
 pub use level::Level;
+pub use lookahead::BChoice;
 pub use params::{
     CabacInitIdc, ColourDescription, Deblock, Entropy, Fps, FrameSize, Keyint, LevelChoice, Metric, MinKeyint, Motion,
     Params, SearchPattern, SubpelRing, VideoSignal,
