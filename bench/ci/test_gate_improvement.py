@@ -88,7 +88,7 @@ class Improvement(unittest.TestCase):
 
     def test_a_preset_the_run_did_not_measure_or_may_not_change_fails(self):
         self.assertFalse(verdict(BETTER, SAME, presets="superfast ultrafast")[0])
-        self.assertFalse(verdict(BETTER, SAME, presets="veryfast")[0])
+        self.assertFalse(verdict(BETTER, SAME, presets="faster")[0])
 
     def test_it_needs_the_timing(self):
         with self.assertRaises(SystemExit) as e:

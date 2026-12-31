@@ -8,7 +8,7 @@
 #   quality-run: <id of the quality-gate run that measured the change>
 #   measured: <the SHA that run measured>
 #   kind: <trade | improvement>      (optional: trade; the verdict the run held the presets to)
-# It holds only if every preset is ultrafast or superfast; the run is a bench-ab.yml run that concluded
+# It holds only if every preset is ultrafast, superfast or veryfast; the run is a bench-ab.yml run that concluded
 # success with that SHA as AFTER, AB_SAME_STREAMS "false" and every declared preset in
 # AB_GATE_PRESETS, and its gate-verdict job concluded success; what the gate ran (GATE_FILES and
 # bench-ab.yml's gate jobs) is byte-equal at the run's commit and at the merge base; and the
@@ -21,7 +21,7 @@
 # was built on, and what timed it (IMPROVEMENT_FILES and bench-ab.yml's ab job) the base's.
 set -euo pipefail
 base=$1 head=$2
-allowed=" ultrafast superfast "
+allowed=" ultrafast superfast veryfast "
 GATE_FILES=(bench/ci/gate.py bench/ci/bdrate.py bench/ci/common.py bench/ci/clips.py bench/ci/clips.json bench/wp9.py
   .github/actions/bench-setup/action.yml)
 IMPROVEMENT_FILES=(bench/ci/gate_improvement.py bench/ci/ab.py bench/ci/ab_report.py bench/ci/bracket.py bench/ci/hull.py

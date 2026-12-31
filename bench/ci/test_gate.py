@@ -54,8 +54,11 @@ class Gate(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("missing", text)
 
+    def test_the_three_fast_presets_may_be_declared(self):
+        self.assertEqual(g.presets("ultrafast superfast veryfast"), ["ultrafast", "superfast", "veryfast"])
+
     def test_presets_outside_the_allowed_or_none_fail(self):
-        for bad in ("veryfast", "ultrafast faster", ""):
+        for bad in ("faster", "ultrafast faster", ""):
             with self.assertRaises(SystemExit) as e:
                 g.presets(bad)
             self.assertNotIn(e.exception.code, (None, 0))

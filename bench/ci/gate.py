@@ -24,7 +24,7 @@ from bdrate import bd_rate  # noqa: E402
 from clips import headline  # noqa: E402
 
 CRFS = [18.0, 22.0, 26.0, 30.0, 34.0]
-ALLOWED = ("ultrafast", "superfast")
+ALLOWED = ("ultrafast", "superfast", "veryfast")
 JUDGED_MODES = ("aq", "psnr")
 KINDS = {"trade": ("x264", "avocet-after"), "improvement": ("x264", "avocet", "avocet-after")}  # and what each encodes
 

@@ -75,8 +75,8 @@ expect() { # <name> <base> <head> <"ok: presets" | error text>
 
 head=$(case_of "$GATED_COMMIT" ultrafast "$GATED_RUN" "$GATED_AFTER")
 expect "a run gated on the declared preset is accepted" "$GATED_COMMIT" "$head" "ok: ultrafast"
-head=$(case_of "$GATED_COMMIT" veryfast "$GATED_RUN" "$GATED_AFTER")
-expect "a preset other than ultrafast and superfast" "$GATED_COMMIT" "$head" "preset 'veryfast' may not change streams"
+head=$(case_of "$GATED_COMMIT" faster "$GATED_RUN" "$GATED_AFTER")
+expect "a preset other than ultrafast, superfast and veryfast" "$GATED_COMMIT" "$head" "preset 'faster' may not change streams"
 head=$(case_of "$GATED_COMMIT" ultrafast "$BENCH_RUN" "$BENCH_SHA")
 expect "a bench.yml run" "$GATED_COMMIT" "$head" "only a bench-ab.yml run carries the quality gate"
 head=$(case_of "$GATED_COMMIT" ultrafast "$OLD_RUN" "$OLD_AFTER")
