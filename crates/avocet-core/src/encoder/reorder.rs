@@ -148,7 +148,10 @@ impl CoreEncoder {
         self.keyframes.commit(kind);
         self.reorder.scroll = self.reorder.scroll.saturating_add(distance);
         let scroll = self.reorder.scroll;
-        if matches!(kind, FrameKind::Idr | FrameKind::I) {
+        // A fixed pattern has no B picture across a scroll either (`minigop`): the frame before
+        // a scrolled one is an anchor, and the scrolled one is the next.
+        let alone = distance != 0 && !self.ctx.params.chooses_bframes();
+        if alone || matches!(kind, FrameKind::Idr | FrameKind::I) {
             self.close_all(estimates, tasks);
         }
         if let Some(look) = look {
@@ -173,7 +176,7 @@ impl CoreEncoder {
         match kind {
             FrameKind::P => {
                 self.reorder.waiting.push(frame);
-                if self.reorder.waiting.len() > usize::from(self.ctx.params.bframes) {
+                if alone || self.reorder.waiting.len() > usize::from(self.ctx.params.bframes) {
                     self.close_one(estimates, tasks);
                 }
             }
