@@ -121,6 +121,28 @@ fn the_fast_rows_only_look_for_scrolls() {
     }
 }
 
+/// ultrafast, whose number of B pictures is fixed, still codes none across a scroll: the frame
+/// before a scrolled one is an anchor, and so is the scrolled one.
+#[test]
+fn a_fixed_pattern_stops_at_a_scroll() {
+    let (size, bin) = ((320, 240), ffmpeg());
+    let e = encode_as(Preset::Ultrafast, size, 1, &camera(size.0, size.1));
+    assert_eq!(b_pictures(&e), (FRAMES - 1) / 2, "camera: {:?}", e.frames);
+    let e = encode_as(Preset::Ultrafast, size, 1, &scrolling(size.0, size.1));
+    verify("ultrafast text", &e, size.0, size.1, bin.as_ref());
+    assert_eq!(b_pictures(&e), 0, "text: {:?}", e.frames);
+    let mut frames = camera(size.0, size.1);
+    frames.extend(scrolling(size.0, size.1));
+    let e = encode_as(Preset::Ultrafast, size, 1, &frames);
+    verify("ultrafast camera, then text", &e, size.0, size.1, bin.as_ref());
+    assert_eq!(
+        (b_pictures(&e), e.frames.len()),
+        ((FRAMES - 1) / 2, 2 * FRAMES),
+        "{:?}",
+        e.frames
+    );
+}
+
 /// The frame before a cut, and the last one, are anchors; every frame is coded once.
 #[test]
 fn a_cut_ends_the_mini_gop() {

@@ -85,10 +85,8 @@ fn a_few_rows_that_match_by_chance_are_no_scroll() {
 }
 
 #[test]
-fn the_rows_from_superfast_on_search_for_scrolls() {
-    for r in PRESETS {
-        assert_eq!(r.scroll, r.preset != Preset::Ultrafast, "{:?}", r.preset);
-    }
+fn every_row_searches_for_scrolls() {
+    assert!(PRESETS.iter().all(|r| r.scroll));
 }
 
 /// A picture 16 columns wide whose columns `moved` says so scrolled by 5 rows; the others show
