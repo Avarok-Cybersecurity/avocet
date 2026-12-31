@@ -100,7 +100,11 @@ fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
         let mut p = Plane::new(256, H);
         for y in 0..H {
             for x in 0..256 {
-                let row = if moved(x / 16) || by == 0 { y as i32 + by } else { y as i32 + 9000 };
+                let row = if moved(x / 16) || by == 0 {
+                    y as i32 + by
+                } else {
+                    y as i32 + 9000
+                };
                 p.set(x, y, page(row, x, never));
             }
         }
@@ -114,5 +118,9 @@ fn a_scroll_is_looked_for_in_every_fourth_column_first() {
     assert_eq!(half.distance_from(&first), 5, "half of the picture scrolled");
     // Camera pictures leave after the sample, so a scroll that the sample cannot see is none.
     let [first, between] = partly_scrolled(|column| column % 4 != 0);
-    assert_eq!(between.distance_from(&first), 0, "only columns outside the sample scrolled");
+    assert_eq!(
+        between.distance_from(&first),
+        0,
+        "only columns outside the sample scrolled"
+    );
 }
