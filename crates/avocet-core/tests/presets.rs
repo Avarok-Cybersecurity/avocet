@@ -78,10 +78,8 @@ fn table_total_and_monotone() {
         "8x8 from superfast on (x264's 8x8dct row)"
     );
     for pair in PRESETS.windows(2) {
-        // faster and fast do not look ahead yet: their streams change on their own.
-        let waits = matches!(pair[1].preset, Preset::Faster | Preset::Fast);
         assert!(
-            waits || pair[0].lookahead <= pair[1].lookahead,
+            pair[0].lookahead <= pair[1].lookahead,
             "{:?} looks less far ahead",
             pair[1].preset
         );
@@ -97,8 +95,7 @@ fn table_total_and_monotone() {
     for r in &PRESETS[1..] {
         assert_eq!(r.rc.aq, Aq::Variance { strength_x100: 100 }, "{:?}", r.preset);
         // B pictures nearer to their anchors were measured better where the lookahead propagates.
-        let pb = if r.lookahead > 0 { 130 } else { 160 };
-        assert_eq!(r.rc.pb_ratio_x100, pb, "{:?}", r.preset);
+        assert_eq!(r.rc.pb_ratio_x100, 130, "{:?}", r.preset);
         assert!(r.inter8x8, "{:?}: either transform", r.preset);
     }
     assert_eq!(PRESETS[0].rc.pb_ratio_x100, 160, "ultrafast does not look ahead");
@@ -116,10 +113,8 @@ fn table_total_and_monotone() {
         // still at or above x264 ultrafast on every clip.
         // superfast to slow: 13 % fewer instructions for 0.2-0.4 % more bits (PR of the RD tiers).
         let ring = match r.preset {
-            Preset::Ultrafast | Preset::Superfast | Preset::Veryfast | Preset::Medium | Preset::Slow => {
-                SubpelRing::Cross
-            }
-            _ => SubpelRing::Square,
+            Preset::Slower | Preset::Veryslow | Preset::Placebo => SubpelRing::Square,
+            _ => SubpelRing::Cross,
         };
         assert_eq!(r.motion.subpel_ring, ring, "{:?}: sub-sample ring", r.preset);
         // 32 samples around the search's start in every row: 1.5 % lower BD-rate than 16 on

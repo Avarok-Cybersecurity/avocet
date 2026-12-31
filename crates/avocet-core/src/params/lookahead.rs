@@ -17,17 +17,17 @@ pub enum BChoice {
     Cost,
 }
 
-/// How far a row looks ahead: x264's documented `rc-lookahead` (spec 03) from medium on.
-/// superfast and veryfast look ten frames ahead: 20 and 40 were measured no better at equal
+/// How far a row looks ahead: x264's documented `rc-lookahead` (spec 03) from medium on. The
+/// rows from superfast to fast look ten frames ahead: 20 and 40 were measured no better at equal
 /// quality, and each frame held is memory. ultrafast does not: without AQ the lookahead's time
 /// buys it no PSNR.
 pub(super) const fn lookahead(preset: Preset) -> u16 {
     match preset {
-        Preset::Superfast | Preset::Veryfast => 10,
-        Preset::Ultrafast | Preset::Faster | Preset::Fast => 0,
+        Preset::Ultrafast => 0,
         Preset::Medium => 40,
         Preset::Slow => 50,
         Preset::Slower | Preset::Veryslow | Preset::Placebo => 60,
+        _ => 10,
     }
 }
 
