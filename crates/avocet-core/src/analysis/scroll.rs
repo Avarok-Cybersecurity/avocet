@@ -19,6 +19,9 @@ const RUN: usize = 8;
 /// changed runs: one in this many.
 const MIN_VOTES: u32 = 32;
 const MIN_SHARE: u32 = 8;
+/// One column in this many is searched first; without that share of agreement among them the
+/// picture did not scroll.
+const SAMPLE: usize = 4;
 /// A run that never votes: each row's samples are equal, as between lines of text.
 const FLAT: u32 = 0;
 /// An `Index` entry of a hash that occurs more than once in its column.
@@ -85,17 +88,25 @@ impl RowHashes {
         let mut votes = vec![0u32; 2 * h];
         let mut changed = 0;
         let mut index = Index::new(h);
-        for (cur, old) in self.runs.chunks_exact(h).zip(prev.runs.chunks_exact(h)) {
-            let moved = |y: usize| cur[y] != old[y] && cur[y] != FLAT;
-            if !(0..h).any(moved) {
-                continue;
-            }
-            index.fill(old);
-            for y in (0..h).filter(|&y| moved(y)) {
-                changed += 1;
-                if let Some(from) = index.only(cur[y]) {
-                    votes[h + from - y] += 1;
+        let columns = || self.runs.chunks_exact(h).zip(prev.runs.chunks_exact(h)).enumerate();
+        for sampled in [true, false] {
+            for (_, (cur, old)) in columns().filter(|(c, _)| (c % SAMPLE == 0) == sampled) {
+                let moved = |y: usize| cur[y] != old[y] && cur[y] != FLAT;
+                if !(0..h).any(moved) {
+                    continue;
                 }
+                index.fill(old);
+                for y in (0..h).filter(|&y| moved(y)) {
+                    changed += 1;
+                    if let Some(from) = index.only(cur[y]) {
+                        votes[h + from - y] += 1;
+                    }
+                }
+            }
+            // A camera picture repeats no rows: the sample says so for a quarter of the search.
+            let most = votes.iter().copied().max().unwrap_or(0);
+            if sampled && most * MIN_SHARE < changed {
+                return 0;
             }
         }
         let (at, &most) = votes
