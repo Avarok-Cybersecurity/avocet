@@ -31,9 +31,14 @@ impl Context {
     pub fn reading(&self, src: &SourceFrame, low: Option<Arc<LowRes>>, cost: FrameCost) -> Reading {
         let p = &self.params;
         let look = || Look::new(low.unwrap_or_else(|| Arc::new(self.lowres(src))), self.kernels());
+        // A fixed pattern of B pictures only needs the distance.
+        let rows = |luma| match p.chooses_bframes() {
+            true => RowHashes::of(luma),
+            false => RowHashes::sample_of(luma),
+        };
         Reading {
             cost,
-            rows: p.scroll.then(|| RowHashes::of(&src.picture().y)),
+            rows: p.scroll.then(|| rows(&src.picture().y)),
             look: p.chooses_bframes().then(|| Arc::new(look())),
             masking: p.propagates().then(|| self.aq_offsets(src)).flatten(),
         }

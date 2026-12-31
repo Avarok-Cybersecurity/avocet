@@ -68,14 +68,24 @@ fn to_runs(column: &mut [u32]) {
 
 impl RowHashes {
     pub fn of(luma: &Plane) -> RowHashes {
+        Self::of_every(luma, 1)
+    }
+
+    /// Of the columns `distance_from` searches first alone, for a quarter of the time: enough
+    /// for the distance, not for `copied_from`. The other columns' runs are `FLAT`.
+    pub fn sample_of(luma: &Plane) -> RowHashes {
+        Self::of_every(luma, SAMPLE)
+    }
+
+    fn of_every(luma: &Plane, step: usize) -> RowHashes {
         let (columns, height) = (luma.width() / COLUMN, luma.height());
         let mut rows = vec![FLAT; columns * height];
         for y in 0..height {
-            for (c, px) in luma.row(y).as_chunks::<COLUMN>().0.iter().enumerate() {
+            for (c, px) in luma.row(y).as_chunks::<COLUMN>().0.iter().enumerate().step_by(step) {
                 rows[c * height + y] = hash(px);
             }
         }
-        rows.chunks_exact_mut(height).for_each(to_runs);
+        rows.chunks_exact_mut(height).step_by(step).for_each(to_runs);
         RowHashes { height, runs: rows }
     }
 
