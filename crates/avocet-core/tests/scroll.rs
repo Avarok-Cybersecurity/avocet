@@ -91,3 +91,28 @@ fn the_rows_from_faster_on_search_for_scrolls() {
         assert_eq!(r.scroll, !fast, "{:?}", r.preset);
     }
 }
+
+/// A picture 16 columns wide whose columns `moved` says so scrolled by 5 rows; the others show
+/// rows never seen before.
+fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
+    let never = |_| false;
+    [0, 5].map(|by| {
+        let mut p = Plane::new(256, H);
+        for y in 0..H {
+            for x in 0..256 {
+                let row = if moved(x / 16) || by == 0 { y as i32 + by } else { y as i32 + 9000 };
+                p.set(x, y, page(row, x, never));
+            }
+        }
+        RowHashes::of(&p)
+    })
+}
+
+#[test]
+fn a_scroll_is_looked_for_in_every_fourth_column_first() {
+    let [first, half] = partly_scrolled(|column| column < 8);
+    assert_eq!(half.distance_from(&first), 5, "half of the picture scrolled");
+    // Camera pictures leave after the sample, so a scroll that the sample cannot see is none.
+    let [first, between] = partly_scrolled(|column| column % 4 != 0);
+    assert_eq!(between.distance_from(&first), 0, "only columns outside the sample scrolled");
+}
