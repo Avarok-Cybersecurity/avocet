@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "3897fe3a9e3aa485737d7224688d01f48d8fd722",
+  "generated_from": "bb4caf1c5529cec5c02b4af560e28f649f3e5d39",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -125,13 +125,6 @@
       "tagline": "vLLM for DGX"
     },
     {
-      "headline": "Orchestrated and composable AI topologies",
-      "id": "llmnet",
-      "name": "llmnet",
-      "site": "https://github.com/Avarok-Cybersecurity/llmnet",
-      "tagline": "composable AI topologies"
-    },
-    {
       "headline": "A post-quantum, peer-to-peer collaborative workspace",
       "id": "citadel-workspace",
       "name": "Citadel Workspace",
@@ -179,13 +172,6 @@
       "name": "rillz",
       "site": "https://github.com/Avarok-Cybersecurity/rillz",
       "tagline": "small-frame lossless codec"
-    },
-    {
-      "headline": "Await GPU work as a memory descriptor: no_std completion port, wait plans, deadline estimator and a FILL executor; CUDA, HIP and Metal backends.",
-      "id": "gpu-async-reactor",
-      "name": "gpu-async-reactor",
-      "site": "https://github.com/Avarok-Cybersecurity/gpu-async-reactor",
-      "tagline": "async GPU completion"
     },
     {
       "headline": "Build, make agent-ready (markdown twins, robots/llms/sitemap), gate on Lighthouse 100 + GEO score, and deploy any site to Cloudflare on the free plan.",
