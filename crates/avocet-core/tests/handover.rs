@@ -87,9 +87,9 @@ fn rows_handed_over_code_the_same_slices() {
                 height: 144,
             };
             let fps = Fps { num: 25, den: 1 };
-            // A row that decides by estimates, which a second analysis repeats, with partitions.
+            // Decisions by estimates, which a second analysis repeats, with partitions.
             let mut p = Params::from_preset(Preset::Superfast, size, fps, RateControl::Cqp { qp });
-            (p.entropy, p.bframes, p.motion.partitions) = (entropy, bframes, true);
+            (p.entropy, p.bframes, p.motion.partitions, p.rd) = (entropy, bframes, true, None);
             (p.transform8x8, p.intra8x8, p.intra4x4) = (true, true, qp == 12);
             p.slices = NonZeroU16::new(slices).expect("slices");
             let mut s = RowWise::default();

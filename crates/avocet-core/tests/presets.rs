@@ -111,9 +111,9 @@ fn table_total_and_monotone() {
         assert_eq!(rc.vbv_init, VbvInit::Permille(900));
         // ultrafast: the cross ring, measured (14-wp9-record, round 2): 6-10 % faster and
         // still at or above x264 ultrafast on every clip.
-        // veryfast to slow: 13 % fewer instructions for 0.2-0.4 % more bits (PR of the RD tiers).
+        // superfast to slow: 13 % fewer instructions for 0.2-0.4 % more bits (PR of the RD tiers).
         let ring = match r.preset {
-            Preset::Superfast | Preset::Slower | Preset::Veryslow | Preset::Placebo => SubpelRing::Square,
+            Preset::Slower | Preset::Veryslow | Preset::Placebo => SubpelRing::Square,
             _ => SubpelRing::Cross,
         };
         assert_eq!(r.motion.subpel_ring, ring, "{:?}: sub-sample ring", r.preset);
