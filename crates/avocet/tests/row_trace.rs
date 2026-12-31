@@ -76,7 +76,10 @@ fn the_traced_driver_codes_the_frame_threads_stream() {
 #[test]
 fn every_row_of_every_picture_is_traced() {
     let rows = (H / 16) as u32;
-    let (_, trace) = encode(&settings(Preset::Superfast, 1, 2), 1);
+    // Without the lookahead, which holds the frames until the flush.
+    let mut s = settings(Preset::Superfast, 1, 2);
+    s.lookahead = Some(0);
+    let (_, trace) = encode(&s, 1);
     let pictures = trace.iter().filter(|s| s.stage == Stage::Deblock).count() as u64;
     // Flushing codes the last frames after `row_trace` was read: at least the others.
     assert!(pictures >= FRAMES as u64 - 2, "{pictures} pictures traced");

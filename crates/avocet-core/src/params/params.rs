@@ -3,6 +3,7 @@
 //! rate, rate control), and is then changed field by field and checked by `validate`.
 
 use super::level::Level;
+use super::lookahead::BChoice;
 pub use super::motion::{Metric, Motion, SearchPattern, SubpelRing};
 use super::presets::{Preset, lookup};
 use super::rate::{RateControl, RcKnobs};
@@ -146,13 +147,13 @@ pub struct Params {
     pub aud: bool,
     /// Reference frames for P pictures, 1..=16 (`dpb_frames` is max_num_ref_frames).
     pub refs: u8,
-    /// Non-reference B pictures between two anchors in display order (without `adapt_b` a fixed
+    /// Non-reference B pictures between two anchors in display order (with `BChoice::Fixed` a fixed
     /// pattern, x264's `--b-adapt 0` without pyramid), 0..=16. 0 with keyint 1 or lossless coding.
     pub bframes: u8,
-    /// Whether the content says how many, `bframes` at most (`encoder::minigop`).
-    pub adapt_b: bool,
+    /// What says how many, `bframes` at most (`encoder::minigop`).
+    pub b_choice: BChoice,
     /// Frames the encoder looks ahead for what later pictures copy (`ratecontrol::propagation`):
-    /// each is held until as many after it are decided. 0: none are held for it. Needs `adapt_b`
+    /// each is held until as many after it are decided. 0: none are held for it. Needs a `b_choice`
     /// and B pictures, without which no frame waits for another.
     pub lookahead: u16,
     pub keyint: Keyint,
@@ -198,7 +199,7 @@ impl Params {
             aud: false,
             refs: row.refs,
             bframes: row.bframes,
-            adapt_b: row.adapt_b,
+            b_choice: row.b_choice,
             lookahead: row.lookahead,
             keyint: row.keyint,
             min_keyint: MinKeyint::Auto,

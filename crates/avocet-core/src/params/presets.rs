@@ -5,7 +5,7 @@
 //! search. The rate-control knobs (WP4) are x264's documented values (spec 03, spec 05 §1)
 //! in every row, except that avocet keeps AQ on in ultrafast (design 2.4, M5).
 
-use super::lookahead::lookahead;
+use super::lookahead::{BChoice, lookahead};
 use super::params::{CabacInitIdc, Deblock, Entropy, Keyint, Metric, Motion, SearchPattern, SubpelRing};
 use super::preset_rate::row_rc;
 use super::rate::RcKnobs;
@@ -52,8 +52,8 @@ pub struct PresetRow {
     pub refs: u8,
     /// B pictures between anchors (0: none).
     pub bframes: u8,
-    /// Whether the content chooses how many, `bframes` at most.
-    pub adapt_b: bool,
+    /// What chooses how many, `bframes` at most.
+    pub b_choice: BChoice,
     /// Frames looked ahead for what later pictures copy (`Params::lookahead`); 0: none.
     pub lookahead: u16,
     pub keyint: Keyint,
@@ -128,8 +128,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         lossless_intra4x4: !matches!(preset, Preset::Ultrafast),
         transform8x8: !matches!(preset, Preset::Ultrafast),
         intra8x8: true,
-        // Off in veryfast, which has no quality run with it yet.
-        inter8x8: !matches!(preset, Preset::Ultrafast | Preset::Veryfast),
+        inter8x8: !matches!(preset, Preset::Ultrafast),
         // ultrafast: Intra_16x16 only there, which pays for CABAC's time (hosted run 52155341463).
         intra_nxn_inter: !matches!(preset, Preset::Ultrafast),
         cavlc_intra_nxn_inter: true,
@@ -153,8 +152,12 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
             Preset::Medium | Preset::Slow | Preset::Slower | Preset::Veryslow | Preset::Placebo => 3,
             _ => 1,
         },
-        // The fast rows spend no time on it: fixed, they lose on scrolling text.
-        adapt_b: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
+        // ultrafast spends no time on it: fixed, it loses on scrolling text.
+        b_choice: match preset {
+            Preset::Ultrafast => BChoice::Fixed,
+            Preset::Superfast | Preset::Veryfast => BChoice::Still,
+            _ => BChoice::Cost,
+        },
         lookahead: lookahead(preset),
         keyint: KEYINT_250,
         scenecut,
@@ -162,7 +165,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         rc: row_rc(preset),
         weighted_pred: true,
         rd: RateDistortion::of(preset),
-        scroll: !matches!(preset, Preset::Ultrafast | Preset::Superfast | Preset::Veryfast),
+        scroll: !matches!(preset, Preset::Ultrafast),
     }
 }
 
@@ -171,13 +174,14 @@ use SubpelRing::{Cross, Square};
 
 /// ultrafast refines over the cross: 6-10 % faster than the square and still at or above
 /// x264 ultrafast's quality per bit on every clip (14-wp9-record, round 2). ultrafast also
-/// codes without AQ or deblocking (`row`). medium and slow, which decide by rate and
-/// distortion, refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits. Both search
-/// by the diamond, as the lookahead's vectors start them near: 7 % fewer for 0.2-0.3 % more.
+/// codes without AQ or deblocking (`row`). The rows that decide by rate and distortion up to
+/// slow refine over it too: 13 % fewer instructions for 0.2-0.4 % more bits at medium. They
+/// search by the diamond, as the lookahead's vectors start them near: 7 % fewer for 0.2-0.3 %
+/// more. superfast and veryfast share one search.
 pub const PRESETS: [PresetRow; 10] = [
     row(Preset::Ultrafast, 1, (Diamond, (2, Cross), false, true)),
-    row(Preset::Superfast, 1, (Diamond, (2, Square), false, true)),
-    row(Preset::Veryfast, 1, (Hexagon, (2, Square), true, true)),
+    row(Preset::Superfast, 1, (Diamond, (2, Cross), false, true)),
+    row(Preset::Veryfast, 1, (Diamond, (2, Cross), false, true)),
     row(Preset::Faster, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Fast, 2, (Hexagon, (3, Square), true, true)),
     row(Preset::Medium, 2, (Diamond, (3, Cross), true, true)),

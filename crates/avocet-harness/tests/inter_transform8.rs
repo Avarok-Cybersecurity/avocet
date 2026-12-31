@@ -165,16 +165,16 @@ fn superfast_chooses_both_transforms_and_its_streams_decode() {
     }
 }
 
-/// veryfast has the 8x8 transform but does not choose it for inter macroblocks.
+/// ultrafast has no 8x8 transform; veryfast chooses it for inter macroblocks as superfast does.
 #[test]
-fn veryfast_keeps_the_4x4_transform() {
+fn veryfast_chooses_the_transform_too() {
     let size = FrameSize { width: W, height: H };
     let p = Params::from_preset(Preset::Veryfast, size, FPS, RateControl::Cqp { qp: 26 });
-    assert!(p.transform8x8 && !p.inter8x8);
+    assert!(p.transform8x8 && p.inter8x8);
     let mut count = Count::default();
     run::encode_with(p, &frames(9), &mut count).expect("encodes");
     assert!(
-        count.t4 > 0 && count.t8 == 0,
+        count.t4 > 0 && count.t8 > 0,
         "{} with 8x8, {} with 4x4",
         count.t8,
         count.t4

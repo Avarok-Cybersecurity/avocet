@@ -5,7 +5,9 @@
 mod common;
 
 use avocet_core::params::tunes::Tune;
-use avocet_core::params::{ConfigError, KeyintSetting, Preset, Profile, ProfileCap, Settings, TuneSet};
+use avocet_core::params::{
+    BChoice, ConfigError, KeyintSetting, PRESETS, Preset, Profile, ProfileCap, Settings, TuneSet,
+};
 use common::settings::{buildable, err, ok};
 
 fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
@@ -19,17 +21,18 @@ fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
 fn bframes_resolve_and_clamp() {
     assert_eq!(with(|_| {}).bframes, 1, "design 18: the ultrafast row codes one");
     for (preset, bframes, want) in [
-        (Preset::Superfast, 1, false),
-        (Preset::Veryfast, 1, false),
-        (Preset::Faster, 1, true),
-        (Preset::Medium, 3, true),
-        (Preset::Slower, 3, true),
+        (Preset::Ultrafast, 1, BChoice::Fixed),
+        (Preset::Superfast, 1, BChoice::Still),
+        (Preset::Veryfast, 1, BChoice::Still),
+        (Preset::Faster, 1, BChoice::Cost),
+        (Preset::Medium, 3, BChoice::Cost),
+        (Preset::Slower, 3, BChoice::Cost),
     ] {
         let p = with(|s| (s.preset, s.cabac) = (preset, Some(false)));
         assert_eq!(
-            (p.bframes, p.adapt_b),
+            (p.bframes, p.b_choice),
             (bframes, want),
-            "{preset:?}: the slower rows choose by content"
+            "{preset:?}: superfast and veryfast only look for scrolls, the slower rows at the cost"
         );
     }
     for (b, want) in [(0, 0), (1, 1), (3, 3), (16, 16), (40, 16)] {
@@ -134,12 +137,21 @@ fn the_lookahead_resolves_and_needs_waiting_frames() {
     assert!(p.lookahead == 40 && p.propagates(), "x264's documented rc-lookahead");
     assert_eq!(crf(|s| s.lookahead = Some(7)).lookahead, 7);
     assert_eq!(crf(|s| s.lookahead = Some(1000)).lookahead, 250);
+    let ahead: Vec<u16> = PRESETS[..6].iter().map(|r| r.lookahead).collect();
+    assert_eq!(ahead, [0, 10, 10, 0, 0, 40], "ten frames at superfast and veryfast");
+    let fast = crf(|s| s.preset = Preset::Veryfast);
+    assert!(
+        fast.lookahead == 10 && fast.propagates(),
+        "veryfast looks ten frames ahead"
+    );
     let without: [(&str, Change); 5] = [
         ("--rc-lookahead 0", |s| s.lookahead = Some(0)),
         ("--bframes 0", |s| s.bframes = Some(0)),
         ("--tune zerolatency", |s| s.tune.zerolatency = true),
         ("--qp", |s| s.qp = Some(20)),
-        ("--preset fast", |s| (s.preset, s.lookahead) = (Preset::Fast, Some(40))),
+        ("--preset ultrafast", |s| {
+            (s.preset, s.lookahead) = (Preset::Ultrafast, Some(40))
+        }),
     ];
     for (what, f) in without {
         assert!(!crf(f).propagates(), "{what}: nothing is held");

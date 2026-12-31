@@ -3,6 +3,7 @@
 use super::{Rd, chroma, intra, residual};
 use crate::analysis::decide::AnalysisParams;
 use crate::analysis::decision::{LumaMode, MbHead, TransformSize};
+use crate::analysis::inter8::choose_transform;
 use crate::analysis::neighbours::Neighbours;
 use crate::analysis::state::{MbPixels, MbState, SourceMb};
 use crate::transform::scale::chroma_qp;
@@ -54,9 +55,15 @@ impl<'a> Choice<'a> {
         self.take();
     }
 
-    /// The inter macroblock `mode`, whose prediction is `pred`, with each transform it may have.
+    /// The inter macroblock `mode`, whose prediction is `pred`, with each transform it may have,
+    /// or with the one the estimate chooses (`RateDistortion::one_transform`).
     pub fn inter(&mut self, mode: LumaMode, pred: &MbPixels) {
-        self.inter_as(mode, pred, None);
+        let estimated = || match TransformSize::may_be_8x8(&mode, self.ap) {
+            true => choose_transform(&self.ap.kernels, &self.src.y, &pred.y),
+            false => TransformSize::T4x4,
+        };
+        let only = self.rd.search.one_transform.then(estimated);
+        self.inter_as(mode, pred, only);
     }
 
     /// The inter macroblock `mode` with the transform of the cheapest so far.

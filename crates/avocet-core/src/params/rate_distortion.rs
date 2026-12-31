@@ -16,24 +16,33 @@ pub struct RateDistortion {
     pub still_refined: bool,
     /// Whether the chosen macroblock's vectors are moved by a quarter sample where that costs less.
     pub vectors: bool,
+    /// Whether an inter candidate is coded with the transform its residual's estimate chooses
+    /// (`analysis::inter8`) instead of with both.
+    pub one_transform: bool,
 }
 
 impl RateDistortion {
-    /// A row's: from medium on, each trying more than the one before as far as the time
-    /// against x264's same preset allows it. At medium only the candidate that looks cheapest is
-    /// coded, against skipping and with both transforms.
+    /// A row's: at superfast and veryfast and from medium on, each trying more than the one
+    /// before as far as the time against x264 allows it. superfast and veryfast code the
+    /// candidates of one search, each with one transform, and veryfast compares a skip with the
+    /// motion beside it; up to medium only the candidate that looks cheapest is coded.
     pub(super) const fn of(preset: Preset) -> Option<RateDistortion> {
-        let (within_percent, still_bits, thorough) = match preset {
-            Preset::Medium => (100, Some(20), false),
-            Preset::Slow => (125, Some(20), false),
-            Preset::Slower | Preset::Veryslow | Preset::Placebo => (200, Some(20), true),
-            _ => return None,
+        let (within_percent, thorough) = match preset {
+            Preset::Ultrafast | Preset::Faster | Preset::Fast => return None,
+            Preset::Superfast | Preset::Veryfast | Preset::Medium => (100, false),
+            Preset::Slow => (125, false),
+            Preset::Slower | Preset::Veryslow | Preset::Placebo => (200, true),
         };
         Some(RateDistortion {
             within_percent,
-            still_bits,
+            still_bits: if matches!(preset, Preset::Superfast) {
+                None
+            } else {
+                Some(20)
+            },
             still_refined: thorough,
             vectors: thorough,
+            one_transform: matches!(preset, Preset::Superfast | Preset::Veryfast),
         })
     }
 }
