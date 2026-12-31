@@ -65,7 +65,7 @@ impl Frames {
         assert_ne!(core.rate_lag(), Some(0), "a VBV codes one frame at a time");
         Frames {
             workers: Workers::new(threads),
-            in_flight: in_flight(threads),
+            in_flight: in_flight(threads, core.context().params().bframes),
             ctx: Arc::clone(core.context()),
             look: look::Chain::default(),
             looking: VecDeque::new(),
@@ -209,7 +209,8 @@ impl Frames {
 }
 
 /// Pictures in flight on `threads` workers: half as many again, so that the pictures parked
-/// behind their references leave every worker a picture to code (thought-driver.md, rule 3).
-fn in_flight(threads: usize) -> usize {
-    threads + threads.div_ceil(2)
+/// behind their references leave every worker a picture to code (thought-driver.md, rule 3), and
+/// twice as many where `bframes` allows several B pictures, which all park behind one anchor.
+fn in_flight(threads: usize, bframes: u8) -> usize {
+    threads + if bframes > 1 { threads } else { threads.div_ceil(2) }
 }

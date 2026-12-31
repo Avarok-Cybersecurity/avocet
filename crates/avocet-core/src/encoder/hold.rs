@@ -7,7 +7,7 @@ use super::reorder::Waiting;
 use super::task::FrameTask;
 use crate::params::RateControl;
 use crate::ratecontrol::model::crf_qp;
-use crate::ratecontrol::propagation::{Node, Parent, expected_error, inherited, lowered, own_weight, share};
+use crate::ratecontrol::propagation::{Node, Parent, expected_error, inherited, lowered, own_weights, share};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -48,7 +48,7 @@ impl CoreEncoder {
         let node = Node {
             display: frame.display,
             across: self.ctx.geo.mb_width(),
-            own: masking.iter().map(|&o| own_weight(o)).collect(),
+            own: own_weights(&masking),
             parents: parents.collect(),
         };
         self.reorder.held.push_back(Held {
