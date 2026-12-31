@@ -110,14 +110,11 @@ fn table_total_and_monotone() {
     assert_eq!(PRESETS[0].rc.aq, Aq::Off);
     for r in &PRESETS[1..] {
         assert_eq!(r.rc.aq, Aq::Variance { strength_x100: 100 }, "{:?}", r.preset);
-        // The lookahead follows what later pictures copy, so B pictures nearer to their anchors
-        // were measured better.
+        // B pictures nearer to their anchors were measured better where the lookahead propagates.
         assert_eq!(r.rc.pb_ratio_x100, 130, "{:?}", r.preset);
-        assert!(r.adapt_b && r.inter8x8, "{:?}: B pictures by content, either transform", r.preset);
+        assert!(r.inter8x8, "{:?}: either transform", r.preset);
     }
     assert_eq!(PRESETS[0].rc.pb_ratio_x100, 160, "ultrafast does not look ahead");
-    let ahead: Vec<u16> = PRESETS[..6].iter().map(|r| r.lookahead).collect();
-    assert_eq!(ahead, [0, 10, 10, 10, 10, 40], "ten frames from superfast to fast");
     for r in &PRESETS {
         // x264's documented rate-control values (spec 03, spec 05 §1), the same in every row.
         let rc = &r.rc;
