@@ -2,7 +2,6 @@
 
 use avocet_core::analysis::scroll::RowHashes;
 use avocet_core::frame::Plane;
-use avocet_core::params::Preset;
 use avocet_core::params::presets::PRESETS;
 
 const W: usize = 64;
