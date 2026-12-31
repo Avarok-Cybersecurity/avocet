@@ -19,8 +19,8 @@ fn with(f: impl FnOnce(&mut Settings)) -> avocet_core::params::Params {
 fn bframes_resolve_and_clamp() {
     assert_eq!(with(|_| {}).bframes, 1, "design 18: the ultrafast row codes one");
     for (preset, bframes, want) in [
-        (Preset::Superfast, 1, false),
-        (Preset::Veryfast, 1, false),
+        (Preset::Superfast, 1, true),
+        (Preset::Veryfast, 1, true),
         (Preset::Faster, 1, true),
         (Preset::Medium, 3, true),
         (Preset::Slower, 3, true),
@@ -29,7 +29,7 @@ fn bframes_resolve_and_clamp() {
         assert_eq!(
             (p.bframes, p.adapt_b),
             (bframes, want),
-            "{preset:?}: the slower rows choose by content"
+            "{preset:?}: the rows from superfast on choose by content"
         );
     }
     for (b, want) in [(0, 0), (1, 1), (3, 3), (16, 16), (40, 16)] {
@@ -134,12 +134,14 @@ fn the_lookahead_resolves_and_needs_waiting_frames() {
     assert!(p.lookahead == 40 && p.propagates(), "x264's documented rc-lookahead");
     assert_eq!(crf(|s| s.lookahead = Some(7)).lookahead, 7);
     assert_eq!(crf(|s| s.lookahead = Some(1000)).lookahead, 250);
+    let fast = crf(|s| s.preset = Preset::Fast);
+    assert!(fast.lookahead == 10 && fast.propagates(), "the faster rows look ten frames ahead");
     let without: [(&str, Change); 5] = [
         ("--rc-lookahead 0", |s| s.lookahead = Some(0)),
         ("--bframes 0", |s| s.bframes = Some(0)),
         ("--tune zerolatency", |s| s.tune.zerolatency = true),
         ("--qp", |s| s.qp = Some(20)),
-        ("--preset fast", |s| (s.preset, s.lookahead) = (Preset::Fast, Some(40))),
+        ("--preset ultrafast", |s| (s.preset, s.lookahead) = (Preset::Ultrafast, Some(40))),
     ];
     for (what, f) in without {
         assert!(!crf(f).propagates(), "{what}: nothing is held");
