@@ -1,4 +1,4 @@
-//! B pictures chosen by content (`Params::adapt_b`): a camera's noisy, steady motion gets them,
+//! B pictures chosen by content (`Params::b_choice`): a camera's noisy, steady motion gets them,
 //! scrolling text and cuts get none, and the streams decode to the reconstruction in both
 //! decoders at odd sizes and at every thread count.
 
@@ -56,12 +56,16 @@ fn scrolling(w: usize, h: usize) -> Vec<Vec<u8>> {
     })
 }
 
-fn encode((w, h): (usize, usize), bframes: u8, frames: &[Vec<u8>]) -> Encoded {
+fn encode(size: (usize, usize), bframes: u8, frames: &[Vec<u8>]) -> Encoded {
+    encode_as(Preset::Medium, size, bframes, frames)
+}
+
+fn encode_as(preset: Preset, (w, h): (usize, usize), bframes: u8, frames: &[Vec<u8>]) -> Encoded {
     let size = FrameSize {
         width: w as u32,
         height: h as u32,
     };
-    let mut p = Params::from_preset(Preset::Medium, size, FPS, RateControl::Cqp { qp: 30 });
+    let mut p = Params::from_preset(preset, size, FPS, RateControl::Cqp { qp: 30 });
     p.bframes = bframes;
     run::encode(p, frames).expect("encodes")
 }
@@ -95,6 +99,26 @@ fn several_b_pictures_only_where_prediction_is_good() {
         runs.max().expect("a run")
     };
     assert_eq!((longest(4), longest(44)), (3, 1));
+}
+
+/// superfast and veryfast do not weigh costs: every picture that did not scroll is between two
+/// anchors, also where the noise makes medium code P pictures.
+#[test]
+fn the_fast_rows_only_look_for_scrolls() {
+    let (size, bin) = ((320, 240), ffmpeg());
+    let noisy = noisy_camera(size.0, size.1, 120);
+    assert!(
+        b_pictures(&encode(size, 1, &noisy)) < (FRAMES - 1) / 2,
+        "medium weighs the cost"
+    );
+    for preset in [Preset::Superfast, Preset::Veryfast] {
+        let e = encode_as(preset, size, 1, &noisy);
+        verify(&format!("{preset:?} camera"), &e, size.0, size.1, bin.as_ref());
+        assert_eq!(b_pictures(&e), (FRAMES - 1) / 2, "{preset:?}: {:?}", e.frames);
+        let e = encode_as(preset, size, 1, &scrolling(size.0, size.1));
+        verify(&format!("{preset:?} text"), &e, size.0, size.1, bin.as_ref());
+        assert_eq!(b_pictures(&e), 0, "{preset:?} text: {:?}", e.frames);
+    }
 }
 
 /// The frame before a cut, and the last one, are anchors; every frame is coded once.

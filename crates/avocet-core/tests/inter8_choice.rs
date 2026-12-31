@@ -128,10 +128,6 @@ fn the_measured_rows_choose() {
         Preset::Placebo,
     ] {
         let p = Params::from_preset(preset, size, fps, rate);
-        assert_eq!(
-            p.inter8x8,
-            !matches!(preset, Preset::Ultrafast | Preset::Veryfast),
-            "{preset:?}"
-        );
+        assert_eq!(p.inter8x8, preset != Preset::Ultrafast, "{preset:?}");
     }
 }

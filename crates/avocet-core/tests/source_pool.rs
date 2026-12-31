@@ -76,11 +76,7 @@ fn recycled_sources_code_the_same_stream() {
         );
         // The frames waiting for an anchor (the B pictures), in flight and kept for weights: a
         // handful, not 16, and those the lookahead holds.
-        let held = if preset == Preset::Medium {
-            usize::from(LOOKAHEAD)
-        } else {
-            0
-        };
+        let held = usize::from(lookup(preset).lookahead.min(LOOKAHEAD));
         assert!(
             buffers <= 3 + usize::from(lookup(preset).bframes) + held,
             "{preset:?}: {buffers} source buffers for 16 frames"
