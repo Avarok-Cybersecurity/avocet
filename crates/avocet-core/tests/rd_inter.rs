@@ -174,3 +174,28 @@ fn moving_the_vectors_never_costs_more_and_often_less() {
         assert!(less >= 10, "{lists} lists: {less} of 60 cost less");
     }
 }
+
+/// veryfast codes a candidate with the transform the estimate chooses instead of with both:
+/// for the same wherever the estimate was right, and over many macroblocks for more. (One
+/// macroblock may cost less: the candidates after the first take the transform of the cheapest
+/// so far.)
+#[test]
+fn one_transform_costs_the_same_often_and_more_overall() {
+    let one = RateDistortion {
+        one_transform: true,
+        ..slower()
+    };
+    assert!(!slower().one_transform, "slower compares both transforms");
+    let (mut same, mut both_sum, mut single_sum) = (0, 0u64, 0u64);
+    for i in 0..60 {
+        let r = RefPicture::new(&wave(40.0, 0.0, 20), 0, 0);
+        let src = wave(40.0, 0.13 * f64::from(i), 24 + 4 * (i as u64 % 5));
+        let (_, both) = decide(&src, &[&r], 24 + (i % 12) as u8, slower());
+        let (_, single) = decide(&src, &[&r], 24 + (i % 12) as u8, one);
+        same += u32::from(both == single);
+        both_sum += both >> 10;
+        single_sum += single >> 10;
+    }
+    assert!((20..60).contains(&same), "{same} of 60 cost the same");
+    assert!(both_sum < single_sum, "{both_sum} against {single_sum}");
+}
