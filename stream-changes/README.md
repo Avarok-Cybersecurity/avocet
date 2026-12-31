@@ -27,7 +27,7 @@ The rules:
 - Only files this change adds count (`git diff -M --diff-filter=A` against the merge base).
   Files already on the base branch are history and grant nothing; editing or renaming one
   grants nothing.
-- Only ultrafast and superfast may be declared.
+- Only ultrafast, superfast and veryfast may be declared: the presets the identity gate covers.
 - The named run must be a `bench-ab.yml` run whose `AFTER` is the named SHA, with
   `AB_SAME_STREAMS: "false"` and every declared preset in `AB_GATE_PRESETS`. It must have
   concluded `success`, and so must its `gate-verdict` job: that job is the quality gate. A

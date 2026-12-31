@@ -11,7 +11,7 @@ name: bench-ab
 # With AB_SAME_STREAMS "false" the gate jobs also run bench/ci/gate.py on the three standard clips,
 # whatever the branch's group: AFTER against x264 at each preset in AB_GATE_PRESETS (the presets the
 # change declares, stream-changes/README.md), BD-rate over CRF 18 to 34 for every metric each mode
-# judges. Any value above 0, a missing cell, or a preset other than ultrafast and superfast fails the
+# judges. Any value above 0, a missing cell, or a preset other than ultrafast, superfast and veryfast fails the
 # run, so a green run is a passed gate. That is AB_GATE_KIND "trade": it decides quality only, and
 # whether the change is fast enough is a merge judgement on this run's timing (the ab jobs). With
 # AB_GATE_KIND "improvement", for presets still behind x264, the gate compares AFTER with BEFORE and
