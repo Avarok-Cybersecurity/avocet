@@ -190,7 +190,7 @@ impl PictureJob<'_> {
             }
         }
         if let Some(mut rate) = rate {
-            rate.pass(win, out);
+            rate.pass(out.metered.take(), win, out);
             out.rate = Some(rate);
         }
     }

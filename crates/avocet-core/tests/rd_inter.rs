@@ -59,6 +59,13 @@ fn source(pic: &Picture) -> MbPixels {
 /// The macroblock of `src` predicted from `refs` (one: a P picture; two: a B picture's lists),
 /// and its cost, decided by `search` at `qp`.
 fn decide(src: &Picture, refs: &[&RefPicture], qp: u8, search: RateDistortion) -> (LumaMode, u64) {
+    let (mode, cost, _) = decided(src, refs, qp, search);
+    (mode, cost)
+}
+
+/// `decide`, and whether the decision left the row's contexts past the macroblock
+/// (`MbState::metered`); where it did, they are what metering the macroblock again gives.
+fn decided(src: &Picture, refs: &[&RefPicture], qp: u8, search: RateDistortion) -> (LumaMode, u64, bool) {
     let geo = Geometry::new(80, 80).expect("geometry");
     let ctx = MbCtx::new(&geo, ADDR, ADDR, 0, qp);
     let mut above = NbRow::new(geo.mb_width());
@@ -125,7 +132,13 @@ fn decide(src: &Picture, refs: &[&RefPicture], qp: u8, search: RateDistortion) -
             analyse_b_mb(&ctx, edges, [&nb, &nb], &mb, &bp, &ap, Some(&rd), &mut out);
         }
     }
-    (out.head.luma_mode, rd.cost(&mb, &out))
+    let after = out.metered.take();
+    let left = after.is_some();
+    let (mut taken, mut again) = (row.clone(), row.clone());
+    taken.pass(after, &win, &out);
+    again.pass(None, &win, &out);
+    assert_eq!(format!("{taken:?}"), format!("{again:?}"), "{:?}", out.head.luma_mode);
+    (out.head.luma_mode, rd.cost(&mb, &out), left)
 }
 
 fn slower() -> RateDistortion {
@@ -153,6 +166,28 @@ fn a_still_looking_macroblock_that_moved_is_not_skipped() {
         let (mode, _) = decide(&here, refs, 38, slower());
         let skipped = matches!(mode, LumaMode::PSkip { .. } | LumaMode::BDirect { skip: true, .. });
         assert!(skipped, "it did not move: {mode:?}");
+    }
+}
+
+/// A macroblock whose candidates were coded whole is not metered once more to move the row's
+/// contexts past it: the trial that won left them (`decided` compares the two).
+#[test]
+fn the_winning_trial_leaves_the_rows_contexts() {
+    let r = RefPicture::new(&wave(40.0, 0.0, 20), 0, 0);
+    for lists in [1, 2] {
+        let refs = [&r, &r];
+        let left = (0..24u8)
+            .filter(|&i| {
+                decided(
+                    &wave(40.0, 0.13 * f64::from(i), 24),
+                    &refs[..lists],
+                    24 + i % 12,
+                    slower(),
+                )
+                .2
+            })
+            .count();
+        assert!(left >= 20, "{lists} lists: {left} of 24");
     }
 }
 

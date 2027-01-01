@@ -37,9 +37,12 @@ impl<'a> Choice<'a> {
         &self.out.head
     }
 
-    /// Keeps the trial if it is the cheapest; whether it was.
+    /// Keeps the trial if it is the cheapest; whether it was. The trial carries the row's
+    /// contexts past it, so the cheapest one's need not be metered again.
     fn take(&mut self) -> bool {
-        let cost = self.rd.cost(self.src, &self.trial);
+        let mut after = self.trial.metered.take().unwrap_or_else(|| self.rd.contexts());
+        let cost = self.rd.cost_after(self.src, &self.trial, &mut after);
+        self.trial.metered = Some(after);
         let cheapest = cost < self.best;
         if cheapest {
             self.best = cost;
@@ -96,7 +99,10 @@ impl<'a> Choice<'a> {
 
     /// The best intra macroblock; `i16` is `luma16::choose`'s answer.
     pub fn intra(&mut self, nb: &Neighbours, i16: (u8, u32)) {
+        // Its own trials copy the macroblock, not contexts it will not read.
+        let spare = self.trial.metered.take();
         intra::analyse(self.rd, nb, self.src, &self.ap.in_inter_picture(), i16, &mut self.trial);
+        self.trial.metered = spare;
         self.take();
     }
 }

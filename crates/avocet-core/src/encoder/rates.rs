@@ -14,6 +14,8 @@ impl PictureJob<'_> {
     /// The rates of the row up to the macroblock at `ctx`, which travel in the state the row's
     /// macroblocks are analysed into; `None` where decisions do not use them.
     pub(super) fn row_rate(&self, ctx: &MbCtx, mb: &mut MbState) -> Option<Box<RowRate>> {
+        // The macroblock before left its own.
+        mb.metered = None;
         self.slice_rate().map(|slice| match mb.rate.take() {
             Some(rate) if ctx.mb_x > 0 => rate,
             _ => Box::new(RowRate::new(slice)),

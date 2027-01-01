@@ -146,7 +146,10 @@ pub fn analyse_p_mb(
         }
     }
     if let Some(rd) = rd {
-        return rd::p::decide(rd, ctx, edges, src, ap, sp, (&tried, best.cost), &search, out);
+        // The samples constructed so far are the skip's where it codes nothing, else the
+        // 16x16 prediction that `whole` looked at.
+        let holds = if still { rd::p::Held::Skip } else { rd::p::Held::First };
+        return rd::p::decide(rd, ctx, edges, src, ap, sp, (&tried, best.cost), &search, holds, out);
     }
     // Intra is tried only where inter prediction leaves a residual that would survive
     // quantisation; below that, intra cannot win (a heuristic, not normative).
