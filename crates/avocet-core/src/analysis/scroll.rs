@@ -22,6 +22,10 @@ const MIN_SHARE: u32 = 8;
 /// One column in this many is searched first; without that share of agreement among them the
 /// picture did not scroll.
 const SAMPLE: usize = 4;
+/// One column in this many is hashed where only the distance is wanted (`sample_of`), all of
+/// them among those searched first: a scroll moves the page as wide as it is, and a picture that
+/// did not scroll pays for a sixteenth of its samples.
+const SPARSE: usize = 16;
 /// A run that never votes: each row's samples are equal, as between lines of text.
 const FLAT: u32 = 0;
 /// An `Index` entry of a hash that occurs more than once in its column.
@@ -31,6 +35,8 @@ const TWICE: u32 = u32::MAX;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowHashes {
     height: usize,
+    /// One column in this many is held.
+    every: usize,
     /// Column by column, from the top; runs that would leave the picture are `FLAT`.
     runs: Vec<u32>,
 }
@@ -71,28 +77,32 @@ impl RowHashes {
         Self::of_every(luma, 1)
     }
 
-    /// Of the columns `distance_from` searches first alone, for a quarter of the time: enough
-    /// for the distance, not for `copied_from`. The other columns' runs are `FLAT`.
+    /// Of one column in `SPARSE` alone, for a sixteenth of the time: enough for the distance,
+    /// not for `copied_from`.
     pub fn sample_of(luma: &Plane) -> RowHashes {
-        Self::of_every(luma, SAMPLE)
+        Self::of_every(luma, SPARSE)
     }
 
-    fn of_every(luma: &Plane, step: usize) -> RowHashes {
+    fn of_every(luma: &Plane, every: usize) -> RowHashes {
         let (columns, height) = (luma.width() / COLUMN, luma.height());
-        let mut rows = vec![FLAT; columns * height];
+        let mut runs = vec![FLAT; columns.div_ceil(every) * height];
         for y in 0..height {
-            for (c, px) in luma.row(y).as_chunks::<COLUMN>().0.iter().enumerate().step_by(step) {
-                rows[c * height + y] = hash(px);
+            let row = luma.row(y).as_chunks::<COLUMN>().0;
+            for (held, px) in row.iter().step_by(every).enumerate() {
+                runs[held * height + y] = hash(px);
             }
         }
-        rows.chunks_exact_mut(height).step_by(step).for_each(to_runs);
-        RowHashes { height, runs: rows }
+        runs.chunks_exact_mut(height).for_each(to_runs);
+        RowHashes { height, every, runs }
     }
 
     /// The distance d, in luma samples, for which most changed runs of this picture lie d
     /// rows further down in `prev`: 0 where too few agree on one.
     pub fn distance_from(&self, prev: &RowHashes) -> i32 {
-        assert_eq!((self.height, self.runs.len()), (prev.height, prev.runs.len()));
+        assert_eq!(
+            (self.height, self.every, self.runs.len()),
+            (prev.height, prev.every, prev.runs.len())
+        );
         let h = self.height;
         // Entry d + h: the votes for distance d.
         let mut votes = vec![0u32; 2 * h];
@@ -100,7 +110,7 @@ impl RowHashes {
         let mut index = Index::new(h);
         let columns = || self.runs.chunks_exact(h).zip(prev.runs.chunks_exact(h)).enumerate();
         for sampled in [true, false] {
-            for (_, (cur, old)) in columns().filter(|(c, _)| (c % SAMPLE == 0) == sampled) {
+            for (_, (cur, old)) in columns().filter(|(held, _)| (held * self.every).is_multiple_of(SAMPLE) == sampled) {
                 let moved = |y: usize| cur[y] != old[y] && cur[y] != FLAT;
                 if !(0..h).any(moved) {
                     continue;
@@ -132,7 +142,11 @@ impl RowHashes {
     }
 
     /// Which macroblocks, in raster order, repeat `prev`'s samples `distance` rows further down.
+    ///
+    /// # Panics
+    /// If either holds a sample of the columns only.
     pub fn copied_from(&self, prev: &RowHashes, distance: i32) -> Vec<bool> {
+        assert_eq!((self.every, prev.every), (1, 1), "every column is held");
         let (h, across) = (self.height, self.runs.len() / self.height);
         let copied = |at: usize| {
             let (column, y) = (at % across * h, at / across * COLUMN);

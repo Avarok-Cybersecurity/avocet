@@ -91,6 +91,11 @@ fn every_row_searches_for_scrolls() {
 /// A picture 16 columns wide whose columns `moved` says so scrolled by 5 rows; the others show
 /// rows never seen before.
 fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
+    partly_scrolled_as(moved, RowHashes::of)
+}
+
+/// `partly_scrolled`, hashed by `hashes`.
+fn partly_scrolled_as(moved: fn(usize) -> bool, hashes: fn(&Plane) -> RowHashes) -> [RowHashes; 2] {
     let never = |_| false;
     [0, 5].map(|by| {
         let mut p = Plane::new(256, H);
@@ -104,7 +109,7 @@ fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
                 p.set(x, y, page(row, x, never));
             }
         }
-        RowHashes::of(&p)
+        hashes(&p)
     })
 }
 
@@ -121,8 +126,8 @@ fn a_scroll_is_looked_for_in_every_fourth_column_first() {
     );
 }
 
-/// A row that codes no B pictures by content hashes one column in four and reads the distance
-/// off those alone.
+/// A row that codes no B pictures by content hashes one column in sixteen and reads the
+/// distance off those alone.
 #[test]
 fn a_sample_of_the_columns_gives_the_distance_too() {
     let page_at = |by: i32| {
@@ -148,6 +153,18 @@ fn a_sample_of_the_columns_gives_the_distance_too() {
     assert_ne!(
         first,
         RowHashes::of(&page_at(1000)),
-        "three columns in four are not hashed"
+        "fifteen columns in sixteen are not hashed"
     );
+}
+
+/// What the sample does not hold it cannot see, and a picture that did not scroll pays for a
+/// sixteenth of its columns.
+#[test]
+fn the_sample_holds_one_column_in_sixteen() {
+    let [first, one] = partly_scrolled_as(|column| column == 0, RowHashes::sample_of);
+    assert_eq!(one.distance_from(&first), 5, "the column it holds scrolled");
+    let [first, others] = partly_scrolled_as(|column| column != 0, RowHashes::sample_of);
+    assert_eq!(others.distance_from(&first), 0, "only the other fifteen scrolled");
+    let [first, others] = partly_scrolled_as(|column| column != 0, RowHashes::of);
+    assert_eq!(others.distance_from(&first), 5, "every column held");
 }
