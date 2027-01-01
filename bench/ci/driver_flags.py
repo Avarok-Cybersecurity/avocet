@@ -4,7 +4,7 @@ options changed nothing else.
 
   bench/ci/driver_flags.py <base driver> <driver> [<declared presets>]
 
-On a generated clip (moving texture, a flat area and a cut; integer arithmetic, no files):
+On a generated clip (moving texture, a flat area, a cut and a scroll; integer arithmetic, no files):
 1. Without options, <driver> writes the same stream as <base driver> (the merge base's build)
    for every preset at one thread, except the presets the change declares it changes
    (bench/ci/declared-changes.sh, stream-changes/README.md), which must write a different one.
@@ -48,7 +48,8 @@ def clip(path):
         f.write(f"YUV4MPEG2 W{W} H{H} F{FPS}:1 Ip A1:1 C420jpeg\n".encode())
         for k in range(N):
             t, src = (k, big[0]) if k < N // 2 else (k - N // 2, big[1])
-            dx, dy = (2 * t) % 64, t % 64
+            # The first half moves diagonally, the second scrolls: rows repeat exactly, 3 rows a frame.
+            dx, dy = ((2 * t) % 64, t % 64) if k < N // 2 else (0, (3 * t) % 64)
             y = bytearray()
             for row in range(H):
                 line = bytearray(src[(row + dy) * (W + 64) + dx:(row + dy) * (W + 64) + dx + W])

@@ -165,7 +165,7 @@ const fn row(preset: Preset, refs: u8, search: Search) -> PresetRow {
         rc: row_rc(preset),
         weighted_pred: true,
         rd: RateDistortion::of(preset),
-        scroll: !matches!(preset, Preset::Ultrafast),
+        scroll: true,
     }
 }
 

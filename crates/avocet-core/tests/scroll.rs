@@ -2,7 +2,6 @@
 
 use avocet_core::analysis::scroll::RowHashes;
 use avocet_core::frame::Plane;
-use avocet_core::params::Preset;
 use avocet_core::params::presets::PRESETS;
 
 const W: usize = 64;
@@ -85,15 +84,18 @@ fn a_few_rows_that_match_by_chance_are_no_scroll() {
 }
 
 #[test]
-fn the_rows_from_superfast_on_search_for_scrolls() {
-    for r in PRESETS {
-        assert_eq!(r.scroll, r.preset != Preset::Ultrafast, "{:?}", r.preset);
-    }
+fn every_row_searches_for_scrolls() {
+    assert!(PRESETS.iter().all(|r| r.scroll));
 }
 
 /// A picture 16 columns wide whose columns `moved` says so scrolled by 5 rows; the others show
 /// rows never seen before.
 fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
+    partly_scrolled_as(moved, RowHashes::of)
+}
+
+/// `partly_scrolled`, hashed by `hashes`.
+fn partly_scrolled_as(moved: fn(usize) -> bool, hashes: fn(&Plane) -> RowHashes) -> [RowHashes; 2] {
     let never = |_| false;
     [0, 5].map(|by| {
         let mut p = Plane::new(256, H);
@@ -107,7 +109,7 @@ fn partly_scrolled(moved: fn(usize) -> bool) -> [RowHashes; 2] {
                 p.set(x, y, page(row, x, never));
             }
         }
-        RowHashes::of(&p)
+        hashes(&p)
     })
 }
 
@@ -122,4 +124,47 @@ fn a_scroll_is_looked_for_in_every_fourth_column_first() {
         0,
         "only columns outside the sample scrolled"
     );
+}
+
+/// A row that codes no B pictures by content hashes one column in sixteen and reads the
+/// distance off those alone.
+#[test]
+fn a_sample_of_the_columns_gives_the_distance_too() {
+    let page_at = |by: i32| {
+        let mut p = Plane::new(256, H);
+        for y in 0..H {
+            for x in 0..256 {
+                p.set(x, y, page(y as i32 + by, x, |_| false));
+            }
+        }
+        p
+    };
+    let first = RowHashes::sample_of(&page_at(1000));
+    for by in [-49, 5, 64] {
+        let moved = RowHashes::sample_of(&page_at(1000 + by));
+        assert_eq!(moved.distance_from(&first), by, "scrolled by {by}");
+    }
+    assert_eq!(RowHashes::sample_of(&page_at(1000)).distance_from(&first), 0, "still");
+    assert_eq!(
+        RowHashes::sample_of(&page_at(5000)).distance_from(&first),
+        0,
+        "unrelated"
+    );
+    assert_ne!(
+        first,
+        RowHashes::of(&page_at(1000)),
+        "fifteen columns in sixteen are not hashed"
+    );
+}
+
+/// What the sample does not hold it cannot see, and a picture that did not scroll pays for a
+/// sixteenth of its columns.
+#[test]
+fn the_sample_holds_one_column_in_sixteen() {
+    let [first, one] = partly_scrolled_as(|column| column == 0, RowHashes::sample_of);
+    assert_eq!(one.distance_from(&first), 5, "the column it holds scrolled");
+    let [first, others] = partly_scrolled_as(|column| column != 0, RowHashes::sample_of);
+    assert_eq!(others.distance_from(&first), 0, "only the other fifteen scrolled");
+    let [first, others] = partly_scrolled_as(|column| column != 0, RowHashes::of);
+    assert_eq!(others.distance_from(&first), 5, "every column held");
 }
