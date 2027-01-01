@@ -25,6 +25,7 @@ use crate::entropy::cabac::{Cabac, InitSet, Meter};
 use crate::entropy::mb_layer::{self, MbLayerCfg};
 use crate::entropy::{MbSummary, SliceKind, SyntaxCtx};
 use crate::params::RateDistortion;
+use avocet_simd::Isa;
 
 /// A slice as the costs of its macroblocks depend on it.
 #[derive(Clone, Copy, Debug)]
@@ -84,6 +85,8 @@ pub struct Rd<'a> {
     pub win: &'a Window<'a>,
     pub row: &'a RowRate,
     pub search: RateDistortion,
+    /// What the loops of plain Rust here are compiled for (`Isa::run`).
+    pub isa: Isa,
 }
 
 /// 2^(k / 3) in units of 1 / 1024.
@@ -103,7 +106,7 @@ impl Rd<'_> {
     pub fn settled(&self, src: &MbPixels, recon: &MbPixels, qp: u8) -> bool {
         self.search
             .still_bits
-            .is_none_or(|bits| distortion(src, recon) << 20 <= lambda(qp) * u64::from(BIT) * u64::from(bits))
+            .is_none_or(|bits| self.distortion(src, recon) << 20 <= lambda(qp) * u64::from(BIT) * u64::from(bits))
     }
 
     /// The most the whole-sample vector compared with a skip that costs `skipped` may cost to be
@@ -114,7 +117,15 @@ impl Rd<'_> {
 
     /// The cost of `mb` as decided and constructed, against the source `src`.
     pub fn cost(&self, src: &MbPixels, mb: &MbState) -> u64 {
-        self.of(mb, distortion(src, &mb.recon))
+        self.of(mb, self.distortion(src, &mb.recon))
+    }
+
+    /// `distortion`, compiled for the ISA.
+    fn distortion(&self, src: &MbPixels, recon: &MbPixels) -> u64 {
+        self.isa.run(
+            #[inline(always)]
+            || distortion(src, recon),
+        )
     }
 
     /// `cost` of a macroblock that leaves the squared error `distortion`.
@@ -153,6 +164,7 @@ fn lambda(qp: u8) -> u64 {
 }
 
 /// The sum of squared differences of the luma and both chroma blocks.
+#[inline(always)]
 pub fn distortion(src: &MbPixels, recon: &MbPixels) -> u64 {
     let sum = |a: &[u8], b: &[u8]| -> u32 {
         a.iter()

@@ -21,6 +21,7 @@ mod sse41;
 mod sse41_px;
 mod sse41_quant;
 mod sums;
+pub(crate) mod wide;
 
 use crate::Table;
 
