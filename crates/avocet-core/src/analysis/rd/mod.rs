@@ -25,6 +25,7 @@ use crate::entropy::cabac::{Cabac, InitSet, Meter};
 use crate::entropy::mb_layer::{self, MbLayerCfg};
 use crate::entropy::{MbSummary, SliceKind, SyntaxCtx};
 use crate::params::RateDistortion;
+use alloc::boxed::Box;
 use avocet_simd::Isa;
 
 /// A slice as the costs of its macroblocks depend on it.
@@ -56,10 +57,16 @@ impl RowRate {
         }
     }
 
-    /// Moves the contexts past `mb`, decided with the neighbours `win`.
-    pub fn pass(&mut self, win: &Window, mb: &MbState) {
-        self.cabac.meter_mut().reset();
-        write(&self.slice, self.qp_pred, win, mb, &mut self.cabac);
+    /// Moves the contexts past `mb`, decided with the neighbours `win`: to `after` where its
+    /// decision metered it as it is now (`Rd::cost_after`), else by metering it.
+    pub fn pass(&mut self, after: Option<Box<Cabac<Meter>>>, win: &Window, mb: &MbState) {
+        match after {
+            Some(after) => self.cabac = *after,
+            None => {
+                self.cabac.meter_mut().reset();
+                write(&self.slice, self.qp_pred, win, mb, &mut self.cabac);
+            }
+        }
         if mb.head.codes_qp_delta() {
             self.qp_pred = mb.head.qp;
             // Only residual blocks move the contexts these are read off.
@@ -128,12 +135,27 @@ impl Rd<'_> {
         )
     }
 
+    /// `cost`, with the row's contexts past `mb` left in `after` (`RowRate::pass` takes them).
+    pub fn cost_after(&self, src: &MbPixels, mb: &MbState, after: &mut Cabac<Meter>) -> u64 {
+        after.clone_from(&self.row.cabac);
+        self.metered(mb, self.distortion(src, &mb.recon), after)
+    }
+
     /// `cost` of a macroblock that leaves the squared error `distortion`.
     pub fn of(&self, mb: &MbState, distortion: u64) -> u64 {
-        let mut cabac = self.row.cabac.clone();
+        self.metered(mb, distortion, &mut self.row.cabac.clone())
+    }
+
+    /// `of`, metered on `cabac`, which holds the row's contexts.
+    fn metered(&self, mb: &MbState, distortion: u64, cabac: &mut Cabac<Meter>) -> u64 {
         cabac.meter_mut().reset();
-        write(&self.row.slice, self.row.qp_pred, self.win, mb, &mut cabac);
+        write(&self.row.slice, self.row.qp_pred, self.win, mb, cabac);
         (distortion << 20) + lambda(mb.head.qp) * u64::from(cabac.meter().bits())
+    }
+
+    /// The row's contexts, to meter a macroblock on (`cost_after`).
+    pub(super) fn contexts(&self) -> Box<Cabac<Meter>> {
+        Box::new(self.row.cabac.clone())
     }
 
     /// The bits, in 1 / 256, of mb_type and the motion of the inter macroblock `mode`.

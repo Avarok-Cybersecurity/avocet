@@ -5,6 +5,7 @@
 
 use super::decision::{LumaMode, MbHead};
 use super::rd::RowRate;
+use crate::entropy::cabac::{Cabac, Meter};
 use crate::inter::Mv;
 use crate::transform::bypass::COEFF_MAX;
 use crate::transform::scan::{ZIGZAG, ZIGZAG8};
@@ -144,6 +145,8 @@ pub struct MbState {
     pub recon: MbPixels,
     /// The row's rates so far, where the analysis decides by them (`rd`).
     pub rate: Option<Box<RowRate>>,
+    /// The row's contexts past this macroblock, where the trial that decided it metered them.
+    pub metered: Option<Box<Cabac<Meter>>>,
 }
 
 impl MbState {
@@ -161,6 +164,7 @@ impl MbState {
             levels: Levels::ZERO,
             recon: MbPixels::ZERO,
             rate: None,
+            metered: None,
         }
     }
 }
