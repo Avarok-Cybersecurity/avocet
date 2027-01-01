@@ -1,6 +1,6 @@
 {
   "generated": "Generated from city.yaml in https://github.com/Avarok-Cybersecurity/avarok-map. Do not edit; open a pull request there.",
-  "generated_from": "bb4caf1c5529cec5c02b4af560e28f649f3e5d39",
+  "generated_from": "c13c9f51a757a20c969df9d59c7add398379e9d7",
   "identity": {
     "category": {
       "id": "copyleft",
@@ -109,6 +109,13 @@
       "name": "geocrumb",
       "site": "https://geocrumb.avarok.net",
       "tagline": "geohashes for Python"
+    },
+    {
+      "headline": "3.14× faster than inferno 0.12.8 from perf output to the finished flame graph, with identical output",
+      "id": "flintstack",
+      "name": "flintstack",
+      "site": "https://flintstack.avarok.net",
+      "tagline": "flame graphs"
     },
     {
       "headline": "LLM inference engine in pure Rust and CUDA, with an OpenAI-compatible server",

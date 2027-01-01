@@ -22,14 +22,14 @@ pub struct RateDistortion {
 }
 
 impl RateDistortion {
-    /// A row's: at superfast and veryfast and from medium on, each trying more than the one
-    /// before as far as the time against x264 allows it. superfast and veryfast code the
-    /// candidates of one search, each with one transform, and veryfast compares a skip with the
-    /// motion beside it; up to medium only the candidate that looks cheapest is coded.
+    /// A row's: from superfast on, each trying more than the one before as far as the time
+    /// against x264 allows it. superfast and veryfast code the candidates of one search, each
+    /// with one transform, and veryfast compares a skip with the motion beside it; up to medium
+    /// only the candidate that looks cheapest is coded.
     pub(super) const fn of(preset: Preset) -> Option<RateDistortion> {
         let (within_percent, thorough) = match preset {
-            Preset::Ultrafast | Preset::Faster | Preset::Fast => return None,
-            Preset::Superfast | Preset::Veryfast | Preset::Medium => (100, false),
+            Preset::Ultrafast => return None,
+            Preset::Superfast | Preset::Veryfast | Preset::Faster | Preset::Fast | Preset::Medium => (100, false),
             Preset::Slow => (125, false),
             Preset::Slower | Preset::Veryslow | Preset::Placebo => (200, true),
         };
