@@ -2,7 +2,7 @@ name: identity
 
 # The identity gate of a change (bench/ci/identity.sh): the driver of the change's merge base
 # with the portable kernels is the reference, and the head's driver must give the same stream
-# in every cell of bench/wp9-identity.sh, at 1, 2, 4, 8 and 16 threads, with the portable
+# in every cell of bench/wp9-identity.sh (two camera clips and a generated scrolling screen), at 1, 2, 4, 8 and 16 threads, with the portable
 # kernels and with every kernel table the runner can run. A change may alter the streams of
 # some presets only by adding a declaration under stream-changes/ that names a green
 # quality-gate run of its codec sources (bench/ci/declared-changes.sh, stream-changes/README.md);
@@ -14,6 +14,7 @@ on:
       - "crates/**"
       - "bench/drivers/**"
       - "bench/wp9-identity.sh"
+      - "bench/ci/gen_screen.py"
       - "bench/ci/identity.sh"
       - ".github/workflows/identity.yml"
       - "bench/ci/identity-compare.sh"
