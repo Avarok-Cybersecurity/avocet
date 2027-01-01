@@ -7,8 +7,9 @@ import unittest
 import areas
 
 CRATES = pathlib.Path(__file__).resolve().parents[2] / "crates"
-# Loads, tables, dispatch and crate roots: not the work of one area.
-SHARED = {"lib.rs", "mod.rs", "table.rs", "load.rs", "isa.rs", "detect.rs"}
+# Loads, tables, dispatch, crate roots and the runner of plain Rust compiled for AVX2
+# (`Isa::run`, whose work is the caller's): not the work of one area.
+SHARED = {"lib.rs", "mod.rs", "table.rs", "load.rs", "isa.rs", "detect.rs", "wide.rs"}
 
 # Files that fell through to "frame I/O and plumbing" before they were mapped.
 NEWLY_MAPPED = (

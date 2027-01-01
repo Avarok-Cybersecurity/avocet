@@ -75,10 +75,12 @@ fn decide(src: &Picture, refs: &[&RefPicture], qp: u8, search: RateDistortion) -
             transform_8x8_mode: true,
         },
     });
+    let kernels = Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD"));
     let rd = Rd {
         win: &win,
         row: &row,
         search,
+        isa: kernels.isa(),
     };
     let ap = AnalysisParams {
         intra4x4: true,
@@ -91,7 +93,7 @@ fn decide(src: &Picture, refs: &[&RefPicture], qp: u8, search: RateDistortion) -
         chroma_qp_offset: 0,
         max_level: MAX_LEVEL,
         transform_bypass: false,
-        kernels: Kernels::new(avocet_simd::Isa::from_env().expect("AVOCET_SIMD")),
+        kernels,
     };
     let list = |refs| InterParams {
         refs,

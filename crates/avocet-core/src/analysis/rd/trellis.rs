@@ -50,8 +50,9 @@ pub fn may_have_level(m: u32) -> bool {
 
 /// Chooses the levels of the magnitudes `mag` gives by position (coding order, in 1 / `STEP`)
 /// into `out`, which only the positions of the map returned are read from. `may` holds the
-/// positions whose magnitude `may_have_level`; `max_level` bounds the levels.
-#[inline]
+/// positions whose magnitude `may_have_level`; `max_level` bounds the levels. Inlined, so that a
+/// block compiled for an ISA (`Isa::run`) has the choice compiled for it too.
+#[inline(always)]
 pub fn choose<const N: usize>(
     c: &Costs<'_, N>,
     mag: impl Fn(usize) -> u32,
