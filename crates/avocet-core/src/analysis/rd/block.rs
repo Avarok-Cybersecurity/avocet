@@ -57,6 +57,27 @@ pub(super) fn block<const N: usize>(
     max_level: i32,
     out: &mut [i16],
 ) -> (Chosen, u32) {
+    rd.isa.run(
+        #[inline(always)]
+        || block_wide(rd, rates, cat, blk, syn, w, quant, lambda, max_level, out),
+    )
+}
+
+/// `block`, compiled for the ISA (`Isa::run`).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn block_wide<const N: usize>(
+    rd: &Rd,
+    rates: &Rates<N>,
+    cat: BlockCat,
+    blk: u8,
+    syn: &SyntaxCtx,
+    w: &[i32],
+    quant: (&[u32], u32),
+    lambda: u32,
+    max_level: i32,
+    out: &mut [i16],
+) -> (Chosen, u32) {
     let skipped = usize::from(matches!(cat, BlockCat::LumaAc | BlockCat::ChromaAc { .. }));
     let at = |k: usize| if N == 4 { k } else { usize::from(ORDER4[k + skipped]) };
     let mut raster = [0u32; 16];
@@ -71,7 +92,10 @@ pub(super) fn block<const N: usize>(
     if !raster.iter().fold(false, |any, &m| any | may_have_level(m)) {
         return (Chosen::default(), empty);
     }
-    let may = (0..N).fold(0, |may, k| may | u64::from(may_have_level(raster[at(k)])) << k);
+    let mut may = 0;
+    for k in 0..N {
+        may |= u64::from(may_have_level(raster[at(k)])) << k;
+    }
     let costs = Costs {
         rates,
         empty,
@@ -129,6 +153,22 @@ pub(super) fn quadrant_bits(rd: &Rd, syn: &SyntaxCtx, cbp: u8, b8: usize) -> [u3
 /// `[empty, coded]` are the bits of its coded_block_pattern bin.
 pub(super) fn block8(
     rd: &Rd,
+    bits: [u32; 2],
+    blocks: (&[u8; 64], &[u8; 64]),
+    qp: u8,
+    max_level: i32,
+    out: &mut [i32; 64],
+) -> Chosen {
+    rd.isa.run(
+        #[inline(always)]
+        || block8_wide(rd, bits, blocks, qp, max_level, out),
+    )
+}
+
+/// `block8`, compiled for the ISA (`Isa::run`): the transform, the magnitudes and the choice.
+#[inline(always)]
+fn block8_wide(
+    rd: &Rd,
     [empty, coded]: [u32; 2],
     (src, pred): (&[u8; 64], &[u8; 64]),
     qp: u8,
@@ -143,7 +183,10 @@ pub(super) fn block8(
         return Chosen::default();
     }
     let mag_at = |k: usize| raster[usize::from(ORDER8[k])];
-    let may = (0..64).fold(0, |may, k| may | u64::from(may_have_level(mag_at(k))) << k);
+    let mut may = 0;
+    for k in 0..64 {
+        may |= u64::from(may_have_level(mag_at(k))) << k;
+    }
     let costs = Costs {
         rates: rd.rates().luma8(rd.meter()),
         empty,

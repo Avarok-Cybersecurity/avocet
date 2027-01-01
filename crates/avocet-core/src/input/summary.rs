@@ -79,12 +79,18 @@ pub struct SourceSummary {
 impl SourceSummary {
     pub fn of(pic: &Picture, kernels: &Kernels) -> SourceSummary {
         let luma = LumaSums::of(&pic.y, kernels);
-        let planes = [luma.plane(), chroma(&pic.cb), chroma(&pic.cr)];
+        let [cb, cr] = kernels.isa().run(
+            #[inline(always)]
+            || [chroma(&pic.cb), chroma(&pic.cr)],
+        );
+        let planes = [luma.plane(), cb, cr];
         SourceSummary { luma, planes }
     }
 }
 
-/// A plane's sums in runs short enough for u32 lanes (4096 · 255² < 2^32).
+/// A plane's sums in runs short enough for u32 lanes (4096 · 255² < 2^32). Inlined into the
+/// code `Isa::run` compiles for the ISA.
+#[inline(always)]
 fn chroma(p: &Plane) -> PlaneSums {
     p.data().chunks(4096).fold(PlaneSums::default(), |acc, run| {
         let sum = run.iter().map(|&v| u32::from(v)).sum::<u32>();

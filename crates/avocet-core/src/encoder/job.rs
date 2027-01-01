@@ -151,7 +151,8 @@ impl PictureJob<'_> {
         );
         let rate = self.row_rate(ctx, out);
         let rd = rate.as_deref().zip(self.analysis.rd);
-        let rd = rd.map(|(row, search)| Rd { win, row, search });
+        let isa = self.analysis.kernels.isa();
+        let rd = rd.map(|(row, search)| Rd { win, row, search, isa });
         match self.kind {
             FrameKind::Idr | FrameKind::I => match &rd {
                 Some(rd) => rd::intra::decide(rd, &edges(), &mb, self.analysis, out),

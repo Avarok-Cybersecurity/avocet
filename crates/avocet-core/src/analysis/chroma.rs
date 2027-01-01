@@ -69,6 +69,16 @@ impl<'a> ChromaQuant<'a> {
     /// blocks have AC levels worth coding. A component below the energy limit has none and
     /// DC levels 0; when both are, nothing is transformed.
     fn levels(&self, src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], levels: &mut Levels) -> u16 {
+        let isa = self.kernels.isa();
+        isa.run(
+            #[inline(always)]
+            || self.levels_wide(src, preds, levels),
+        )
+    }
+
+    /// `levels`, compiled for the ISA (`Isa::run`).
+    #[inline(always)]
+    fn levels_wide(&self, src: [&[u8; 64]; 2], preds: [&[u8; 64]; 2], levels: &mut Levels) -> u16 {
         let gated = [0, 1].map(|c| self.limit > 0 && energy(src[c], preds[c]) < self.limit);
         if gated == [true, true] {
             levels.chroma_dc = [[0; 4]; 2];

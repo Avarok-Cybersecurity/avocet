@@ -61,6 +61,20 @@ impl Isa {
             IsaKind::Avx512 => "avx512",
         }
     }
+
+    /// Runs `f`, on x86_64 with AVX2 as code compiled for AVX2 (`x86::wide`): pass a closure
+    /// marked `#[inline(always)]` around a loop of plain Rust, and the loop is compiled for
+    /// the wider instruction set. What is not inlined under the closure stays compiled for the
+    /// baseline. Elsewhere the baseline is the ISA already, and this is `f()`. The result is
+    /// the same on every ISA.
+    #[inline(always)]
+    pub fn run<R>(self, f: impl FnOnce() -> R) -> R {
+        match self.0 {
+            #[cfg(target_arch = "x86_64")]
+            IsaKind::Avx2 | IsaKind::Avx512 => crate::x86::wide::avx2(f),
+            _ => f(),
+        }
+    }
 }
 
 #[cfg(feature = "std")]
