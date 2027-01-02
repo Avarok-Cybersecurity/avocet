@@ -12,7 +12,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-libfuzzer-sys = "0.4"
+libfuzzer-sys = "=0.4.13"
 avocet-cli = { path = "../crates/avocet-cli" }
 
 [[bin]]

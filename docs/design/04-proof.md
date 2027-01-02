@@ -71,11 +71,9 @@ of the source planes, on all four clips (`conformance::lossless_source_exact`).
 | Level table | `level::table_a1_matches_standard`, `level::auto_choice_matches_spec04` | Table A-1 extracted by the script; the ten resolution/fps rows of spec 04 §6 |
 | Presets | `presets::table_total_and_monotone` | |
 
-Fuzzing (`cargo-fuzz`, `fuzz/`): `fuzz_encode` (arbitrary `Params` within and outside
-valid ranges, sizes up to 256x256, 1–6 frames of arbitrary bytes, arbitrary colourspace):
-`build` may return `Err`, nothing may panic, and every produced stream must decode in
-OpenH264 to the reconstruction; `fuzz_y4m_header` (CLI parser never panics);
-`fuzz_bitwriter`. Run 10 minutes per target nightly, corpus kept out of git.
+Fuzzing (`cargo-fuzz`, `fuzz/`): `y4m_header` reads any bytes as a Y4M file: nothing panics, and
+every frame holds the bytes that follow its line. Two minutes on every pull request and push, half an
+hour every week, corpus kept out of git. Arbitrary `Params` and pixels have no target yet.
 
 Loom (`crates/avocet/tests/loom_wavefront.rs`, `--cfg loom`): two workers and the frame
 thread over a 3-row, 3-column job grid; properties: no MB analysed before its top-right
@@ -132,5 +130,5 @@ requires it to go red:
 | API crate | Rename one method in a scratch copy of the API: `compat/x264-api` must fail to compile |
 | fade example | Corrupt the pinned SHA-256: the fetch step must refuse |
 | ABR / VBV | Feed the check a ×1.1 bitrate log; disable the CPB clamp |
-| Fuzz | A planted panic on width 250 is found within the nightly budget |
+| Fuzz | A planted error in the frame size is found within the two minutes of a pull request |
 | Bench refusal | Run the harness with load forced above 4: it must refuse (chapter 5) |
