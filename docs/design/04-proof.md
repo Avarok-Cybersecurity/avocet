@@ -72,7 +72,7 @@ of the source planes, on all four clips (`conformance::lossless_source_exact`).
 | Presets | `presets::table_total_and_monotone` | |
 
 Fuzzing (`cargo-fuzz`, `fuzz/`): `y4m_header` reads any bytes as a Y4M file: nothing panics, and
-every frame has the size the header gives. Two minutes on every pull request and push, half an
+every frame holds the bytes that follow its line. Two minutes on every pull request and push, half an
 hour every week, corpus kept out of git. Arbitrary `Params` and pixels have no target yet.
 
 Loom (`crates/avocet/tests/loom_wavefront.rs`, `--cfg loom`): two workers and the frame

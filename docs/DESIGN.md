@@ -100,7 +100,7 @@ behavioural specification it is built from: [spec/](spec/README.md).
 The target in `fuzz/` runs for two minutes on every pull request and push and for half an hour every week
 (`.github/workflows/fuzz.yml`), with overflow checks:
 
-- `y4m_header`: any bytes as a Y4M file: no panic, and every frame has the size the header gives.
+- `y4m_header`: any bytes as a Y4M file: no panic, and every frame holds the bytes that follow its line.
 
 Not covered by a target: the encoder's parameters and pixels, the option strings, and the decoder; they have the unit, property and
 conformance tests of [the proof plan](design/04-proof.md).
